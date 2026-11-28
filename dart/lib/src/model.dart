@@ -694,6 +694,10 @@ class ItemData {
   /// 勾选框变化派发的动作（参数带 `path` 与 `value`）
   UiAction? selectAction;
 
+  // ---- 客户端专属块：musicxx.SongListView ----
+  /// 结果还在取（true 时客户端只画列表的加载占位，不看 [items] 与 [emptyText]）
+  bool loading = false;
+
   // ---- 客户端专属块：musicxx.AdaptLayout ----
   /// 竖屏（宽高比 < 1）用的内容
   List<ItemData> columnBody = <ItemData>[];
@@ -847,11 +851,12 @@ class ItemData {
     ..axis = axis
     ..axisAlignment = axisAlignment
     ..curve = curve
-    // 客户端专属块（musicxx.DirListView / musicxx.AdaptLayout）的字段同样要带上：适配对每个块
+    // 客户端专属块（musicxx.DirListView / SongListView / AdaptLayout）的字段同样要带上：适配对每个块
     // 都做一次 clone，漏掉就等于这条描述在适配后丢了内容
     ..dirPath = dirPath
     ..multi = multi
     ..showPath = showPath
+    ..loading = loading
     ..pathAction = pathAction
     ..selectAction = selectAction
     ..columnBody = columnBody

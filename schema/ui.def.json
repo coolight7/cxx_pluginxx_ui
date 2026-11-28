@@ -633,7 +633,7 @@
       "kind": "musicxx.SongListView",
       "level": "client",
       "client": "musicxx",
-      "doc": "歌曲结果列表（对应客户端内置的歌曲列表）：条目只需要 data.song（type / src / artist / name / fileName / size / durationMs / cover，与 musicxx.DirListView 的歌曲项同一套写法）；行样式、点行播放（整份结果当作播放队列）、内置歌曲菜单、空列表提示都由客户端画；itemMenu 的项排在内置菜单之后，点了派发给插件（参数带 listId / index / itemId）；进播放页跟随客户端设置，其它客户端退成文本列表",
+      "doc": "歌曲结果列表（对应客户端内置的歌曲列表）：条目只需要 data.song（type / src / artist / name / fileName / size / durationMs / cover，与 musicxx.DirListView 的歌曲项同一套写法）；行样式、点行播放（整份结果当作播放队列）、内置歌曲菜单、空列表提示都由客户端画；loading 为真表示结果还在取：客户端只画列表的加载占位（闪光骨架），不看 items 也不看 emptyText，取到以后去掉这个标记再给 items；itemMenu 的项排在内置菜单之后，点了派发给插件（参数带 listId / index / itemId）；进播放页跟随客户端设置，其它客户端退成文本列表",
       "fields": [
         { "name": "id", "type": "string" },
         { "name": "items", "type": "listItems", "required": true },
@@ -642,6 +642,7 @@
         { "name": "height", "type": "size" },
         { "name": "padding", "type": "edges" },
         { "name": "emptyText", "type": "text" },
+        { "name": "loading", "type": "bool", "default": false },
         { "name": "itemMenu", "type": "menuItems" }
       ],
       "sample": {

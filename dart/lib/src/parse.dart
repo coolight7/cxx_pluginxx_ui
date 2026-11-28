@@ -595,6 +595,8 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
         item.hasPadding = true;
       }
       item.emptyText = _textValue(json['emptyText']);
+      // 结果还在取：客户端只画列表的加载占位（闪光骨架）
+      item.loading = _bool(json, 'loading', false);
       item.itemMenu = _menuItems(
         json['itemMenu'],
         ctx,
@@ -1504,6 +1506,9 @@ Map<String, Object?> dumpItem(ItemData item) {
       }
       if (item.emptyText.isNotEmpty) {
         out['emptyText'] = _textValueToJson(item.emptyText);
+      }
+      if (item.loading) {
+        out['loading'] = true;
       }
       if (item.itemMenu.isNotEmpty) {
         out['itemMenu'] = <Object?>[
