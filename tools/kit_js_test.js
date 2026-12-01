@@ -1,4 +1,4 @@
-// JS kit 自检：骨架与 C++/Dart 两侧的 kit 测试用同一组参数与同一份期望，
+// JS kit 自检：框架与 C++/Dart 两侧的 kit 测试用同一组参数与同一份期望，
 // 保证三份绑定的展开语义不分叉。
 //
 // 用法：node tools/kit_js_test.js

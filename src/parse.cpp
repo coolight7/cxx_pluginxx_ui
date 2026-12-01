@@ -967,7 +967,7 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     if (canonical == "UISlot") {
         item.slot = fieldString(json, "slot");
         if (item.slot.empty()) {
-            ctx.warn("UISlot 缺少 slot（槽位 id），这一块不渲染");
+            ctx.warn("UISlot 缺少 slot（插槽 id），这一块不渲染");
         }
         if (fieldHas(json, "args")) {
             item.slotArgsJson = jsonText(json["args"]);

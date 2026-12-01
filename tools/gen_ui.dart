@@ -1263,7 +1263,7 @@ class Generator {
       ..writeln('| 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\\{` → 字面量 `{`，`\\\\` → 字面量 `\\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |')
       ..writeln('| `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
       ..writeln()
-      ..writeln('变量 id 三种前缀：`musicxx.*`（客户端状态）、`scope:musicxx.*`（当前槽位作用域）、'
+      ..writeln('变量 id 三种前缀：`musicxx.*`（客户端状态）、`scope:musicxx.*`（当前插槽作用域）、'
           '`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，'
           '也只有它们进 `context`。')
       ..writeln()

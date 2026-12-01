@@ -55,7 +55,7 @@
 | 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\{` → 字面量 `{`，`\\` → 字面量 `\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |
 | `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |
 
-变量 id 三种前缀：`musicxx.*`（客户端状态）、`scope:musicxx.*`（当前槽位作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，也只有它们进 `context`。
+变量 id 三种前缀：`musicxx.*`（客户端状态）、`scope:musicxx.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，也只有它们进 `context`。
 
 ## 动作
 
@@ -123,7 +123,7 @@
 | `ListViewBase` | optional | — | `id` `items`* `layout` `variant` `height` `padding` `header` `footer` `emptyText` `itemAction` | 按应用的列表组件显示多条数据（只显示，没有工具条与编辑）。列表项除了 title/subtitle/trailing/image/icon/color/selected/action，还可写 custom（任意块，写了就整项内容由它画，行内自动插入的编辑/多选/拖拽按钮不受影响）、path（路径/身份）、isDir（目录项）与 data（附加数据，任意 JSON：本库只当原文携带，由客户端自己解释） |
 | `ListView` | optional | — | `id` `items`* `layout` `variant` `height` `padding` `header` `footer` `emptyText` `itemAction` `toolbar` `menu` `itemMenu` `editAction` `saveAction` `addAction` `removeAction` `removeCheckedAction` `removeTipTitle` `positionAction` `refreshAction` `loadMoreAction` `enableCheck` `enableDrop` `showCount` | 带工具条的列表（编辑 / 多选 / 加删 / 定位 / 菜单 / 下拉刷新 / 加载更多）。列表项除 title/subtitle/trailing/image/icon/color/selected/action 外还可写 custom（任意块，整项内容由它画；行内自动插入的编辑/多选/拖拽按钮保留）、path、isDir、data |
 | `musicxx.DirListView` | client | musicxx | `id` `path` `items`* `multi` `showPath` `pathAction` `itemAction` `selectAction` `refreshAction` `loadMoreAction` `height` `padding` `variant` `emptyText` | 目录/文件列表（对应客户端内置的 DirList）：一层目录的条目，顶部路径栏（可带“上一级”动作）；写了 multi 才在行尾出勾选框（勾选态取条目的 selected，变化派发 selectAction）；给了 refreshAction / loadMoreAction 就能在列表内下拉刷新、滑到底加载更多；条目带 data（附加数据）时由本客户端自己解释（musicxx：data.song = 这一项是一首歌，画成歌曲样式；其他客户端按普通列表降级）；进入目录与选中态都由插件维护 |
-| `musicxx.SongListView` | client | musicxx | `id` `items`* `layout` `variant` `height` `padding` `emptyText` `loading` `itemMenu` | 歌曲结果列表（对应客户端内置的歌曲列表）：条目只需要 data.song（type / src / artist / name / fileName / size / durationMs / cover，与 musicxx.DirListView 的歌曲项同一套写法）；行样式、点行播放（整份结果当作播放队列）、内置歌曲菜单、空列表提示都由客户端画；loading 为真表示结果还在取：客户端只画列表的加载占位（闪光骨架），不看 items 也不看 emptyText，取到以后去掉这个标记再给 items；itemMenu 的项排在内置菜单之后，点了派发给插件（参数带 listId / index / itemId）；进播放页跟随客户端设置，其它客户端退成文本列表 |
+| `musicxx.SongListView` | client | musicxx | `id` `items`* `layout` `variant` `height` `padding` `emptyText` `loading` `itemMenu` | 歌曲结果列表（对应客户端内置的歌曲列表）：条目只需要 data.song（type / src / artist / name / fileName / size / durationMs / cover，与 musicxx.DirListView 的歌曲项同一套写法）；行样式、点行播放（整份结果当作播放队列）、内置歌曲菜单、空列表提示都由客户端画；loading 为真表示结果还在取：客户端只画列表的加载占位（闪光占位），不看 items 也不看 emptyText，取到以后去掉这个标记再给 items；itemMenu 的项排在内置菜单之后，点了派发给插件（参数带 listId / index / itemId）；进播放页跟随客户端设置，其它客户端退成文本列表 |
 | `musicxx.AdaptLayout` | client | musicxx | `columnBody`* `rowBody`* `columnSecondBody` `rowSecondBody` `rowBodyRatio` `columnBodyRatio` `enableAnimations` | 按窗口宽高比切换两套内容（对应客户端内置的 XXAdaptiveLayout）：宽高比 < 1 用 columnBody，否则用 rowBody；给了第二套就按比例分两栏（其他客户端用 rowBody） |
 | `musicxx.Shader` | client | musicxx | `bundle`* `args` `speed` `maxFps` `animate` `resolutionScale` | 插件着色器（字段集照搬 shader bundle 文档；其他客户端跳过） |
 | `musicxx.AnimatedBuilder` | client | musicxx | `values` `maxFps` `child` | 动画作用域：声明若干通道（each 是一条值表达式），子树每帧重建（其他客户端展开子节点） |
@@ -132,7 +132,7 @@
 | `musicxx.SlideTransition` | client | musicxx | `from` `to` `value` `curve` `child` | 位移动画：按 value（0~1）从 from 移到 to（单位 = 自身尺寸的倍数；其他客户端展开子节点） |
 | `musicxx.ScaleTransition` | client | musicxx | `from` `to` `value` `curve` `child` | 缩放动画：按 value（0~1）从 from 缩放到 to（其他客户端展开子节点） |
 | `musicxx.RotationTransition` | client | musicxx | `from` `to` `value` `curve` `child` | 旋转动画：按 value（0~1）从 from 转到 to（单位 = 圈数；其他客户端展开子节点） |
-| `UISlot` | optional | — | `slot`* `args` `fallback` | 在那位置渲染另一个槽位的内容：可以是应用预留的槽位，也可以是插件自己声明（musicxx.ui.slot.define）的槽位。作用域变量继续有效，并额外提供 scope:musicxx.slot.args（块上的 args）；没有注册内容、内容解析不出来、槽位被撤销或嵌套循环时画 fallback，没有 fallback 就不占位。只接受 insert / replace 两种槽位，嵌套深度最多 4 层 |
+| `UISlot` | optional | — | `slot`* `args` `fallback` | 在那位置渲染另一个插槽的内容：可以是应用预留的插槽，也可以是插件自己声明（musicxx.ui.slot.define）的插槽。作用域变量继续有效，并额外提供 scope:musicxx.slot.args（块上的 args）；没有注册内容、内容解析不出来、插槽被撤销或嵌套循环时画 fallback，没有 fallback 就不占位。只接受 insert / replace 两种插槽，嵌套深度最多 4 层 |
 
 `*` = 必填。字段类型：`size` = 上面三种尺寸形态；`edges` = 四边数值；`text` = TextValue；
 `action` = 上面四种动作；`item` = 一个子块（对象）；`items` = 子块数组；其余同名。

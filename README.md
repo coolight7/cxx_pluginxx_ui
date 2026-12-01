@@ -29,7 +29,7 @@ include/pluginxx/ui/
 src/                parse / adapt / plain_text / kit_runtime / lint 的实现
 schema/             **唯一组件定义**（ui.def.json + kit.def.json）
 tools/gen_ui.dart   生成器（生成三份绑定 + 文档 + fixture）
-dart/               Dart 包 `pluginxx_ui`（模型 / 解析 / 适配 / 文本降级 / kit + 变量绑定 / 值系统 / 槽位与内容运行时）
+dart/               Dart 包 `pluginxx_ui`（模型 / 解析 / 适配 / 文本降级 / kit + 变量绑定 / 值系统 / 插槽与内容运行时）
 js/pluginxx_ui_kit.js  基础 kit（JS 插件随插件目录分发这一份）
 fixtures/           共享夹具（两端解析/降级/纯文本测试共用）
 docs/               文档（ui-schema.md / kit.md 是生成物；integration.md 是手写的接入指引）
@@ -55,10 +55,10 @@ tests/              C++ 单元测试
 | `dart/lib/src/value_runtime.dart` | 值表达式：节点、求值、`smooth` / `tween` / `lfo` 状态、`UiValueSourceResolver` 接口（文档：`docs/value-runtime.md`） |
 | `dart/lib/src/text_runtime.dart` | `resolveTextValue`：语言表查找 + `args` 占位 + 变量插值 + 表达式回调 |
 | `dart/lib/src/size_runtime.dart` | `resolveSize` / `resolveEdges` / `sizeInCells`（纯数学，含终端字符格换算） |
-| `dart/lib/src/slot.dart` | `SlotSpec` / `SlotKind` / `SlotCatalogue` / `SlotChoice`（槽位与可选样式的候选） |
+| `dart/lib/src/slot.dart` | `SlotSpec` / `SlotKind` / `SlotCatalogue` / `SlotChoice`（插槽与可选样式的候选） |
 | `dart/lib/src/content_hub.dart` | `ContentHub`：缓存、激活、依赖订阅、串行刷新（只保留最新一次）、`rev` 排序、绑定 + 解析 + 适配记忆化、嵌套深度与循环保护；客户端实现 `ContentTransport` / `VariableReader` |
 
-这些都不依赖 Flutter，也不含项目业务：渲染器、主题、帧调度、槽位清单数据与变量取值都在客户端。
+这些都不依赖 Flutter，也不含项目业务：渲染器、主题、帧调度、插槽清单数据与变量取值都在客户端。
 
 ## 只放通用内容（依赖库纪律）
 
@@ -68,7 +68,7 @@ tests/              C++ 单元测试
 
 | 允许 | 不允许 |
 |---|---|
-| 描述层概念：块、列表项、动作、文本、尺寸、控件、能力段与上限 | 项目自己的数据结构 / 字段 / 解析分支（反例：`ListItem.song` —— 音源类型、歌名、歌手是 musicxx 的概念，放在通用列表项上等于把项目模型塞进了共用库，现在改成通用数据字段 `data`） |
+| 描述层概念：块、列表项、动作、文本、尺寸、控件、能力段与上限 | 项目自己的数据结构 / 字段 / 解析分支（反例：`ListItem.song` —— 音源类型、歌名、歌手是 musicxx 的概念，放在通用列表项上等于把项目模型放进了共用库，现在改成通用数据字段 `data`） |
 | 通用数据字段：列表项 `data`（任意 JSON，只当原文携带）、动作的 `args` | 为某个项目的业务写“贴心的”存取接口、默认值、枚举取值 |
 | 客户端专属块（`level: client`，`<client>.<Name>`）的**声明** | 让专属块携带项目自己的对象结构（项目数据同样放 `data`） |
 | 基础 kit（`schema/kit.def.json`）里的通用组合 | 某个项目常用的组合 / 自己的间距规则 → 放那个项目的**扩展 kit** |

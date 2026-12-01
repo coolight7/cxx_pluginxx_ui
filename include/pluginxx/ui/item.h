@@ -468,9 +468,9 @@ struct Item {
     /// 解析与序列化都原样往返，库不解释它。
     std::string themeDataJson;
 
-    // ---- 通用块：UISlot（在界面里嵌一个槽位） ----
-    std::string slot;         ///< UISlot.slot（槽位 id）
-    std::string slotArgsJson; ///< UISlot.args（传给嵌套槽位的上下文）
+    // ---- 通用块：UISlot（在界面里嵌一个插槽） ----
+    std::string slot;         ///< UISlot.slot（插槽 id）
+    std::string slotArgsJson; ///< UISlot.args（传给嵌套插槽的上下文）
 
     /// UISlot.fallback（0 或 1 项）：没有内容时画的块
     ///

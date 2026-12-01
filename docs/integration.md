@@ -6,7 +6,7 @@
 |---|---|---|
 | **客户端**（真正的渲染器：终端界面、Flutter 界面） | 声明并发布自己的能力，解析插件的描述、适配、渲染、把控件与动作接起来 | §2、§4（控件与动作）、§8（新增渲染器清单） |
 | **插件框架**（转发内容、不渲染，例如主程序的原生插件框架库） | 只把能力段与内容原样搬运，更新 C ABI 配置 | §3 |
-| **插件作者** | 用构建器或 kit 组装描述，按能力协商选择组件 | §5、§6 |
+| **插件作者** | 用构建器或 kit 生成描述，按能力协商选择组件 | §5、§6 |
 
 组件的字段、枚举与适配规则见生成的 [`ui-schema.md`](ui-schema.md)，基础 kit 见
 [`kit.md`](kit.md)。
@@ -184,7 +184,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 **终端额外注意**：`aspect` 只能按字符格的宽高比近似（`rows = ceil(cols × cell.width / (aspect × cell.height))`），
 文档与插件指南都要写清这一点；`Table` 列宽自动分配 = 先量各列自然宽度，再把剩余空间按比例分给
-未指定宽度的列（只剩一列未指定时它吃掉全部剩余）；总宽超出可用宽度时按比例压缩（终端可截断，不报错）。
+未指定宽度的列（只剩一列未指定时它占满全部剩余）；总宽超出可用宽度时按比例压缩（终端可截断，不报错）。
 
 **布局**：`Row`/`Column` 的 `main`（含 `spaceBetween`）与 `cross`、`Expanded`/`Spacer` 的 `flex`
 是相对布局的主力，优先用它们，别用固定尺寸硬撑。
@@ -216,33 +216,33 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - `ParseReport` / `AdaptReport` 的提示要落日志（`--debug` 或文件日志），它们是"插件为什么没显示"
   的第一手线索。
 
-### 2.8 槽位与内容运行时（异步内容）
+### 2.8 插槽与内容运行时（异步内容）
 
 插件不再在渲染路径上被同步调用：它把界面写进内容缓存，客户端**只读缓存渲染**。
 
 四步接入：
 
-1. **槽位表**：`SlotCatalogue` 里放客户端预留的槽位（`SlotSpec(id, kind, variables)`）。
-   运行期插件声明的槽位（`plugin.<插件 id>.ui.*`）也从传输层收到后 `put` 进去。
+1. **插槽表**：`SlotCatalogue` 里放客户端预留的插槽（`SlotSpec(id, kind, variables)`）。
+   运行期插件声明的插槽（`plugin.<插件 id>.ui.*`）也从传输层收到后 `put` 进去。
 2. **变量**：实现 `VariableReader`：
    - 全局变量（`musicxx.*`）与插件广播（`plugin.*`）由客户端读（Store / 广播当前值）；
    - 作用域变量（`scope:*`）直接 `scope?.read(id)`（`SlotScope` 会沿作用域链找，
      `scope:musicxx.slot.args` 就是外层传的 `args`）。
    - `watch` / `unwatch` 按变量 id 订阅（引用计数由 hub 自己管）。
 3. **传输**：实现 `ContentTransport`：
-   - `changes`：把插件框架的"内容注册快照 / 生成结果 / 槽位声明 / 插件停用"翻译成
+   - `changes`：把插件框架的"内容注册快照 / 生成结果 / 插槽声明 / 插件停用"翻译成
      `ContentRegistered` / `ContentResultChange` / `SlotDeclared` / `PluginDetached` 等；
    - `requestContent`：用 `request.context` 调插件的生成函数，结果经 `changes` 回来；
      返回的 Future 只表示"这次请求结束了"（串行刷新靠它）。
 4. **挂载**：页面 / 插入块在 `initState` 里 `hub.activate(slot)`，`dispose` 时
    `scope.dispose()`；渲染时读 `hub.contentsOf(slot)` 与 `hub.renderDocument(entry, scope)`。
-   嵌套槽位（`UISlot`）用 `hub.activate(slot, parent: scope, args: …)`，返回的句柄
+   嵌套插槽（`UISlot`）用 `hub.activate(slot, parent: scope, args: …)`，返回的句柄
    `valid == false` 时画 `fallback`（深度超限 / 循环 / 不是 insert / replace）。
 
 规则：
 
 - **渲染路径不能同步调插件**：没有缓存时 `insert` 不占位、`replace` 画内置界面、`UISlot` 画 `fallback`；
-- **同一槽位可以有多份内容**（不同插件、同一插件不同 id），按 `order` 与注册顺序排；
+- **同一插槽可以有多份内容**（不同插件、同一插件不同 id），按 `order` 与注册顺序排；
   `replace` 只认第一份、`selectable` 只认选中那份（`hub.setSelected`）；
 - **刷新串行 + 只保留最新一次**：每条内容最多一个进行中请求，执行期间的变化只留最新一份
   `context`，执行完立刻补发；同一份 `context` 不重复请求（显式的 `slot.update` 例外）；
@@ -254,12 +254,12 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - **注册带 `routes`**：普通页面背景在注册时就给适用的页面路由（内容还没生成，客户端得先按路由挑"这一页用哪一份"）。
   取舍规则由客户端定（musicxx 是"显式路由优先 → 注册顺序最靠后"），库只保存 `ContentRegistration.routes` 并在重新注册时更新；
   重新注册不带 `routes` = 回到"所有页面"。
-- **只请求自己要的那份**：页面 / 浮层一个槽位上挂很多份、每次只用一份时，用 `hub.activate(slot, values, ids: [itemId])`；
+- **只请求自己要的那份**：页面 / 浮层一个插槽上挂很多份、每次只用一份时，用 `hub.activate(slot, values, ids: [itemId])`；
   变量订阅与变量变化引起的刷新也只限这几份。`ids` 与 `hub.entryOf(slot, itemId)` 都只认**内容全名**
   `plugin.<插件 id>.<短 id>`：不同插件可以用同一个短 id，短 id 分不清是哪一份。
 - **可选样式的候选先有名字**：`ContentRegistration.title` / `depict` 在用户选中之前就要显示；`entryOf` 对只注册未生成的内容也返回条目，
   名字取 `title`（没写就用短 id）；`setSelected` 存的也是全名。
-- `ContentHub` 的 `pluginDetached` 只摘这个槽位上的订阅，**不删**槽位：槽位归客户端所有（应用预留的与插件声明的分开管）。
+- `ContentHub` 的 `pluginDetached` 只摘这个插槽上的订阅，**不删**插槽：插槽归客户端所有（应用预留的与插件声明的分开管）。
 
 ---
 
@@ -404,7 +404,7 @@ kit 复制进示例插件目录）。
 | 控件操作后界面没变化 | 控件没写 `action`，或写成了旧名（`capability` / `action`） | 动作只认 `call` / `route` / `none`；字符串短写等于 `call` |
 | `percent` 宽度没效果 | 父容器在这一轴无界（例如自动高度的纵向容器） | 高度基准会退化成内容尺寸；改父容器的尺寸约束 |
 | 终端里图片/着色器不见了 | 它们是可选级，`adapt` 按能力降级 | 插件侧用 `env.hasBlock('Image')` 之类挑替代结构 |
-| 界面里的槽位没有内容 | 客户端还没激活那个槽位 / 插件还没注册内容 | `ContentHub.contentsOf(slot)` 看注册与缓存；客户端要看有没有 `activate()` |
+| 界面里的插槽没有内容 | 客户端还没激活那个插槽 / 插件还没注册内容 | `ContentHub.contentsOf(slot)` 看注册与缓存；客户端要看有没有 `activate()` |
 | 变量一直是空串 | 变量没写进内容的 `deps`（没订阅也不会进 `context`） | 看注册的 deps；`ContentHub` 的组日志里有 `missing` |
 | JS 插件报 `pluginxx is not defined` | 清单没写 `scripts`（kit 随插件目录分发，插件框架不预置） | 清单加 `scripts: [pluginxx_ui_kit.js, <client>_ui_kit.js, plugin.js]` |
 | 扩展 kit 与基础 kit 同名组件 | 两边的命名空间/加载顺序 | C++：各在自己的命名空间，可同时包含；JS：后加载的覆盖同名的 |
@@ -422,7 +422,7 @@ kit 复制进示例插件目录）。
 `SizedBox` / `Padding` / `Align` / `Collapse` / `KV` / `Table` / `Tree` / `Progress` / `Badge` /
 `Control` / `Markdown`。
 
-实现 `UISlot` 的客户端（能嵌槽位）需要：能按槽位取内容（`ContentHub`）、作用域链、
+实现 `UISlot` 的客户端（能嵌插槽）需要：能按插槽取内容（`ContentHub`）、作用域链、
 深度与循环保护；不支持时写成 `SlotCapabilities.none`，`adapt` 会把它降成纯文本。
 
 实现时的语义要点：

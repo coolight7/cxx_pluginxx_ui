@@ -10,7 +10,7 @@ namespace ui {
 
 namespace {
 
-/// 尺寸是否是格的整数倍（终端按格取整时不会吃掉或挤开布局）
+/// 尺寸是否是格的整数倍（终端按格取整时不会拦截或挤开布局）
 void checkCellMultiple(const SizeValue& size, const Capabilities& caps, const std::string& path,
                        const std::string& what, std::vector<LintNote>& out) {
     if (caps.kind != "tui" || !size.isValue() || size.value <= 0.0) {

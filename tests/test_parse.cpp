@@ -251,13 +251,13 @@ PLUGINXX_UI_TEST(UISlot 解析与往返) {
         "fallback":{"kind":"Text","text":"（没有内容）"}
     })"));
     PLUGINXX_UI_CHECK_EQ(item.kind, std::string("UISlot"), "kind");
-    PLUGINXX_UI_CHECK_EQ(item.slot, std::string("musicxx.ui.playing.lyric.top"), "槽位 id");
+    PLUGINXX_UI_CHECK_EQ(item.slot, std::string("musicxx.ui.playing.lyric.top"), "插槽 id");
     PLUGINXX_UI_CHECK(!item.slotArgsJson.empty(), "args 按原文本携带");
     PLUGINXX_UI_CHECK_EQ(item.slotFallback.size(), static_cast<std::size_t>(1), "fallback 一块");
     PLUGINXX_UI_CHECK_EQ(item.slotFallback.front().text.fallback, std::string("（没有内容）"), "fallback 文本");
 
     const Json dumped = pluginxx::ui::dumpItem(item);
-    PLUGINXX_UI_CHECK_EQ(dumped["slot"].get<std::string>(), item.slot, "序列化保留槽位");
+    PLUGINXX_UI_CHECK_EQ(dumped["slot"].get<std::string>(), item.slot, "序列化保留插槽");
     PLUGINXX_UI_CHECK(dumped["fallback"].is_object(), "序列化保留 fallback");
     const pluginxx::ui::Item again = pluginxx::ui::parseBlock(dumped);
     PLUGINXX_UI_CHECK_EQ(again.slot, item.slot, "往返稳定");

@@ -236,7 +236,7 @@ Map<String, Object?> progressRow({Object? label, required num value, num? total,
     KitRuntime.expand('progressRow', <String, Object?>{'label': label, 'value': value, 'total': total, 'unit': unit}, env, kKitTemplates) ??
         <String, Object?>{};
 
-/// 在这里渲染一个槽位的内容（应用预留的或插件声明的）；没写 fallback 时不占位
+/// 在这里渲染一个插槽的内容（应用预留的或插件声明的）；没写 fallback 时不占位
 /// 参数：slot(string, 必填)、args(json)、fallback(item)
 Map<String, Object?> slot({required String slot, Object? args, Map<String, Object?>? fallback, PluginCapabilities? env}) =>
     KitRuntime.expand('slot', <String, Object?>{'slot': slot, 'args': args, 'fallback': fallback}, env, kKitTemplates) ??
