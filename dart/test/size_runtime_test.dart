@@ -20,7 +20,7 @@ void main() {
     });
 
     test('值表达式的结果按 u 或 percent 解释', () {
-      final SizeValue expr = SizeValue.expr(<String, Object?>{'kind': 'const', 'value': 30});
+      const SizeValue expr = SizeValue.expr(<String, Object?>{'kind': 'const', 'value': 30});
       expect(resolveSize(expr, expr: const ExprSize(30)).value, 30);
       expect(
         resolveSize(expr, available: 200, expr: const ExprSize(25, percent: true)).value,

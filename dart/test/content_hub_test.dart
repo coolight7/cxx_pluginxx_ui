@@ -130,7 +130,7 @@ void main() {
       );
 
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row2',
           rev: 1,
@@ -142,7 +142,7 @@ void main() {
         ),
       );
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row1',
           rev: 1,
@@ -215,7 +215,7 @@ void main() {
       );
       await Future<void>.delayed(Duration.zero);
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row',
           rev: 2,
@@ -252,7 +252,7 @@ void main() {
       final SlotScope scope = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row',
           rev: 5,
@@ -260,7 +260,7 @@ void main() {
         ),
       );
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row',
           rev: 4,
@@ -468,7 +468,7 @@ void main() {
       final SlotScope scope = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row',
           rev: 1,
@@ -520,7 +520,7 @@ void main() {
       final SlotScope scope = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row1',
           rev: 1,
@@ -577,7 +577,7 @@ void main() {
       final SlotScope first = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       transport.emit(
-        ContentResultChange(
+        const ContentResultChange(
           slot: 'slot.insert',
           itemId: 'plugin.a.row',
           rev: 1,
