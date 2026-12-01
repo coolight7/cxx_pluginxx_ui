@@ -174,14 +174,14 @@ PLUGINXX_UI_TEST(不支持的可选块退成纯文本) {
     }
 }
 
-PLUGINXX_UI_TEST(未知组件用兜底文本) {
+PLUGINXX_UI_TEST(未知组件用后备文本) {
     const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
-        {"kind":"Whatever","fallback":"兜底文本"}
+        {"kind":"Whatever","fallback":"后备文本"}
     ])"));
     const auto out = pluginxx::ui::adaptBlocks(items, Capabilities::full());
     PLUGINXX_UI_CHECK_EQ(out.size(), static_cast<std::size_t>(1), "保留一个块");
     PLUGINXX_UI_CHECK_EQ(out[0].kind, std::string("Text"), "变成文本");
-    PLUGINXX_UI_CHECK_EQ(out[0].text.fallback, std::string("兜底文本"), "用 fallback");
+    PLUGINXX_UI_CHECK_EQ(out[0].text.fallback, std::string("后备文本"), "用 fallback");
     PLUGINXX_UI_CHECK_EQ(out[0].color, std::string("hint"), "次要样式");
 }
 

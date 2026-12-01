@@ -244,7 +244,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - **渲染路径不能同步调插件**：没有缓存时 `insert` 不占位、`replace` 画内置界面、`UISlot` 画 `fallback`；
 - **同一槽位可以有多份内容**（不同插件、同一插件不同 id），按 `order` 与注册顺序排；
   `replace` 只认第一份、`selectable` 只认选中那份（`hub.setSelected`）；
-- **刷新串行 + 只保留最新一次**：每条内容最多一个在途请求，执行期间的变化只留最新一份
+- **刷新串行 + 只保留最新一次**：每条内容最多一个进行中请求，执行期间的变化只留最新一份
   `context`，执行完立刻补发；同一份 `context` 不重复请求（显式的 `slot.update` 例外）；
 - **变量变化先重新绑定**（用户马上看到新值），**再**请求结构；两条路不要混；
 - 缓存只在内存，插件停用 / 卸载 / 关闭时清掉；`ContentPipeline` 可替换（默认 = 绑定 → 解析 → 适配）。

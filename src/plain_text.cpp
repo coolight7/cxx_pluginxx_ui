@@ -351,7 +351,7 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         return true;
     }
     if (item.kind == "Button") {
-        // 没写 label 的纯图标按钮：纯文本里用 glyph 兜底
+        // 没写 label 的纯图标按钮：纯文本里用 glyph 后备
         const std::string label = text(item.label);
         const std::string value = !label.empty() ? label : item.glyph;
         if (value.empty()) {
