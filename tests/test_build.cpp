@@ -80,7 +80,7 @@ PLUGINXX_UI_TEST(构建器的文本与动作字段) {
     PLUGINXX_UI_CHECK(control.action.kind == Action::Kind::Call, "控件动作是 call");
 
     // 文本取值（i18n 键 + 命名占位）也能用构建器表达
-    const Item text = pluginxx::ui::build::text("后备");
-    PLUGINXX_UI_CHECK_EQ(text.text.resolve(), std::string("后备"), "文本解析");
+    const Item text = pluginxx::ui::build::text("兜底");
+    PLUGINXX_UI_CHECK_EQ(text.text.resolve(), std::string("兜底"), "文本解析");
 }
 

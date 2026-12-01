@@ -202,7 +202,7 @@ PLUGINXX_UI_TEST(显示列宽) {
     PLUGINXX_UI_CHECK_EQ(pluginxx::ui::displayWidth("a中b"), 4, "混合");
 }
 
-PLUGINXX_UI_TEST(样式容器只看内容与按钮glyph后备) {
+PLUGINXX_UI_TEST(样式容器只看内容与按钮glyph兜底) {
     const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"ThemeScope","data":{"text":{"main":"#ff000000"}},
          "child":{"kind":"Text","text":"带样式的子块"}},

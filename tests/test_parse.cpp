@@ -33,11 +33,11 @@ PLUGINXX_UI_TEST(组件名忽略大小写) {
     PLUGINXX_UI_CHECK_EQ(item.text.fallback, std::string("大小写"), "文本");
 }
 
-PLUGINXX_UI_TEST(未知组件保留后备文本) {
+PLUGINXX_UI_TEST(未知组件保留兜底文本) {
     const Item item =
-        pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Whatever","fallback":"后备"})"));
+        pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Whatever","fallback":"兜底"})"));
     PLUGINXX_UI_CHECK(!item.known, "未知组件标记为未识别");
-    PLUGINXX_UI_CHECK_EQ(item.fallback, std::string("后备"), "保留 fallback");
+    PLUGINXX_UI_CHECK_EQ(item.fallback, std::string("兜底"), "保留 fallback");
 }
 
 PLUGINXX_UI_TEST(负尺寸按0处理并记提示) {
