@@ -16,7 +16,7 @@ namespace gen {
 /// 定义文件结构版本（字段/组件结构变化时递增）
 inline constexpr int kSchemaVersion = 2;
 /// 组件词汇版本（新增 kind / 字段 / 枚举值时递增，只增不改）
-inline constexpr int kUiApiVersion = 4;
+inline constexpr int kUiApiVersion = 5;
 
 /// 默认留白（u）：Gap.size 的缺省值与基础 kit 的默认行距
 inline constexpr double kDefaultGap = 12;
@@ -65,7 +65,10 @@ inline constexpr BlockMeta kBlockTable[] = {
      "对齐（终端垂直分量尽力而为）"},
     {"Collapse", BlockLevel::Core,
      "", AdaptRule::Flatten,
-     "折叠分组（展开状态由客户端按 id 维护）"},
+     "折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠"},
+    {"Spinner", BlockLevel::Optional,
+     "", AdaptRule::Skip,
+     "加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位）"},
     {"ThemeScope", BlockLevel::Optional,
      "", AdaptRule::Flatten,
      "子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示）"},

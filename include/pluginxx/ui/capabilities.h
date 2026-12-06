@@ -71,6 +71,8 @@ struct Capabilities {
     bool percent = true;
     /// 是否支持 aspect（纵横比）
     bool aspect = true;
+    /// 是否支持属性绑定（`{"$bind": …}` 的表达式求值；不支持时只用 fallback）
+    bool bind = false;
     /// 上限
     Limits limits;
 

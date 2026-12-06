@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiApiVersion": 4,
+  "uiApiVersion": 5,
   "defaults": {
     "gap": 12,
     "cell": { "width": 8, "height": 20 }
@@ -53,6 +53,7 @@
       "Padding": "flatten",
       "Align": "flatten",
       "Collapse": "flatten",
+      "Spinner": "skip",
       "ThemeScope": "flatten",
       "KV": "plainTextMono",
       "Table": "plainTextMono",
@@ -244,11 +245,12 @@
     {
       "kind": "Collapse",
       "level": "core",
-      "doc": "折叠分组（展开状态由客户端按 id 维护）",
+      "doc": "折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠",
       "fields": [
         { "name": "id", "type": "string", "required": true },
         { "name": "title", "type": "text", "required": true },
         { "name": "expanded", "type": "bool", "default": true },
+        { "name": "loading", "type": "bool", "default": false },
         { "name": "child", "type": "item" }
       ],
       "sample": {
@@ -256,8 +258,20 @@
         "id": "detail",
         "title": "详细信息",
         "expanded": false,
+        "loading": false,
         "child": { "kind": "Text", "text": "折叠内容" }
       }
+    },
+    {
+      "kind": "Spinner",
+      "level": "optional",
+      "doc": "加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位）",
+      "fields": [
+        { "name": "active", "type": "bool", "default": true },
+        { "name": "intervalMs", "type": "int", "default": 0 },
+        { "name": "color", "type": "color", "default": "hint" }
+      ],
+      "sample": { "kind": "Spinner", "active": true, "color": "hint" }
     },
     {
       "kind": "ThemeScope",

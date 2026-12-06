@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -294,6 +295,18 @@ struct BlockMeta {
 
 // ===== 组件项 =====
 
+/// 一个属性绑定
+///
+/// - `expr`：表达式（见 expr.h）；
+/// - `src`：内联的广播频道全名（空 = 用内容声明的 `vars`，表达式里叫 `payload`）；
+/// - `fallbackJson`：求值失败或客户端不支持绑定时使用的字面量（空 = 用字段默认值）。
+struct AttrBind {
+    std::string attr;
+    std::string expr;
+    std::string src;
+    std::string fallbackJson;
+};
+
 /// 一个组件项
 ///
 /// 各组件只使用与自己相关的字段（用不到的字段保持缺省值）；字段含义见生成的
@@ -341,6 +354,12 @@ struct Item {
 
     std::vector<Item> children; ///< 子块（单块容器的 `child` 也存在这里，最多一项）
 
+    /// 属性绑定（属性名 → 表达式）
+    ///
+    /// 声明里写成 `{"$bind": ...}` 的属性在解析时记进这里，对应字段保持声明的默认值；
+    /// 客户端按 [BindEnv] 求值后写回字段（见 resolve.h）。属性名与 schema 字段名一致。
+    std::vector<AttrBind> binds;
+
     // ---- 按钮 / 图标 ----
     TextValue   label;   ///< Button.label
     std::string variant; ///< Button.variant / Block.variant
@@ -349,9 +368,12 @@ struct Item {
     bool        disabled  = false;
     bool        highlight = false; ///< Button.highlight（选中态）
 
-    // ---- 内容块 / 折叠 ----
+    // ---- 内容块 / 折叠 / 加载动画 ----
     TextValue title;           ///< Block.title / Collapse.title
     bool      expanded = true; ///< Collapse.expanded
+    bool      loading  = false; ///< Collapse.loading（真 = 前导标记换成加载动画）
+    bool      active   = true;  ///< Spinner.active
+    int       intervalMs = 0;   ///< Spinner.intervalMs（0 = 客户端默认帧间隔）
 
     // ---- 键值 / 表格 / 树 ----
     std::vector<KeyValuePair>           pairs;
@@ -496,6 +518,9 @@ struct Document {
     TextValue         title;
     TextValue         subtitle;
     std::vector<Item> blocks;
+
+    /// 广播变量表（名字 → 广播频道全名）；绑定表达式里可直接用这些名字
+    std::map<std::string, std::string> vars;
 
     bool empty() const {
         return blocks.empty() && title.empty() && subtitle.empty();

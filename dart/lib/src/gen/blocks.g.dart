@@ -7,7 +7,7 @@ import '../model.dart';
 /// 定义文件结构版本
 const int kSchemaVersion = 2;
 /// 组件词汇版本（新增 kind / 字段 / 枚举值时递增，只增不改）
-const int kUiApiVersion = 4;
+const int kUiApiVersion = 5;
 
 /// 默认留白（u）：Gap.size 的缺省值与基础 kit 的默认行距
 const double kDefaultGap = 12;
@@ -31,6 +31,7 @@ const List<BlockMeta> kBlockTable = <BlockMeta>[
   BlockMeta('Padding', BlockLevel.core, '', AdaptRule.flatten),
   BlockMeta('Align', BlockLevel.core, '', AdaptRule.flatten),
   BlockMeta('Collapse', BlockLevel.core, '', AdaptRule.flatten),
+  BlockMeta('Spinner', BlockLevel.optional, '', AdaptRule.skip),
   BlockMeta('ThemeScope', BlockLevel.optional, '', AdaptRule.flatten),
   BlockMeta('KV', BlockLevel.core, '', AdaptRule.plainTextMono),
   BlockMeta('Table', BlockLevel.core, '', AdaptRule.plainTextMono),
@@ -75,6 +76,7 @@ const List<String> kBlockNames = <String>[
   'Padding',
   'Align',
   'Collapse',
+  'Spinner',
   'ThemeScope',
   'KV',
   'Table',

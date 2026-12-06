@@ -59,6 +59,10 @@ void applyCapabilityAdjust(Item& node, const Capabilities& caps) {
     if (!caps.aspect) {
         node.aspect = 0.0;
     }
+    // 加载动画不支持的客户端：折叠分组照旧画 `+` / `-`
+    if (node.loading && !caps.supportsBlock("Spinner")) {
+        node.loading = false;
+    }
 }
 
 std::vector<Item> adaptList(const std::vector<Item>& items, const Capabilities& caps,

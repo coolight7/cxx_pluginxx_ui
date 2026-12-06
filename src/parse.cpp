@@ -610,6 +610,55 @@ std::vector<TreeNode> nodesOf(const Json& value, const Ctx& ctx, const std::stri
     return out;
 }
 
+/// 解析一个属性绑定：值写成 `{"$bind": "<表达式>"}` 或
+/// `{"$bind": {"expr": …, "src": …, "fallback": …}}`
+///
+/// 返回 false = 这个值不是绑定（按普通字面量解析）。
+bool bindingOf(const Json& value, AttrBind& out, ParseReport* report, const std::string& what) {
+    if (!value.is_object() || !value.contains("$bind")) {
+        return false;
+    }
+    const Json& bind = value["$bind"];
+    if (bind.is_string()) {
+        out.expr = std::string{bind.get_string_view()};
+        return true;
+    }
+    if (bind.is_object()) {
+        if (bind.contains("expr") && bind["expr"].is_string()) {
+            out.expr = std::string{bind["expr"].get_string_view()};
+        }
+        if (bind.contains("src") && bind["src"].is_string()) {
+            out.src = std::string{bind["src"].get_string_view()};
+        }
+        if (bind.contains("fallback")) {
+            out.fallbackJson = bind["fallback"].dump();
+        }
+        if (out.expr.empty()) {
+            if (report != nullptr) {
+                report->warn(what + " 的绑定没有 expr，已忽略");
+            }
+            return false;
+        }
+        return true;
+    }
+    if (report != nullptr) {
+        report->warn(what + " 的 $bind 只能是表达式字符串或对象，已忽略");
+    }
+    return false;
+}
+
+/// 收集一个块上的属性绑定（任意 kind 都可写，与字段名一致）
+void collectBindings(const Json& json, Item& item, ParseReport* report) {
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        AttrBind bind;
+        if (!bindingOf(it.value(), bind, report, std::string{item.kind} + "." + it.key())) {
+            continue;
+        }
+        bind.attr = it.key();
+        item.binds.push_back(std::move(bind));
+    }
+}
+
 /// 解析一个块
 Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     Item item;
@@ -632,6 +681,8 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     item.id       = fieldString(json, "id");
     item.fallback = fieldString(json, "fallback");
     item.action   = actionOf(json["action"]);
+    // 属性绑定与 kind 无关：凡是值写成 {"$bind": …} 的键都记下来，字段保持默认值
+    collectBindings(json, item, ctx.report);
 
     if (fieldHas(json, "text")) {
         const Json& raw = json["text"];
@@ -743,7 +794,14 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     if (canonical == "Collapse") {
         item.title    = textValueOf(json["title"]);
         item.expanded = fieldBool(json, "expanded", true);
+        item.loading  = fieldBool(json, "loading", false);
         item.children = parseSingleChild(json, ctx, depth, "Collapse.child");
+        return item;
+    }
+    if (canonical == "Spinner") {
+        item.active     = fieldBool(json, "active", true);
+        item.intervalMs = static_cast<int>(fieldNumber(json, "intervalMs", 0.0));
+        item.color      = fieldColor(json, "color", "hint");
         return item;
     }
     if (canonical == "ThemeScope") {
@@ -1037,6 +1095,16 @@ Document parseDocument(const Json& json, const Limits& limits, ParseReport* repo
     }
     doc.title    = textValueOf(json["title"]);
     doc.subtitle = textValueOf(json["subtitle"]);
+    // 广播变量表：名字 → 频道全名（绑定表达式里直接用这些名字）
+    if (json.contains("vars") && json["vars"].is_object()) {
+        for (auto it = json["vars"].begin(); it != json["vars"].end(); ++it) {
+            if (it.value().is_string()) {
+                doc.vars[it.key()] = std::string{it.value().get_string_view()};
+            } else if (report != nullptr) {
+                report->warn("vars." + it.key() + " 应是广播频道名（字符串），已忽略");
+            }
+        }
+    }
     if (json.contains("blocks")) {
         doc.blocks = parseChildren(json["blocks"], ctx, -1, "blocks");
     }
@@ -1334,7 +1402,20 @@ Json dumpBlockImpl(const Item& item) {
             out["title"] = textValueToJson(item.title);
         }
         out["expanded"] = item.expanded;
+        if (item.loading) {
+            out["loading"] = true;
+        }
         putChild(out, item.children);
+    } else if (item.kind == "Spinner") {
+        if (!item.active) {
+            out["active"] = false;
+        }
+        if (item.intervalMs > 0) {
+            out["intervalMs"] = item.intervalMs;
+        }
+        if (item.color != "normal" && !item.color.empty()) {
+            out["color"] = item.color;
+        }
     } else if (item.kind == "ThemeScope") {
         if (!item.themeDataJson.empty()) {
             try {
@@ -1760,6 +1841,7 @@ Json capabilitiesToJson(const Capabilities& caps) {
     }
     out["percent"] = caps.percent;
     out["aspect"]  = caps.aspect;
+    out["bind"]    = caps.bind;
     out["limits"]  = Json::object({
         {"maxDepth",         Json(caps.limits.maxDepth)},
         {"maxItems",         Json(caps.limits.maxItems)},
@@ -1810,6 +1892,7 @@ Capabilities capabilitiesFromJson(const Json& json) {
     caps.gap     = fieldNumber(json, "gap", gen::kDefaultGap);
     caps.percent = fieldBool(json, "percent", true);
     caps.aspect  = fieldBool(json, "aspect", true);
+    caps.bind    = fieldBool(json, "bind", false);
     if (json.contains("icons") && json["icons"].is_array()) {
         caps.icons.clear();
         for (const Json& value : json["icons"]) {
@@ -1851,6 +1934,7 @@ Capabilities capabilitiesFromJson(const Json& json) {
 Capabilities fullCapabilities() {
     Capabilities caps;
     caps.kind = "gui";
+    caps.bind = true; // 完整能力：支持属性绑定求值
     caps.blocks.reserve(gen::kBlockCount);
     for (const BlockMeta& meta : gen::kBlockTable) {
         caps.blocks.emplace_back(meta.kind);
@@ -1869,6 +1953,7 @@ Capabilities minimalCapabilities() {
     caps.controls = {};
     caps.percent  = false;
     caps.aspect   = false;
+    caps.bind     = false;
     return caps;
 }
 

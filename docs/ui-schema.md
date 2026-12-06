@@ -1,4 +1,4 @@
-# 组件描述 schema v4
+# 组件描述 schema v5
 
 > 本文件由 `tools/gen_ui.dart` 生成，源是 `schema/ui.def.json`。
 
@@ -105,7 +105,8 @@
 | `SizedBox` | core | — | `width` `height` `aspect` `child` | 固定尺寸/占位 |
 | `Padding` | core | — | `padding`* `child` | 内边距 |
 | `Align` | core | — | `align` `vertical` `child` | 对齐（终端垂直分量尽力而为） |
-| `Collapse` | core | — | `id`* `title`* `expanded` `child` | 折叠分组（展开状态由客户端按 id 维护） |
+| `Collapse` | core | — | `id`* `title`* `expanded` `loading` `child` | 折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠 |
+| `Spinner` | optional | — | `active` `intervalMs` `color` | 加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位） |
 | `ThemeScope` | optional | — | `data` `child` | 子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示） |
 | `KV` | core | — | `pairs`* `keyWidth` `sep` | 键值两列 |
 | `Table` | core | — | `header` `columns`* `rows` | 表格（未指定宽度的列按内容比例分剩余空间） |
@@ -154,6 +155,7 @@
 | `Padding` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `Align` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `Collapse` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
+| `Spinner` | `skip` | 跳过（无降级形态） |
 | `ThemeScope` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `KV` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Table` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
@@ -188,7 +190,7 @@
 
 ```jsonc
 {
-  "apiVersion": 4,
+  "apiVersion": 5,
   "kind": "gui",                       // tui / gui，只用于粗判断
   "blocks": ["Text", "Divider", "…"],  // 实际支持的块
   "controls": ["buttons", "select", "…"],
