@@ -278,7 +278,11 @@ void _parseClientFields(
       }
     } else if (type == 'action') {
       item.client[name] = _action(json[name]);
-    } else if (type == 'value' || type == 'json') {
+    } else if (type == 'value') {
+      if (_has(json, name)) {
+        item.client[name] = ValueField(json[name]);
+      }
+    } else if (type == 'json') {
       item.client[name] = json[name];
     } else if (type == 'items') {
       item.client[name] = children(name, what);
@@ -341,7 +345,12 @@ void _dumpClientFields(
       if (null != action) {
         out[name] = action;
       }
-    } else if (type == 'value' || type == 'json') {
+    } else if (type == 'value') {
+      final ValueField field2 = item.clientValue(name);
+      if (false == field2.isEmpty) {
+        out[name] = dumpValueField(field2);
+      }
+    } else if (type == 'json') {
       out[name] = item.client[name];
     } else if (type == 'items') {
       final List<ItemData> blocks = item.clientBlocks(name);
@@ -1357,6 +1366,18 @@ Map<String, Object?> dumpItem(ItemData item) {
     }
   }
 
+  // 客户端专属块：字段按定义里的字段表回写（命中时不再走下面按块名写的分支）
+  final ClientBlockMeta? clientMeta =
+      installedClientDefinition?.metaOf(item.kind);
+  if (null != clientMeta) {
+    _dumpClientFields(clientMeta, item, out);
+    final Object? clientAction = _actionToJson(item.action);
+    if (null != clientAction) {
+      out['action'] = clientAction;
+    }
+    return out;
+  }
+
   switch (item.kind) {
     case 'Text':
       if (item.text.isNotEmpty) {
@@ -1871,12 +1892,6 @@ Map<String, Object?> dumpItem(ItemData item) {
       putChild();
       break;
     default:
-      // 客户端专属块：按字段表回写
-      final ClientBlockMeta? clientMeta =
-          installedClientDefinition?.metaOf(item.kind);
-      if (null != clientMeta) {
-        _dumpClientFields(clientMeta, item, out);
-      }
       break;
   }
   final Object? action = _actionToJson(item.action);

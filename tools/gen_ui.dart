@@ -766,8 +766,14 @@ Map<String, Object?> _mergeClientIntoUi(
   ClientUiDef client,
 ) {
   final Map<String, Object?> out = Map<String, Object?>.from(base);
+  // 同名时客户端定义优先（客户端定义与基础定义可以同时描述一个块，正在搬迁时就是这种情况）
+  final Set<String> clientKinds = <String>{
+    for (final Map<String, Object?> block in client.blocks)
+      _str(block['kind'], 'blocks[].kind'),
+  };
   out['blocks'] = <Object?>[
-    ...(base['blocks']! as List<Object?>),
+    for (final Object? block in base['blocks']! as List<Object?>)
+      if (!clientKinds.contains((block! as Map)['kind'])) block,
     ...client.asBlocks(),
   ];
   out['adapt'] = <String, Object?>{
@@ -956,12 +962,14 @@ class Generator {
       ..writeln('#pragma once')
       ..writeln()
       ..writeln('// 客户端专属块：组件名、降级规则、展开哪个字段、纯文本配方。')
-      ..writeln('// 字段解析与回写由客户端自己注册（见 pluginxx/ui/client.h）。')
+      ..writeln('// 字段解析与回写按下面的字段表完成（见 pluginxx/ui/client.h）。')
       ..writeln()
       ..writeln('#include <pluginxx/ui/client.h>')
       ..writeln()
       ..writeln('#include <cstddef>')
+      ..writeln('#include <string>')
       ..writeln('#include <string_view>')
+      ..writeln('#include <utility>')
       ..writeln();
     final List<String> parts = blocksNamespace.split('::');
     for (final String part in parts) {
@@ -1025,7 +1033,38 @@ class Generator {
         ..writeln('inline constexpr std::size_t kClientEnumCount =')
         ..writeln('    sizeof(kClientEnums) / sizeof(kClientEnums[0]);');
     }
-    out.writeln();
+    out
+      ..writeln()
+      ..writeln('/// 安装这份定义')
+      ..writeln('///')
+      ..writeln('/// 解析、回写、适配、纯文本都按这张表来；插件进程里用 kit 拼界面时也会走')
+      ..writeln('/// `parseBlock`，所以要在用到之前装好（下面自动装一次）。')
+      ..writeln('inline void installClientBlocks() {')
+      ..writeln('    pluginxx::ui::ClientDefinition definition;')
+      ..writeln('    definition.host.assign(kClientNamespace);')
+      ..writeln('    definition.blocks.assign(kClientBlocks, kClientBlocks + kClientBlockCount);');
+    if (clientDef!.enums.isNotEmpty) {
+      out
+        ..writeln('    for (const pluginxx::ui::ClientEnumValue& entry : kClientEnums) {')
+        ..writeln('        definition.enums[std::string(entry.enumName)].emplace_back(entry.value);')
+        ..writeln('    }');
+    }
+    out
+      ..writeln('    pluginxx::ui::installClientDefinition(std::move(definition));')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('namespace detail {')
+      ..writeln()
+      ..writeln('/// 包含本头文件即安装（inline 变量：整个程序里只构造一次）')
+      ..writeln('struct ClientBlocksInstaller {')
+      ..writeln('    ClientBlocksInstaller() {')
+      ..writeln('        installClientBlocks();')
+      ..writeln('    }')
+      ..writeln('};')
+      ..writeln('inline const ClientBlocksInstaller kClientBlocksInstaller;')
+      ..writeln()
+      ..writeln('} // namespace detail')
+      ..writeln();
     for (int i = parts.length - 1; i >= 0; i--) {
       out.writeln('} // namespace ${parts[i]}');
     }
@@ -1115,7 +1154,7 @@ class Generator {
       ..writeln('> 本文件由 `tools/gen_ui.dart` 生成，请勿手工修改。$note')
       ..writeln()
       ..writeln('这些块只属于 `${clientDef!.client}`：其它客户端遇到它们会整块忽略（不是“不支持”，'
-          '而是不属于自己）。字段解析与回写由客户端的代码提供，本表只说明词汇与降级方式。')
+          '而是不属于自己）。字段解析与回写按定义里的字段表完成。')
       ..writeln()
       ..writeln('| 块 | 不支持时的降级 | 展开字段 | 纯文本配方 |')
       ..writeln('|---|---|---|---|');
@@ -1388,7 +1427,9 @@ class Generator {
       ..writeln(_genHeader)
       ..writeln('#pragma once')
       ..writeln()
-      ..writeln('// kit：共享便捷组件。只加载、不含逻辑，也不引用客户端专属块。')
+      ..writeln(null == clientDef
+          ? '// kit：共享便捷组件。只加载、不含逻辑，也不引用客户端专属块。'
+          : '// kit：共享便捷组件。只加载、不含逻辑；客户端专属块的模板在展开时会解析成块。')
       ..writeln('// 参数用 utilxx_base::Json 传（对象），键即组件参数名：')
       ..writeln('//   $namespace::listRow({{"title", "切歌次数"}, {"trailing", "3"}})')
       ..writeln('// 传 env（客户端能力摘要）时按目标选择更合适的变体；不传 env 时产出中立描述，')
@@ -1402,8 +1443,15 @@ class Generator {
       ..writeln('#include <cstddef>')
       ..writeln('#include <map>')
       ..writeln('#include <string>')
-      ..writeln('#include <string_view>')
-      ..writeln();
+      ..writeln('#include <string_view>');
+    if (null != clientDef) {
+      // 带客户端专属块时，kit 展开也要认那些块：引客户端块表头（同目录，自动安装）
+      out
+        ..writeln()
+        ..writeln('// 客户端专属块的定义与安装（本文件里的模板要用到它们）')
+        ..writeln('#include "${_clientBase}.g.h"');
+    }
+    out.writeln();
     for (final String part in ns) {
       out.writeln('namespace $part {');
     }
