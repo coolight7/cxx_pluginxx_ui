@@ -6,16 +6,13 @@ import '../model.dart';
 
 /// 定义文件结构版本
 const int kSchemaVersion = 2;
-
 /// 组件词汇版本（新增 kind / 字段 / 枚举值时递增，只增不改）
 const int kUiApiVersion = 6;
 
 /// 默认留白（u）：Gap.size 的缺省值与基础 kit 的默认行距
 const double kDefaultGap = 12;
-
 /// 终端"每个字符格相当于多少 u"的默认值（横向）
 const double kDefaultCellWidth = 8;
-
 /// 终端"每个字符格相当于多少 u"的默认值（纵向）
 const double kDefaultCellHeight = 20;
 
@@ -54,25 +51,16 @@ const List<BlockMeta> kBlockTable = <BlockMeta>[
   BlockMeta('Diagram', BlockLevel.optional, '', AdaptRule.plainTextMono),
   BlockMeta('ListViewBase', BlockLevel.optional, '', AdaptRule.plainTextMono),
   BlockMeta('ListView', BlockLevel.optional, '', AdaptRule.plainTextMono),
-  BlockMeta('musicxx.DirListView', BlockLevel.client, 'musicxx',
-      AdaptRule.plainTextMono),
-  BlockMeta('musicxx.SongListView', BlockLevel.client, 'musicxx',
-      AdaptRule.plainTextMono),
-  BlockMeta(
-      'musicxx.AdaptLayout', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.DirListView', BlockLevel.client, 'musicxx', AdaptRule.plainTextMono),
+  BlockMeta('musicxx.SongListView', BlockLevel.client, 'musicxx', AdaptRule.plainTextMono),
+  BlockMeta('musicxx.AdaptLayout', BlockLevel.client, 'musicxx', AdaptRule.flatten),
   BlockMeta('musicxx.Shader', BlockLevel.client, 'musicxx', AdaptRule.skip),
-  BlockMeta('musicxx.AnimatedBuilder', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
-  BlockMeta('musicxx.SizeTransition', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
-  BlockMeta('musicxx.FadeTransition', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
-  BlockMeta('musicxx.SlideTransition', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
-  BlockMeta('musicxx.ScaleTransition', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
-  BlockMeta('musicxx.RotationTransition', BlockLevel.client, 'musicxx',
-      AdaptRule.flatten),
+  BlockMeta('musicxx.AnimatedBuilder', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.SizeTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.FadeTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.SlideTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.ScaleTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
+  BlockMeta('musicxx.RotationTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
   BlockMeta('UISlot', BlockLevel.optional, '', AdaptRule.skip),
 ];
 
