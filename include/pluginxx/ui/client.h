@@ -114,7 +114,7 @@ PLUGINXX_UI_API const ClientDefinition& clientDefinition();
 /// 是否安装了客户端定义
 PLUGINXX_UI_API bool hasClientDefinition();
 
-/// 宿主命名空间（没装时是空串）
+/// 客户端命名空间（没装时是空串）
 PLUGINXX_UI_API std::string_view hostNamespace();
 
 /// 库自己的枚举取值（`textType` / `color` / `alignH` …；名字认不出时返回空）

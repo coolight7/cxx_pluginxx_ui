@@ -283,7 +283,7 @@ class UiAction {
   bool get isEmpty => kind == ActionKind.none;
   bool get isNotEmpty => !isEmpty;
 
-  /// 这次调用的目标是不是应用的能力（`<宿主命名空间>.*`）
+  /// 这次调用的目标是不是应用的能力（`<客户端命名空间>.*`）
   ///
   /// 命名空间由客户端在安装客户端定义时给出（见 `installClientDefinition`）；
   /// 没安装时一律不算应用能力。
@@ -301,7 +301,7 @@ class UiAction {
   static const UiAction none = UiAction();
 }
 
-/// 宿主（客户端）命名空间：能力名 / 变量名 / 块名前缀
+/// 客户端命名空间：能力名 / 变量名 / 块名前缀
 ///
 /// 由客户端在 `installClientDefinition` 时设置（例如 `demo`）。
 /// 没有安装客户端定义时为空串：带命名空间的块按外来块忽略，`<名字>.` 也不再算应用能力。
@@ -770,7 +770,7 @@ class ItemData {
   /// 要渲染的槽位 id（应用预留的 `<客户端>.ui.*` 或插件声明的 `plugin.<插件id>.ui.*`）
   String slot = '';
 
-  /// 传给这个嵌套槽位的上下文（作用域变量 `scope:<宿主>.slot.args`）
+  /// 传给这个嵌套槽位的上下文（作用域变量 `scope:<客户端>.slot.args`）
   Object? slotArgs;
 
   /// 没有内容时画的块（没写就不占位）

@@ -21,11 +21,11 @@ class BindResult {
 
 /// 是不是一个变量 id（三种前缀之一）
 ///
-/// - `<宿主命名空间>.*`：主程序状态；
-/// - `scope:<宿主命名空间>.*`：槽位作用域内的状态；
+/// - `<客户端命名空间>.*`：主程序状态；
+/// - `scope:<客户端命名空间>.*`：槽位作用域内的状态；
 /// - `plugin.<插件id>.*`：插件广播频道。
 ///
-/// 宿主命名空间由 `installClientDefinition` 给出；没安装时只有插件广播算变量名。
+/// 客户端命名空间由 `installClientDefinition` 给出；没安装时只有插件广播算变量名。
 bool isVariableName(String name) {
   if (name.startsWith('plugin.')) {
     return true;

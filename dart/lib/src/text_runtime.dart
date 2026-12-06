@@ -9,7 +9,7 @@ import 'model.dart';
 /// 解析一个文本取值
 ///
 /// - [lookup]：语言表查询（取不到返回空串）。不传 = 没有语言表，直接用 `fallback`；
-/// - [values]：变量表（`<宿主>.*` / `scope:<宿主>.*` / `plugin.*`），用于把 `key` /
+/// - [values]：变量表（`<客户端>.*` / `scope:<客户端>.*` / `plugin.*`），用于把 `key` /
 ///   `fallback` / `args` 里的 `{变量 id}` 换成值；
 /// - [args]：额外的占位参数（与 `TextValue.args` 合并，同名的以这里为准）；
 /// - [evalExpr]：文本写成值表达式时的求值回调（返回要显示的文本）。不传时退回
