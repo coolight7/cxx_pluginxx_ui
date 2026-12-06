@@ -118,6 +118,8 @@ class ClientDefinition {
   final Map<String, ClientBlockMeta> blocks;
 
   /// 追加的枚举取值（枚举名 → 取值；例如 `color` 追加会话角色色）
+  ///
+  /// `color` 追加的取值对基础组件的 `color` 字段同样有效；其它枚举名只作用于客户端块的字段。
   final Map<String, List<String>> enums;
 
   /// 按名字取块元信息（忽略大小写）

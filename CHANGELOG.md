@@ -8,6 +8,10 @@
   - 别的命名空间的块（`<其它客户端>.<名字>`）整块忽略（`foreign`）：不走 fallback，也不展开子块。
   - 变量名（`<host>.*`）与 `scope:<host>.slot.args` 的前缀跟着安装的命名空间走。
   - 生成器新增 `--ext-ui <定义文件>`：单独生成客户端专属的块表与字段表（`<前缀>_ui_blocks.*`）。
+  - 定义可以只追加枚举取值（不声明块）：`color` 追加的取值对基础组件的 `color` 字段同样有效
+    （终端会话角色色 `tool` / `thinking` 这类不常见的语义色由各自的客户端声明），其它枚举名只
+    作用于客户端块的字段；基础表的 `color` 只留通用语义名（`normal` / `hint` / `accent` /
+    `title` / `error` / `warning` / `success`）。
 - 新增通用块 `GestureDetector` / `GestureListener` / `MouseRegion`（都是可选块、适配规则 `flatten`）：
   手势（单击 / 双击 / 左键长按 / 右键 / 中键 / 单向拖动 / 平移 / 缩放 / 压感及各自的
   down / start / update / end / cancel 过程）、原始指针事件

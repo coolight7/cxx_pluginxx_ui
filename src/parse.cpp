@@ -61,10 +61,40 @@ std::string fieldEnum(const Json& json, const std::string_view key,
     return normalized.empty() ? std::string(fallback) : std::string(normalized);
 }
 
-/// 语义色字段（未知取值退回 normal）
+/// 客户端追加的语义色（没装定义或没追加时返回空）
+///
+/// 客户端可以给 `color` 追加取值（终端会追加会话角色色 `tool` / `thinking` …），
+/// 这些取值对基础组件的 `color` 字段同样有效；没装定义时与基础表一致。
+std::string_view clientColorNormalize(const std::string_view raw) {
+    if (!hasClientDefinition()) {
+        return {};
+    }
+    const ClientDefinition& client = clientDefinition();
+    const auto              it     = client.enums.find("color");
+    if (it == client.enums.end()) {
+        return {};
+    }
+    for (const std::string& value : it->second) {
+        if (detail::iequals(value, raw)) {
+            return value;
+        }
+    }
+    return {};
+}
+
+/// 语义色字段（基础取值 + 客户端追加的取值；未知取值退回 fallback）
 std::string fieldColor(const Json& json, const std::string_view key,
                       const std::string_view fallback = "normal") {
-    return fieldEnum(json, key, PLUGINXX_UI_ENUM(gen::kEnumColor), fallback);
+    const std::string raw = fieldString(json, key);
+    if (raw.empty()) {
+        return std::string(fallback);
+    }
+    const std::string_view base = detail::enumNormalize(PLUGINXX_UI_ENUM(gen::kEnumColor), raw);
+    if (!base.empty()) {
+        return std::string(base);
+    }
+    const std::string_view extra = clientColorNormalize(raw);
+    return extra.empty() ? std::string(fallback) : std::string(extra);
 }
 
 std::string clampTextBytes(const std::string_view text, const std::size_t maxBytes) {
@@ -475,8 +505,11 @@ std::vector<std::string> colorsOf(const Json& value, const Ctx& ctx, const std::
     }
     for (std::size_t i = 0; i < count; ++i) {
         const std::string raw = value[i].is_string() ? std::string(value[i].get_string_view()) : "";
-        const std::string_view normalized =
+        std::string_view  normalized =
             detail::enumNormalize(PLUGINXX_UI_ENUM(gen::kEnumColor), raw);
+        if (normalized.empty()) {
+            normalized = clientColorNormalize(raw);
+        }
         if (!normalized.empty()) {
             out.emplace_back(normalized);
         }

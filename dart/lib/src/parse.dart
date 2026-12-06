@@ -52,8 +52,21 @@ String _enum(Map<String, Object?> json, String key, List<String> values, String 
   return fallback;
 }
 
+/// 语义色可用的取值（基础表 + 客户端追加的取值）
+///
+/// 客户端可以给 `color` 追加取值（终端会追加会话角色色 `tool` / `thinking` …），
+/// 这些取值对基础组件的 `color` 字段同样有效；没装定义时就是基础表。
+List<String> _colorValues() {
+  final ClientDefinition? client = installedClientDefinition;
+  final List<String>? extra = client?.enums['color'];
+  if (null == extra || extra.isEmpty) {
+    return kEnumColor;
+  }
+  return client!.enumValues('color', kEnumColor);
+}
+
 String _color(Map<String, Object?> json, String key, [String fallback = 'normal']) =>
-    _enum(json, key, kEnumColor, fallback);
+    _enum(json, key, _colorValues(), fallback);
 
 /// 数值钳制（解析时的范围保护：NaN 与越界值都退化成边界值）
 double _clampRange(double value, double min, double max) {
@@ -993,7 +1006,7 @@ List<String> _colors(Object? value, _Ctx ctx) {
     if (node is! String) {
       continue;
     }
-    for (final String color in kEnumColor) {
+    for (final String color in _colorValues()) {
       if (color.toLowerCase() == node.toLowerCase()) {
         out.add(color);
         break;

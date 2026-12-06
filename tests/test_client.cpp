@@ -168,6 +168,33 @@ PLUGINXX_UI_TEST(客户端块_别的客户端的块整块忽略) {
     pluginxx::ui::clearClientDefinition();
 }
 
+PLUGINXX_UI_TEST(客户端定义_追加的语义色对基础组件生效) {
+    // 基础组件的 color 字段先查基础表，查不到再看客户端追加的取值
+    // （终端就是把会话角色色 tool / thinking 这类当作追加取值）
+    installDemo();
+    ParseReport report;
+    const Item role = pluginxx::ui::parseBlock(
+        Json::parse(R"({"kind":"Text","text":"角色色","color":"role"})"), {}, &report);
+    PLUGINXX_UI_CHECK_EQ(role.color, std::string("role"), "追加的语义色保留");
+
+    // 写法大小写按定义里的归一
+    const Item upper = pluginxx::ui::parseBlock(
+        Json::parse(R"({"kind":"Text","text":"大写","color":"ROLE"})"), {}, &report);
+    PLUGINXX_UI_CHECK_EQ(upper.color, std::string("role"), "忽略大小写");
+
+    // 没追加的取值还是退回默认（Text 的默认色是 normal）
+    const Item unknown = pluginxx::ui::parseBlock(
+        Json::parse(R"({"kind":"Text","text":"未知","color":"nope"})"), {}, &report);
+    PLUGINXX_UI_CHECK_EQ(unknown.color, std::string("normal"), "未知色退回默认");
+
+    pluginxx::ui::clearClientDefinition();
+
+    // 定义卸掉以后追加的取值不再有效
+    const Item after = pluginxx::ui::parseBlock(
+        Json::parse(R"({"kind":"Text","text":"卸载后","color":"role"})"), {}, &report);
+    PLUGINXX_UI_CHECK_EQ(after.color, std::string("normal"), "卸载定义后退回默认");
+}
+
 PLUGINXX_UI_TEST(客户端块_纯文本按配方取) {
     installDemo();
     ParseReport report;

@@ -173,6 +173,18 @@ void main() {
     expect(plainTextItem(item), '第一行\n第二行');
   });
 
+  test('追加的语义色：基础组件的 color 字段也认', () {
+    // 基础表里没有 role，它来自 demo 定义里的追加取值
+    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '角色色', 'color': 'role'}).color,
+        'role');
+    // 写法大小写按定义里的归一
+    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '大写', 'color': 'ROLE'}).color,
+        'role');
+    // 没追加的取值还是退回默认（Text 的默认色是 normal）
+    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '未知', 'color': 'nope'}).color,
+        'normal');
+  });
+
   test('能力段：全部支持只算库里的通用块', () {
     final PluginCapabilities full = PluginCapabilities.full();
     expect(full.supportsBlock('Text'), isTrue);

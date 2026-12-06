@@ -75,6 +75,9 @@ public:
     std::vector<ClientBlockMeta> blocks;
 
     /// 追加的枚举取值（枚举名 → 取值）
+    ///
+    /// `color` 追加的取值对基础组件的 `color` 字段同样有效（终端追加了会话角色色
+    /// `tool` / `thinking` 这类）；其它枚举名只作用于客户端块的字段。
     std::map<std::string, std::vector<std::string>, std::less<>> enums;
 
     /// 按名字取块元信息（忽略大小写）
