@@ -219,45 +219,6 @@ void main() {
     expect(dumpItem(item)['width'], <String, Object?>{'kind': 'const', 'value': 120});
   });
 
-  test('动画块（musicxx.AnimatedBuilder / SizeTransition / FadeTransition）解析与往返', () {
-    final ItemData builder = parseBlock(<String, Object?>{
-      'kind': 'musicxx.AnimatedBuilder',
-      'values': <String, Object?>{
-        'h': <String, Object?>{'kind': 'const', 'value': 40},
-      },
-      'maxFps': 24,
-      'child': <String, Object?>{'kind': 'Text', 'text': '动画子树'},
-    });
-    expect(builder.kind, 'musicxx.AnimatedBuilder');
-    expect((builder.animValues! as Map)['h'], isNotNull);
-    expect(builder.maxFps, 24);
-    expect(builder.children.length, 1);
-
-    final ItemData size = parseBlock(<String, Object?>{
-      'kind': 'musicxx.SizeTransition',
-      'axis': 'horizontal',
-      'axisAlignment': 0,
-      'value': <String, Object?>{'kind': 'source', 'name': 'h'},
-      'curve': 'outCubic',
-      'child': <String, Object?>{'kind': 'Text', 'text': '撑开'},
-    });
-    expect(size.axis, 'horizontal');
-    expect(size.axisAlignment, 0);
-    expect(size.curve, 'outCubic');
-    expect(size.animValue.isExpr, isTrue);
-    expect((size.animValue.raw! as Map)['name'], 'h');
-    expect(dumpItem(size)['value'], size.animValue.raw);
-
-    // 值是数字时照旧（原始值与数值字段都能拿到）
-    final ItemData fade = parseBlock(<String, Object?>{
-      'kind': 'musicxx.FadeTransition',
-      'value': 0.5,
-      'child': <String, Object?>{'kind': 'Text', 'text': '淡入'},
-    });
-    expect(fade.animValue.number, 0.5, reason: '数字字面量直接用');
-    expect(dumpItem(fade)['value'], 0.5);
-  });
-
   test('文本字段写值表达式 + 公共字段 visible / action', () {
     // 文本字段：值表达式原样保留，求值交给客户端
     final ItemData text = parseBlock(<String, Object?>{
@@ -377,7 +338,7 @@ void main() {
 
   test('列表项的 data：附加数据原样携带（库不解释内容），往返稳定', () {
     final ItemData view = parseBlock(<String, Object?>{
-      'kind': 'musicxx.DirListView',
+      'kind': 'ListViewBase',
       'items': <Object?>[
         <String, Object?>{
           'title': '稻香.flac',
@@ -394,7 +355,7 @@ void main() {
         <String, Object?>{'title': '说明.txt', 'path': '/Music/说明.txt'},
       ],
     });
-    // 库不解析里面的键，客户端自己取（musicxx 取 data.song 画歌曲行）
+    // 库不解析里面的键，客户端自己取（比如按 `data.song` 画歌曲行）
     final Map<String, Object?> data =
         view.items.first.data! as Map<String, Object?>;
     expect((data['song']! as Map<String, Object?>)['src'], 'a/稻香.flac');

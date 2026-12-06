@@ -198,10 +198,8 @@ PLUGINXX_UI_TEST(kit_组件表与定义一致) {
   // 数字是当前 schema 里的组件总数（新增组件时同步；与 gen/blocks.g.h 的
   // kBlockCount 是同一个值，这里写成字面量是为了让“定义变了”这件事在测试里可见）
   PLUGINXX_UI_CHECK_EQ(pluginxx::ui::gen::kBlockCount,
-                       static_cast<std::size_t>(44), "组件数量");
-  PLUGINXX_UI_CHECK(pluginxx::ui::isKnownBlock("musicxx.Shader"),
-                    "客户端专属块在表里");
-  PLUGINXX_UI_CHECK(pluginxx::ui::findBlockMeta("musicxx.Shader")->level ==
-                        pluginxx::ui::BlockLevel::Client,
-                    "客户端专属块级别");
+                       static_cast<std::size_t>(34), "组件数量");
+  // 客户端专属块不在基础表里：它们由客户端自己的定义提供
+  PLUGINXX_UI_CHECK(!pluginxx::ui::isKnownBlock("demo.Panel"),
+                    "客户端专属块不在基础表里");
 }

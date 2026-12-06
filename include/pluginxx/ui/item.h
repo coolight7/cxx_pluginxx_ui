@@ -158,7 +158,7 @@ struct Action {
     };
 
     Kind        kind = Kind::None;
-    std::string name;     ///< call 的能力名（短名 / `plugin.<插件id>.<名字>` / `musicxx.*`）
+    std::string name;     ///< call 的能力名（短名 / `plugin.<插件id>.<名字>` / `<客户端>.*`）
     std::string route;    ///< route 的目标地址
     std::string argsJson; ///< 动作参数（紧凑 JSON 对象文本）
 
@@ -227,7 +227,7 @@ struct TreeNode {
 
 struct Item; ///< 前向声明：列表项的 `custom` 要用 `std::vector<Item>`
 
-/// 列表项（`ListViewBase.items` / `ListView.items` / `musicxx.DirListView.items` 的元素）
+/// 列表项（`ListViewBase.items` / `ListView.items` 的元素）
 ///
 /// 它默认是**数据**而不是块：外观由客户端统一决定
 /// （列表：图片/图标 + 主标题 + 副标题 + 右侧文字；网格：封面 + 标题）。
@@ -493,7 +493,7 @@ struct Item {
     Action removeAction;
     Action removeCheckedAction;
     Action positionAction;
-    Action refreshAction;  ///< 下拉刷新（`ListView` 与 `musicxx.DirListView` 共用）
+    Action refreshAction;  ///< 下拉刷新
     Action loadMoreAction; ///< 加载更多（同上；给了才套刷新头）
 
     TextValue removeTipTitle; ///< 编辑态删除选中项时的确认弹窗标题
@@ -501,29 +501,6 @@ struct Item {
     bool enableCheck = true;
     bool enableDrop  = true;
     bool showCount   = false;
-
-    // ---- 客户端专属块：musicxx.Shader ----
-    std::string bundle;
-    std::string shaderArgsJson;
-    double      speed           = 1.0;
-    int         maxFps          = 0;
-    bool        animate         = true;
-    double      resolutionScale = 1.0;
-
-    // ---- 客户端专属块：musicxx.DirListView ----
-    TextValue dirPath;            ///< 当前目录（顶部路径行）
-    bool      multi    = false;   ///< 多选（true 时每行尾一个勾选框）
-    bool      showPath = true;    ///< 是否显示顶部路径行
-    Action    pathAction;         ///< 路径行 / “上一级”动作
-    Action    selectAction;       ///< 勾选框变化动作（参数带 path 与 value）
-
-    // ---- 客户端专属块：musicxx.AdaptLayout ----
-    std::vector<Item> columnBody;       ///< 竖屏（宽高比 < 1）
-    std::vector<Item> rowBody;          ///< 横屏
-    std::vector<Item> columnSecondBody; ///< 第二栏（可选）
-    std::vector<Item> rowSecondBody;
-    double rowBodyRatio    = 0.5;       ///< 主内容与第二栏的比例（0~1）
-    double columnBodyRatio = 0.5;
 
     // ---- 手势 / 指针 / 鼠标块（GestureDetector / GestureListener / MouseRegion）----
     //
@@ -644,7 +621,7 @@ struct Item {
     // ---- 动作与回退 ----
     /// `ThemeScope.data`：子树样式的原始 JSON（紧凑文本，可为空）
     ///
-    /// **通用扩展数据**：含义由客户端定义（musicxx 的配色规格在包内 `lib/src/ui_theme.dart`），
+    /// **通用扩展数据**：含义由客户端定义（客户端的配色规格在它自己的仓库里），
     /// 解析与序列化都原样往返，库不解释它。
     std::string themeDataJson;
 

@@ -123,15 +123,12 @@ void main() {
           <String, Object?>{'kind': 'Text', 'text': '顶'},
         ],
       },
-      <String, Object?>{
-        'kind': 'musicxx.Shader',
-        'bundle': 'a.shaderbundle',
-        'fallback': '着色器',
-      },
+      // 不认识的块：纯文本用 fallback
+      <String, Object?>{'kind': 'NoSuchBlock', 'fallback': '占位'},
     ]);
     expect(
       plainText(items),
-      '卡片\n  内容\n左 | 右\n[保存]\n[+] 折叠\n▶\n封面\n顶\n着色器',
+      '卡片\n  内容\n左 | 右\n[保存]\n[+] 折叠\n▶\n封面\n顶\n占位',
     );
   });
 

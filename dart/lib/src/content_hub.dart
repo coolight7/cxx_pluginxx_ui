@@ -263,7 +263,7 @@ abstract interface class ContentTransport {
 /// 变量读取：客户端提供取值与变化通知
 ///
 /// 作用域变量（`scope:*`）由 [SlotScope] 自己给（读 [SlotScope.read]，它会沿作用域链找），
-/// 客户端只要把全局变量（`musicxx.*`）与插件广播（`plugin.*`）接上即可。
+/// 客户端只要把全局变量（`<宿主>.*`）与插件广播（`plugin.*`）接上即可。
 abstract interface class VariableReader {
   Object? read(String id, SlotScope? scope);
 
@@ -322,7 +322,7 @@ class DefaultContentPipeline implements ContentPipeline {
 
 /// 槽位作用域：一次激活的句柄
 ///
-/// - [args]：外层内容通过 `UISlot.args` 传进来的上下文（`scope:musicxx.slot.args`）；
+/// - [args]：外层内容通过 `UISlot.args` 传进来的上下文（`scope:<宿主>.slot.args`）；
 /// - [values]：客户端在这个槽位上填的作用域变量（例如歌单页的歌单信息）；
 /// - [parent]：嵌套时的外层作用域（作用域变量按链继承）；
 /// - [depth]：嵌套深度（应用预留的槽位是 1）；
@@ -376,7 +376,7 @@ class SlotScope {
 
   /// `scope:<宿主命名空间>.slot.args`：外层内容传给这个嵌套槽位的上下文
   ///
-  /// 命名空间由 `installClientDefinition` 给出（musicxx 就是 `scope:musicxx.slot.args`，
+  /// 命名空间由 `installClientDefinition` 给出（例如宿主是 `demo` 就是 `scope:demo.slot.args`，
   /// 这个字符串是插件可见的约定，不随本次拆分变化）。
   static String get scopeSlotArgs =>
       'scope:${uiHostNamespace.isEmpty ? 'host' : uiHostNamespace}.slot.args';
@@ -831,7 +831,7 @@ class ContentHub {
 
   // ---------- 请求 ----------
 
-  /// 显式要求刷新（插件调 `musicxx.ui.slot.update`，或客户端自己要重取）
+  /// 显式要求刷新（插件调 `<宿主>.ui.slot.update`，或客户端自己要重取）
   ///
   /// [ids] 是**内容全名**（`plugin.<插件 id>.<短 id>`）：不传 = 这个槽位上本插件的全部内容。
   /// 显式的刷新**总会发**（即使 context 与上一次相同），不受"同一份 context 不重复请求"限制。

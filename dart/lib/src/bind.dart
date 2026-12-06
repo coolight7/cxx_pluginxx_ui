@@ -65,7 +65,7 @@ const _Drop _drop = _Drop();
 ///   （`{n}` 这类旧写法继续可用）；都没有时换成空串并记 `missing`。
 ///   转义 `\{` → 字面量 `{`，`\\` → 字面量 `\`；
 /// - 值表达式节点（带 `kind` 的对象）原样保留：它们的 `source` 每帧自己读变量；
-/// - `musicxx.Shader.args` 不绑定（着色器参数每帧求值，不参与构建期的变量替换）。
+/// - 客户端块里声明为 `noBind` 的字段不绑定（例如每帧求值的参数，不参与构建期的变量替换）。
 BindResult bindVariables(
   Object? raw,
   Map<String, Object?> values, {

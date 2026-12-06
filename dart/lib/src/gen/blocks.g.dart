@@ -51,16 +51,6 @@ const List<BlockMeta> kBlockTable = <BlockMeta>[
   BlockMeta('Diagram', BlockLevel.optional, '', AdaptRule.plainTextMono),
   BlockMeta('ListViewBase', BlockLevel.optional, '', AdaptRule.plainTextMono),
   BlockMeta('ListView', BlockLevel.optional, '', AdaptRule.plainTextMono),
-  BlockMeta('musicxx.DirListView', BlockLevel.client, 'musicxx', AdaptRule.plainTextMono),
-  BlockMeta('musicxx.SongListView', BlockLevel.client, 'musicxx', AdaptRule.plainTextMono),
-  BlockMeta('musicxx.AdaptLayout', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.Shader', BlockLevel.client, 'musicxx', AdaptRule.skip),
-  BlockMeta('musicxx.AnimatedBuilder', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.SizeTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.FadeTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.SlideTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.ScaleTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
-  BlockMeta('musicxx.RotationTransition', BlockLevel.client, 'musicxx', AdaptRule.flatten),
   BlockMeta('UISlot', BlockLevel.optional, '', AdaptRule.skip),
 ];
 
@@ -99,16 +89,6 @@ const List<String> kBlockNames = <String>[
   'Diagram',
   'ListViewBase',
   'ListView',
-  'musicxx.DirListView',
-  'musicxx.SongListView',
-  'musicxx.AdaptLayout',
-  'musicxx.Shader',
-  'musicxx.AnimatedBuilder',
-  'musicxx.SizeTransition',
-  'musicxx.FadeTransition',
-  'musicxx.SlideTransition',
-  'musicxx.ScaleTransition',
-  'musicxx.RotationTransition',
   'UISlot',
 ];
 

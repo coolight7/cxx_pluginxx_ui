@@ -111,7 +111,7 @@ class ClientDefinition {
            entry.key: List<String>.unmodifiable(entry.value),
        };
 
-  /// 本客户端的命名空间（能力名 / 变量名 / 块名前缀，例如 `musicxx`）
+  /// 本客户端的命名空间（能力名 / 变量名 / 块名前缀，例如 `demo`）
   final String host;
 
   /// 块名（小写）→ 元信息

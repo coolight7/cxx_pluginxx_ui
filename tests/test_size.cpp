@@ -57,7 +57,7 @@ PLUGINXX_UI_TEST(能力表覆盖全部生成组件) {
         "控件数一致"
     );
     PLUGINXX_UI_CHECK(
-        caps.supportsBlock("musicxx.Shader"), "GUI 客户端认识自己的专属块"
+        caps.supportsBlock("Divider"), "完整能力包含所有基础块"
     );
     PLUGINXX_UI_CHECK(!Capabilities::minimal().supportsBlock("Divider"), "最小能力只有 Text");
 }

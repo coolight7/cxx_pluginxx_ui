@@ -6,16 +6,12 @@
 /// （一份定义文件生成 C++ / Dart 两张表）。字段按定义里的类型放进通用容器
 /// （[Item::client]），库负责解析、回写、适配与纯文本；别的客户端的块整块忽略。
 ///
-/// 用法（客户端初始化时调一次）：
+/// 用法（客户端初始化时调一次；生成物里已经带了 `installClientBlocks()`）：
 /// ```cpp
 /// ClientDefinition definition;
-/// definition.host = std::string(musicxx::ui::gen::kClientNamespace);
-/// definition.blocks.assign(std::begin(musicxx::ui::gen::kClientBlocks),
-///                          std::end(musicxx::ui::gen::kClientBlocks));
-/// for (std::size_t i = 0; i < musicxx::ui::gen::kClientEnumCount; ++i) {
-///     definition.enums[std::string(musicxx::ui::gen::kClientEnums[i].name)]
-///         .push_back(std::string(musicxx::ui::gen::kClientEnums[i].value));
-/// }
+/// definition.host = std::string(<生成物>::kClientNamespace);
+/// definition.blocks.assign(<生成物>::kClientBlocks,
+///                          <生成物>::kClientBlocks + <生成物>::kClientBlockCount);
 /// installClientDefinition(std::move(definition));
 /// ```
 #include "pluginxx/ui/capabilities.h"
@@ -72,7 +68,7 @@ struct ClientEnumValue {
 /// 客户端专属块的定义（一个进程只装一份）
 class ClientDefinition {
 public:
-    /// 本客户端的命名空间（能力名 / 变量名 / 块名前缀，例如 `musicxx`）
+    /// 本客户端的命名空间（能力名 / 变量名 / 块名前缀，例如 `demo`）
     std::string host;
 
     /// 块表（保持定义文件里的顺序）

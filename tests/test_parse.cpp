@@ -95,7 +95,7 @@ PLUGINXX_UI_TEST(动作的四种形态) {
     PLUGINXX_UI_CHECK_EQ(route.route, std::string("ext://demo/settings"), "跳转目标");
 
     const Action command =
-        actionOf(R"({"kind":"call","name":"musicxx.player.play","args":{"x":1}})");
+        actionOf(R"({"kind":"call","name":"demo.player.play","args":{"x":1}})");
     PLUGINXX_UI_CHECK(command.kind == Action::Kind::Call, "call");
     PLUGINXX_UI_CHECK_EQ(command.argsJson, std::string(R"({"x":1})"), "参数按原文本携带");
 
@@ -246,12 +246,12 @@ PLUGINXX_UI_TEST(不再按层级上限丢弃子块) {
 PLUGINXX_UI_TEST(UISlot解析与往返) {
     const pluginxx::ui::Item item = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"UISlot",
-        "slot":"musicxx.ui.playing.lyric.top",
+        "slot":"demo.ui.playing.lyric.top",
         "args":{"rowId":"abc"},
         "fallback":{"kind":"Text","text":"（没有内容）"}
     })"));
     PLUGINXX_UI_CHECK_EQ(item.kind, std::string("UISlot"), "kind");
-    PLUGINXX_UI_CHECK_EQ(item.slot, std::string("musicxx.ui.playing.lyric.top"), "插槽 id");
+    PLUGINXX_UI_CHECK_EQ(item.slot, std::string("demo.ui.playing.lyric.top"), "插槽 id");
     PLUGINXX_UI_CHECK(!item.slotArgsJson.empty(), "args 按原文本携带");
     PLUGINXX_UI_CHECK_EQ(item.slotFallback.size(), static_cast<std::size_t>(1), "fallback 一块");
     PLUGINXX_UI_CHECK_EQ(item.slotFallback.front().text.fallback, std::string("（没有内容）"), "fallback 文本");

@@ -53,16 +53,6 @@ inline constexpr AdaptRuleEntry kAdaptRules[] = {
     {"Diagram", AdaptRule::PlainTextMono},
     {"ListViewBase", AdaptRule::PlainTextMono},
     {"ListView", AdaptRule::PlainTextMono},
-    {"musicxx.DirListView", AdaptRule::PlainTextMono},
-    {"musicxx.SongListView", AdaptRule::PlainTextMono},
-    {"musicxx.AdaptLayout", AdaptRule::Flatten},
-    {"musicxx.Shader", AdaptRule::Skip},
-    {"musicxx.AnimatedBuilder", AdaptRule::Flatten},
-    {"musicxx.SizeTransition", AdaptRule::Flatten},
-    {"musicxx.FadeTransition", AdaptRule::Flatten},
-    {"musicxx.SlideTransition", AdaptRule::Flatten},
-    {"musicxx.ScaleTransition", AdaptRule::Flatten},
-    {"musicxx.RotationTransition", AdaptRule::Flatten},
     {"UISlot", AdaptRule::Skip},
 };
 inline constexpr std::size_t kAdaptRuleCount =

@@ -87,9 +87,7 @@ const std::vector<Item>& flattenChildrenOf(const Item& item) {
             return item.clientBlocks(meta->flattenFrom);
         }
     }
-    // 基础表里的 `musicxx.AdaptLayout` 还没搬到客户端定义：描述约定“不支持它的客户端
-    // 用横屏那一套”，所以展开 `rowBody`
-    return item.kind == "musicxx.AdaptLayout" ? item.rowBody : item.children;
+    return item.children;
 }
 
 /// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
@@ -107,13 +105,6 @@ void adaptNestedBlocks(Item& node, const Capabilities& caps, AdaptReport* report
         if (entry.second.type == ClientFieldType::Blocks) {
             adaptAll(entry.second.blocks);
         }
-    }
-    // 基础表里的 `musicxx.AdaptLayout` 还没搬到客户端定义
-    if (node.kind == "musicxx.AdaptLayout") {
-        adaptAll(node.columnBody);
-        adaptAll(node.rowBody);
-        adaptAll(node.columnSecondBody);
-        adaptAll(node.rowSecondBody);
     }
     for (ListItem& listItem : node.items) {
         adaptAll(listItem.custom);
@@ -185,7 +176,7 @@ std::vector<Item> adaptItemImpl(const Item& item, const Capabilities& caps, Adap
             }
         }
 
-        // 除了 `children` 之外还装着块的地方（`musicxx.AdaptLayout` 的四套 body、列表项的 `custom`）：
+        // 除了 `children` 之外还装着块的地方（客户端块的字段容器、列表项的 `custom`）：
         // 不支持的组件在那里同样要按规则降级，否则会在客户端里静默消失
         adaptNestedBlocks(node, caps, report, depth + 1);
 

@@ -311,20 +311,12 @@ String? _itemText(ItemData item, _Ctx ctx) {
     case 'ListViewBase':
     case 'ListView':
       return _listText(item, ctx);
-    case 'musicxx.DirListView':
-      return _dirListText(item, ctx);
-    case 'musicxx.AdaptLayout':
-      // 不能按宽高比切换的客户端用横屏那一套（与适配规则一致）
-      final String body = _childrenText(item.rowBody, ctx);
-      return body.isEmpty ? null : body;
     case 'UISlot':
       // 纯文本降级：看不到别的槽位里的内容，只能画 fallback（没写就不占位）
       final ItemData? slotFallback = item.slotFallback;
       return null == slotFallback ? null : _itemText(slotFallback, ctx);
     case 'Diagram':
       return item.mermaid.isEmpty ? null : _linesOf(item.mermaid, ctx);
-    case 'musicxx.Shader':
-      return item.fallback.isEmpty ? null : item.fallback;
     default:
       return item.fallback.isEmpty ? null : item.fallback;
   }
@@ -416,28 +408,6 @@ String? _listText(ItemData item, _Ctx ctx) {
     lines.add(_listItemLine(listItem, ctx));
   }
   return lines.join('\n');
-}
-
-/// 目录列表块 → 纯文本：顶部路径行（`showPath` 为真且给了 path 时）+ 每个条目一行
-String? _dirListText(ItemData item, _Ctx ctx) {
-  final List<String> lines = <String>[];
-  if (item.showPath) {
-    final String path = ctx.text(item.dirPath);
-    if (path.isNotEmpty) {
-      lines.add(path);
-    }
-  }
-  if (item.items.isEmpty) {
-    final String empty = ctx.text(item.emptyText);
-    if (empty.isNotEmpty) {
-      lines.add(empty);
-    }
-  } else {
-    for (final ListItem listItem in item.items) {
-      lines.add(_listItemLine(listItem, ctx));
-    }
-  }
-  return lines.isEmpty ? null : lines.join('\n');
 }
 
 String? _tableText(ItemData item, _Ctx ctx) {

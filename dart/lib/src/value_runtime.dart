@@ -11,7 +11,7 @@ import 'model.dart' as model;
 ///
 /// ```jsonc
 /// "uLevel": { "kind": "smooth", "attackMs": 20, "releaseMs": 260,
-///             "of": { "kind": "source", "name": "musicxx.spectrum.level" } }
+///             "of": { "kind": "source", "name": "demo.spectrum.level" } }
 /// ```
 ///
 /// 设计约定：
@@ -19,7 +19,7 @@ import 'model.dart' as model;
 ///   无 `kind` 的字面量对象如 `{"percent":40}`）与带 `kind` 的节点；不存在第三种裸形状；
 /// - **类型**：值只有两类 —— `vec4`（数值 / 颜色 / 向量，标量位置取 `.x`）与 `string`（文本）；
 ///   开关用 `vec4` 的 0/1；尺寸位置可用 `unit = "u"`（缺省）或 `"percent"`；
-/// - **名字空间**：`musicxx.*` 是框架/应用保留的**派生来源**（主题色 / 封面取色 / 频谱 / 环境量）
+/// - **名字空间**：`<宿主>.*` 是框架/应用保留的**派生来源**（主题色 / 封面取色 / 频谱 / 环境量）
 ///   与官方变量；**其它名字（允许含 `.`）是自定义的**（局部通道或插件/应用登记的变量）。
 ///   解析顺序：局部作用域 → 变量 → 派生来源；可用可选字段 `scope` 显式指定；
 /// - **节点不可变**，状态（`smooth` 的上一次输出）存在节点里 → 状态生命周期跟表达式树一致；
@@ -219,7 +219,7 @@ class UiValueCtx {
 abstract class UiValueSourceResolver {
   /// 取一个具名来源的当前值；名字不认识或当前取不到返回 null（由 `source` 节点回落到 fallback 值）
   ///
-  /// [convert] 只对封面提取色（`musicxx.icon.*`）有意义：是否套主程序的昼夜转换；
+  /// [convert] 只对封面提取色（`<宿主>.icon.*`）有意义：是否套主程序的昼夜转换；
   /// [ctx] 里带着这一帧的时间与环境量（夜间、有没有封面配色、有没有频谱数据）。
   UiValue? resolveValue(
     String name,
@@ -635,7 +635,7 @@ class UiSourceNode extends UiValueNode {
 
   final String name;
 
-  /// 只对封面提取色（`musicxx.icon.*`）有意义：取到的封面色是否套主程序昼夜转换
+  /// 只对封面提取色（`<宿主>.icon.*`）有意义：取到的封面色是否套主程序昼夜转换
   final bool convert;
 
   /// 查找范围（见 [UiValueScopeKind]）
@@ -1479,7 +1479,7 @@ UiValueNode? parseUiValueNode(
     final UiValue? literal = parseUiValueLiteral(raw);
     if (null == literal) {
       problems.add(
-        "$path: 值必须是字面量或带 kind 的节点（例如 {\"kind\":\"source\",\"name\":\"musicxx.spectrum.level\"}）",
+        "$path: 值必须是字面量或带 kind 的节点（例如 {\"kind\":\"source\",\"name\":\"demo.spectrum.level\"}）",
       );
       return null;
     }

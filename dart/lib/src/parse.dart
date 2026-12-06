@@ -558,7 +558,7 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
       item.children = singleChild('child', 'Collapse.child');
       return item;
     case 'ThemeScope':
-      // data 的意思由客户端定义（musicxx 用 lib/src/ui_theme.dart 里的配色规格）
+      // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
       item.themeData = json['data'];
       item.children = singleChild('child', 'ThemeScope.child');
       return item;
@@ -798,73 +798,8 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
         item.showCount = _bool(json, 'showCount', false);
       }
       return item;
-    case 'musicxx.DirListView':
-      item.items = _listItems(json['items'], ctx, 'musicxx.DirListView.items');
-      item.dirPath = _textValue(json['path']);
-      item.multi = _bool(json, 'multi', false);
-      item.showPath = _bool(json, 'showPath', true);
-      item.variant = _enum(json, 'variant', kEnumListVariant, 'card');
-      if (_has(json, 'height')) {
-        item.height = _sizeValue(json['height'], ctx.report, 'musicxx.DirListView.height');
-      }
-      if (_has(json, 'padding')) {
-        item.padding =
-            _edges(json['padding'], ctx.report, 'musicxx.DirListView.padding');
-        item.hasPadding = true;
-      }
-      item.emptyText = _textValue(json['emptyText']);
-      item.itemAction = _action(json['itemAction']);
-      item.pathAction = _action(json['pathAction']);
-      item.selectAction = _action(json['selectAction']);
-      item.refreshAction = _action(json['refreshAction']);
-      item.loadMoreAction = _action(json['loadMoreAction']);
-      return item;
-    case 'musicxx.SongListView':
-      // 歌曲结果模板：条目字段与 ListView 一样，但没有逐条的 action（点行就是播放）
-      item.items = _listItems(
-        json['items'],
-        ctx,
-        'musicxx.SongListView.items',
-      );
-      item.layout = _enum(json, 'layout', kEnumListLayout, 'auto');
-      item.variant = _enum(json, 'variant', kEnumListVariant, 'card');
-      if (_has(json, 'height')) {
-        item.height = _sizeValue(
-          json['height'],
-          ctx.report,
-          'musicxx.SongListView.height',
-        );
-      }
-      if (_has(json, 'padding')) {
-        item.padding = _edges(
-          json['padding'],
-          ctx.report,
-          'musicxx.SongListView.padding',
-        );
-        item.hasPadding = true;
-      }
-      item.emptyText = _textValue(json['emptyText']);
-      // 结果还在取：客户端只画列表的加载占位（闪光骨架）
-      item.loading = _bool(json, 'loading', false);
-      item.itemMenu = _menuItems(
-        json['itemMenu'],
-        ctx,
-        'musicxx.SongListView.itemMenu',
-      );
-      return item;
-    case 'musicxx.AdaptLayout':
-      item.columnBody = children('columnBody', 'musicxx.AdaptLayout.columnBody');
-      item.rowBody = children('rowBody', 'musicxx.AdaptLayout.rowBody');
-      item.columnSecondBody =
-          children('columnSecondBody', 'musicxx.AdaptLayout.columnSecondBody');
-      item.rowSecondBody =
-          children('rowSecondBody', 'musicxx.AdaptLayout.rowSecondBody');
-      item.rowBodyRatio = _num(json, 'rowBodyRatio', 0.5);
-      item.columnBodyRatio = _num(json, 'columnBodyRatio', 0.5);
-      item.animate = _bool(json, 'enableAnimations', false);
-      return item;
     case 'UISlot':
-      // 槽位 id 接受简称（`playing.lyric.top`）与全名（`musicxx.ui.…` / `plugin.<插件>.ui.…`）；
+      // 槽位 id 接受简称（`playing.lyric.top`）与全名（`<客户端>.ui.…` / `plugin.<插件>.ui.…`）；
       // 这里只补全主程序的简称，插件槽位的合法性由客户端的槽位表判定
       item.slot = _str(json, 'slot');
       if (item.slot.isEmpty) {
@@ -874,38 +809,6 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
       // `fallback` 是一块（不是文本）：没有内容时画它
       final List<ItemData> fallbackBlocks = singleChild('fallback', 'UISlot.fallback');
       item.slotFallback = fallbackBlocks.isEmpty ? null : fallbackBlocks.first;
-      return item;
-    case 'musicxx.Shader':
-      item.bundle = _str(json, 'bundle');
-      item.speed = _num(json, 'speed', 1);
-      item.maxFps = _num(json, 'maxFps', 0).toInt();
-      item.animate = _bool(json, 'animate', true);
-      item.resolutionScale = _num(json, 'resolutionScale', 1);
-      item.shaderArgs = json['args'];
-      return item;
-    case 'musicxx.AnimatedBuilder':
-      // 通道表与过渡控制值都保留原始 JSON：值表达式由客户端（GUI）求值
-      item.animValues = json['values'];
-      item.maxFps = _num(json, 'maxFps', 0).toInt();
-      item.children = singleChild('child', 'musicxx.AnimatedBuilder.child');
-      return item;
-    case 'musicxx.SizeTransition':
-    case 'musicxx.FadeTransition':
-    case 'musicxx.SlideTransition':
-    case 'musicxx.ScaleTransition':
-    case 'musicxx.RotationTransition':
-      // 控制值与起止值都保留原始 JSON：字面量直接用，值表达式由客户端每帧求值
-      item.animValue = ValueField(null == json['value'] ? 1 : json['value']);
-      item.curve = _enum(json, 'curve', kEnumEase, '');
-      final bool numericFromTo = canonical == 'musicxx.ScaleTransition' ||
-          canonical == 'musicxx.RotationTransition';
-      item.animFrom = ValueField(json['from'] ?? (numericFromTo ? 0 : null));
-      item.animTo = ValueField(json['to'] ?? (numericFromTo ? 1 : null));
-      if (canonical == 'musicxx.SizeTransition') {
-        item.axis = _enum(json, 'axis', kEnumAxis, 'vertical');
-        item.axisAlignment = _num(json, 'axisAlignment', -1);
-      }
-      item.children = singleChild('child', '$canonical.child');
       return item;
     default:
       return item;
@@ -1758,78 +1661,6 @@ Map<String, Object?> dumpItem(ItemData item) {
         out['showCount'] = item.showCount;
       }
       break;
-    case 'musicxx.DirListView':
-      out['items'] = <Object?>[
-        for (final ListItem listItem in item.items) _listItemToJson(listItem),
-      ];
-      if (item.dirPath.isNotEmpty) {
-        out['path'] = _textValueToJson(item.dirPath);
-      }
-      out['multi'] = item.multi;
-      out['showPath'] = item.showPath;
-      out['variant'] = item.variant;
-      if (!item.height.isAuto) {
-        out['height'] = _sizeValueToJson(item.height);
-      }
-      if (item.hasPadding) {
-        out['padding'] = _edgesToJson(item.padding);
-      }
-      if (item.emptyText.isNotEmpty) {
-        out['emptyText'] = _textValueToJson(item.emptyText);
-      }
-      for (final MapEntry<String, UiAction?> entry in <MapEntry<String, UiAction?>>[
-        MapEntry<String, UiAction?>('itemAction', item.itemAction),
-        MapEntry<String, UiAction?>('pathAction', item.pathAction),
-        MapEntry<String, UiAction?>('selectAction', item.selectAction),
-        MapEntry<String, UiAction?>('refreshAction', item.refreshAction),
-        MapEntry<String, UiAction?>('loadMoreAction', item.loadMoreAction),
-      ]) {
-        final Object? value = _actionToJson(entry.value);
-        if (null != value) {
-          out[entry.key] = value;
-        }
-      }
-      break;
-    case 'musicxx.SongListView':
-      out['items'] = <Object?>[
-        for (final ListItem listItem in item.items) _listItemToJson(listItem),
-      ];
-      out['layout'] = item.layout;
-      out['variant'] = item.variant;
-      if (!item.height.isAuto) {
-        out['height'] = _sizeValueToJson(item.height);
-      }
-      if (item.hasPadding) {
-        out['padding'] = _edgesToJson(item.padding);
-      }
-      if (item.emptyText.isNotEmpty) {
-        out['emptyText'] = _textValueToJson(item.emptyText);
-      }
-      if (item.loading) {
-        out['loading'] = true;
-      }
-      if (item.itemMenu.isNotEmpty) {
-        out['itemMenu'] = <Object?>[
-          for (final MenuItem menuItem in item.itemMenu)
-            _menuItemToJson(menuItem),
-        ];
-      }
-      break;
-    case 'musicxx.AdaptLayout':
-      out['columnBody'] = dumpBlocks(item.columnBody);
-      out['rowBody'] = dumpBlocks(item.rowBody);
-      if (item.columnSecondBody.isNotEmpty) {
-        out['columnSecondBody'] = dumpBlocks(item.columnSecondBody);
-      }
-      if (item.rowSecondBody.isNotEmpty) {
-        out['rowSecondBody'] = dumpBlocks(item.rowSecondBody);
-      }
-      out['rowBodyRatio'] = item.rowBodyRatio;
-      out['columnBodyRatio'] = item.columnBodyRatio;
-      if (item.animate) {
-        out['enableAnimations'] = true;
-      }
-      break;
     case 'UISlot':
       out['slot'] = item.slot;
       if (null != item.slotArgs) {
@@ -1838,58 +1669,6 @@ Map<String, Object?> dumpItem(ItemData item) {
       if (null != item.slotFallback) {
         out['fallback'] = dumpItem(item.slotFallback!);
       }
-      break;
-    case 'musicxx.Shader':
-      out['bundle'] = item.bundle;
-      if (null != item.shaderArgs) {
-        out['args'] = item.shaderArgs;
-      }
-      out['speed'] = item.speed;
-      out['animate'] = item.animate;
-      out['resolutionScale'] = item.resolutionScale;
-      if (item.maxFps > 0) {
-        out['maxFps'] = item.maxFps;
-      }
-      break;
-    case 'musicxx.AnimatedBuilder':
-      if (null != item.animValues) {
-        out['values'] = item.animValues;
-      }
-      if (item.maxFps > 0) {
-        out['maxFps'] = item.maxFps;
-      }
-      putChild();
-      break;
-    case 'musicxx.SizeTransition':
-      out['axis'] = item.axis;
-      out['axisAlignment'] = item.axisAlignment;
-      out['value'] = item.animValue.raw ?? item.value.raw ?? 1;
-      if (item.curve.isNotEmpty) {
-        out['curve'] = item.curve;
-      }
-      putChild();
-      break;
-    case 'musicxx.FadeTransition':
-      out['value'] = item.animValue.raw ?? item.value.raw ?? 1;
-      if (item.curve.isNotEmpty) {
-        out['curve'] = item.curve;
-      }
-      putChild();
-      break;
-    case 'musicxx.SlideTransition':
-    case 'musicxx.ScaleTransition':
-    case 'musicxx.RotationTransition':
-      if (false == item.animFrom.isEmpty) {
-        out['from'] = item.animFrom.raw;
-      }
-      if (false == item.animTo.isEmpty) {
-        out['to'] = item.animTo.raw;
-      }
-      out['value'] = item.animValue.raw ?? item.value.raw ?? 1;
-      if (item.curve.isNotEmpty) {
-        out['curve'] = item.curve;
-      }
-      putChild();
       break;
     default:
       break;

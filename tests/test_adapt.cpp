@@ -2,6 +2,7 @@
 #include "pluginxx/ui/adapt.h"
 
 #include "pluginxx/ui/gen/adapt_rules.g.h"
+#include "pluginxx/ui/client.h"
 #include "pluginxx/ui/parse.h"
 #include "test_framework.h"
 
@@ -68,15 +69,29 @@ PLUGINXX_UI_TEST(完整能力下适配不改结构) {
     }
 }
 
-PLUGINXX_UI_TEST(自定义内容与AdaptLayout的body也会降级) {
+PLUGINXX_UI_TEST(自定义内容与客户端块里的子块也会降级) {
+    // 客户端块的容器字段里装的也是块：不支持的组件在那里同样要按规则降级
+    pluginxx::ui::ClientDefinition definition;
+    definition.host = "demo";
+    static constexpr pluginxx::ui::ClientFieldMeta kFields[] = {
+        {"body", "items", "", ""},
+    };
+    static constexpr pluginxx::ui::ClientBlockMeta kBlocks[] = {
+        {"demo.Panel", "demo", pluginxx::ui::AdaptRule::PlainTextMono, "",
+         pluginxx::ui::ClientPlainTextKind::Blocks, "body", "", kFields, 1},
+    };
+    definition.blocks.assign(kBlocks, kBlocks + 1);
+    pluginxx::ui::installClientDefinition(std::move(definition));
+
     const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"ListViewBase","items":[
             {"custom":[{"kind":"Sparkline","data":[1,2,3],"fallback":"小图"}]}]},
-        {"kind":"musicxx.AdaptLayout",
-         "columnBody":[{"kind":"Sparkline","data":[1],"fallback":"条形"}],
-         "rowBody":[{"kind":"Text","text":"横屏"}]}
+        {"kind":"demo.Panel",
+         "body":[{"kind":"Sparkline","data":[1],"fallback":"条形"}]}
     ])"));
-    const auto out = pluginxx::ui::adaptBlocks(items, capsWithout({"Sparkline"}));
+    Capabilities caps = capsWithout({"Sparkline"});
+    caps.blocks.emplace_back("demo.Panel");
+    const auto out = pluginxx::ui::adaptBlocks(items, caps);
     PLUGINXX_UI_CHECK_EQ(out.size(), static_cast<std::size_t>(2), "两个顶层块都在");
 
     // 列表项 custom 里的 Sparkline 变成文本（不支持的组件不能在那里静默消失）
@@ -86,11 +101,11 @@ PLUGINXX_UI_TEST(自定义内容与AdaptLayout的body也会降级) {
     PLUGINXX_UI_CHECK_EQ(custom[0].kind, std::string("Text"), "降成文本");
     PLUGINXX_UI_CHECK_EQ(custom[0].text.resolve(), std::string("小图"), "用了 fallback");
 
-    // AdaptLayout 两套 body 都过适配
-    PLUGINXX_UI_CHECK_EQ(out[1].columnBody.size(), static_cast<std::size_t>(1), "竖屏 body 还在");
-    PLUGINXX_UI_CHECK_EQ(out[1].columnBody[0].kind, std::string("Text"), "竖屏 body 降成文本");
-    PLUGINXX_UI_CHECK_EQ(out[1].rowBody.size(), static_cast<std::size_t>(1), "横屏 body 还在");
-    PLUGINXX_UI_CHECK_EQ(out[1].rowBody[0].kind, std::string("Text"), "横屏 body 是文本");
+    // 客户端块容器里的子块同样过适配
+    const std::vector<Item>& body = out[1].clientBlocks("body");
+    PLUGINXX_UI_CHECK_EQ(body.size(), static_cast<std::size_t>(1), "body 还在");
+    PLUGINXX_UI_CHECK_EQ(body[0].kind, std::string("Text"), "body 降成文本");
+    pluginxx::ui::clearClientDefinition();
 }
 
 PLUGINXX_UI_TEST(最小能力全部收敛到文本) {
@@ -106,7 +121,7 @@ PLUGINXX_UI_TEST(最小能力全部收敛到文本) {
 
 PLUGINXX_UI_TEST(终端能力下降级为文本) {
     // 终端常见能力：没有 Image / Stack / Icon / Sparkline / 着色器
-    const Capabilities caps = capsWithout({"Image", "Stack", "Icon", "Sparkline", "musicxx.Shader"});
+    const Capabilities caps = capsWithout({"Image", "Stack", "Icon", "Sparkline"});
     const std::vector<Item> items = parseFixture("gui_heavy.json");
     AdaptReport             report;
     const auto              out = pluginxx::ui::adaptBlocks(items, caps, &report);

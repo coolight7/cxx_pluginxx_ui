@@ -74,20 +74,17 @@ ItemData _degradeToText(ItemData source, String text,
 
 /// `flatten` 要展开的子块
 ///
-/// 容器的子块一般放在 [ItemData.children]；`musicxx.AdaptLayout` 是例外，它把两套内容放在
-/// `columnBody` / `rowBody` 里，描述约定“不支持它的客户端用横屏那一套”，所以展开 `rowBody`。
+/// 容器的子块一般放在 [ItemData.children]；客户端块可以声明 `flattenFrom`（例如把两套内容放在
+/// 不同字段里的块，降级时展开其中一套）。
 List<ItemData> _flattenChildrenOf(ItemData item) {
   final ClientBlockMeta? meta = installedClientDefinition?.metaOf(item.kind);
   if (null != meta && meta.flattenFrom.isNotEmpty) {
     return item.clientBlocks(meta.flattenFrom);
   }
-  if ('musicxx.AdaptLayout' == item.kind) {
-    return item.rowBody;
-  }
   return item.children;
 }
 
-/// 除了 `children` 之外还装着块的地方：`musicxx.AdaptLayout` 的四套 body 与列表项的 `custom`
+/// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
 ///
 /// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
 /// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
@@ -100,12 +97,6 @@ void _adaptNestedBlocks(
   List<ItemData> adaptAll(List<ItemData> blocks) =>
       blocks.isEmpty ? blocks : _adaptList(blocks, caps, report, depth);
 
-  if ('musicxx.AdaptLayout' == node.kind) {
-    node.columnBody = adaptAll(node.columnBody);
-    node.rowBody = adaptAll(node.rowBody);
-    node.columnSecondBody = adaptAll(node.columnSecondBody);
-    node.rowSecondBody = adaptAll(node.rowSecondBody);
-  }
   // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
   if (node.client.isNotEmpty) {
     for (final String key in node.client.keys.toList()) {
@@ -208,7 +199,7 @@ List<ItemData> _adaptItem(
       }
     }
 
-    // 除了 `children` 之外还装着块的地方（`musicxx.AdaptLayout` 的四套 body、列表项的 `custom`）：
+    // 除了 `children` 之外还装着块的地方（客户端块的字段容器、列表项的 `custom`）：
     // 不支持的组件在那里同样要按规则降级，否则会在客户端里静默消失
     _adaptNestedBlocks(node, caps, report, depth + 1);
 

@@ -164,7 +164,7 @@ Map<String, Object?> button({Object? label, Object? variant, bool? highlight, St
     KitRuntime.expand('button', <String, Object?>{'label': label, 'variant': variant, 'highlight': highlight, 'icon': icon, 'glyph': glyph, 'color': color, 'size': size, 'disabled': disabled, 'action': action}, env, kKitTemplates) ??
         <String, Object?>{};
 
-/// 子树样式作用域：包住一块内容，data 由客户端定义（musicxx 用 text / surface / button / mask / shimmer 五组颜色）；客户端不支持时只给内容，样式不生效
+/// 子树样式作用域：包住一块内容，data 由客户端定义（例如本客户端自己的配色规格：文本 / 背景 / 按钮 / 蒙版 / 占位五组颜色）；客户端不支持时只给内容，样式不生效
 /// 参数：child(item, 必填)、data(json, 必填)
 Map<String, Object?> themeScope({required Map<String, Object?> child, required Object data, PluginCapabilities? env}) =>
     KitRuntime.expand('themeScope', <String, Object?>{'child': child, 'data': data}, env, kKitTemplates) ??

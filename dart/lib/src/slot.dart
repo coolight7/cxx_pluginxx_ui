@@ -49,7 +49,7 @@ class SlotSpec {
     this.label = '',
   });
 
-  /// 槽位 id（应用预留 `musicxx.ui.*`；插件声明 `plugin.<插件id>.ui.*`）
+  /// 槽位 id（应用预留 `<客户端>.ui.*`；插件声明 `plugin.<插件id>.ui.*`）
   final String id;
   final SlotKind kind;
 
@@ -179,7 +179,7 @@ class SlotChoiceEntry {
     this.seq = 0,
   });
 
-  /// 候选 id（内置候选是 `musicxx.<名字>`，插件候选是内容的短 id）
+  /// 候选 id（内置候选是 `<客户端>.<名字>`，插件候选是内容的短 id）
   final String id;
   final TextValue title;
 

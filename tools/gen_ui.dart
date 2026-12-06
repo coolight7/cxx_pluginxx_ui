@@ -5,9 +5,9 @@
 // 用法（在库根目录）：
 //   dart run tools/gen_ui.dart --check                # 校验生成物与定义一致（提交前/CI）
 //   dart run tools/gen_ui.dart                        # 生成到 gen/、docs/、fixtures/
-//   dart run tools/gen_ui.dart --ext-kit <扩展 kit> --prefix musicxx \
-//       --namespace musicxx::ui::kit --targets cpp,js --out <目录> \
-//       --source-note 'schema/musicxx-ui-kit.def.json'
+//   dart run tools/gen_ui.dart --ext-kit <扩展 kit> --prefix demo \
+//       --namespace demo::ui::kit --targets cpp,js --out <目录> \
+//       --source-note 'schema/demo-ui-kit.def.json'
 //       # 扩展 kit：把基础 kit 与扩展 kit 合并后各自成篇（自包含，不引用基础 kit 头文件）
 //       # --source-note 可选：写进生成物头部的"扩展 kit 定义"注释（用仓库内相对路径，
 //       # 不要用绝对路径；缺省取定义文件名）
@@ -1681,9 +1681,9 @@ class Generator {
       ..writeln()
       ..writeln('```jsonc')
       ..writeln('12                                       // 1. 字面量')
-      ..writeln('{ "var": "musicxx.song.name" }            // 2. 变量绑定（渲染前算一次）')
-      ..writeln('"当前歌曲 {musicxx.song.name}"             // 3. 字符串插值（渲染前算一次）')
-      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "musicxx.spectrum.level" } }  // 4. 值表达式（可能每帧算）')
+      ..writeln('{ "var": "demo.song.name" }            // 2. 变量绑定（渲染前算一次）')
+      ..writeln('"当前歌曲 {demo.song.name}"             // 3. 字符串插值（渲染前算一次）')
+      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 值表达式（可能每帧算）')
       ..writeln('```')
       ..writeln()
       ..writeln('| 写法 | 什么时候算 | 说明 |')
@@ -1693,7 +1693,7 @@ class Generator {
       ..writeln('| 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\\{` → 字面量 `{`，`\\\\` → 字面量 `\\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |')
       ..writeln('| `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
       ..writeln()
-      ..writeln('变量 id 三种前缀：`musicxx.*`（客户端状态）、`scope:musicxx.*`（当前插槽作用域）、'
+      ..writeln('变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、'
           '`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，'
           '也只有它们进 `context`。')
       ..writeln()
@@ -1703,15 +1703,15 @@ class Generator {
       ..writeln('"action": "openSettings"                                  // 短写 = call（回自己）')
       ..writeln('"action": { "kind": "call", "name": "openSettings" }')
       ..writeln('"action": { "kind": "call", "name": "plugin.other.refresh", "args": {}, "timeoutMs": 800 }')
-      ..writeln('"action": { "kind": "call", "name": "musicxx.player.play" }')
+      ..writeln('"action": { "kind": "call", "name": "demo.player.play" }')
       ..writeln('"action": { "kind": "route", "route": "ext://demo/settings" }')
       ..writeln('"action": { "kind": "none" }')
       ..writeln('```')
       ..writeln()
       ..writeln('`call` 的能力名按前缀决定交给谁：短名回自己、`plugin.<插件 id>.<名字>` 找那个插件、'
-          '`musicxx.*` 找客户端。`timeoutMs` 只收紧这一次的等待（不写 = 由客户端声明与实现者决定）。')
+          '`<客户端>.*` 找客户端。`timeoutMs` 只收紧这一次的等待（不写 = 由客户端声明与实现者决定）。')
       ..writeln()
-      ..writeln('动作**不返回界面**：要改画面就重新生成内容（`musicxx.ui.slot.update` 或 `push`）。')
+      ..writeln('动作**不返回界面**：要改画面就重新生成内容（`<客户端>.ui.slot.update` 或 `push`）。')
       ..writeln()
       ..writeln('控件只在**值变化时立即派发**自己的动作，客户端把 `{"id":…,"value":…}` 合并进参数')
       ..writeln('（冲突时以客户端补的为准）；库不提供表单提交层，需要"保存"就自己放一个 `Button`。')

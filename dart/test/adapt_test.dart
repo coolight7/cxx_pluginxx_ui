@@ -53,7 +53,24 @@ void main() {
     }
   });
 
-  test('自定义内容与 AdaptLayout 的 body 里的块也会降级', () {
+  test('自定义内容与客户端块里的子块也会降级', () {
+    // 客户端块的容器字段里装的也是块：不支持的组件在那里同样要按规则降级
+    installClientDefinition(
+      ClientDefinition(
+        host: 'demo',
+        blocks: const <ClientBlockMeta>[
+          ClientBlockMeta(
+            kind: 'demo.Panel',
+            client: 'demo',
+            rule: AdaptRule.plainTextMono,
+            fields: <ClientFieldMeta>[
+              ClientFieldMeta(name: 'body', type: 'items'),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(clearClientDefinition);
     final List<ItemData> items = parseBlocks(<Object?>[
       <String, Object?>{
         'kind': 'ListViewBase',
@@ -67,28 +84,23 @@ void main() {
         ],
       },
       <String, Object?>{
-        'kind': 'musicxx.AdaptLayout',
-        'columnBody': <Object?>[
+        'kind': 'demo.Panel',
+        'body': <Object?>[
           <String, Object?>
               {'kind': 'Sparkline', 'data': <Object?>[1], 'fallback': '条形'},
         ],
-        'rowBody': <Object?>[
-          <String, Object?>{'kind': 'Text', 'text': '横屏'},
-        ],
       },
     ]);
-    final List<ItemData> out = adaptBlocks(
-      items,
-      capsWithout(<String>['Sparkline']),
-    );
+    final PluginCapabilities caps = capsWithout(<String>['Sparkline']);
+    caps.blocks.add('demo.Panel');
+    final List<ItemData> out = adaptBlocks(items, caps);
 
     // 列表项 custom 里的 Sparkline 变成文本（不支持的组件不能在那里静默消失）
     expect(out.first.items.single.custom.single.kind, 'Text');
     expect(out.first.items.single.custom.single.text.resolve(), '小图');
 
-    // AdaptLayout 两套 body 都过适配
-    expect(out.last.columnBody.single.kind, 'Text');
-    expect(out.last.rowBody.single.kind, 'Text');
+    // 客户端块容器里的子块同样过适配
+    expect(out.last.clientBlocks('body').single.kind, 'Text');
   });
 
   test('最小能力全部收敛到文本', () {
@@ -104,7 +116,7 @@ void main() {
 
   test('终端能力下降级为文本', () {
     final PluginCapabilities caps =
-        capsWithout(<String>['Image', 'Stack', 'Icon', 'Sparkline', 'musicxx.Shader']);
+        capsWithout(<String>['Image', 'Stack', 'Icon', 'Sparkline']);
     final List<ItemData> out = adaptBlocks(parseFixture('gui_heavy.json'), caps);
     final List<String> kinds = <String>[];
     collectKinds(out, kinds);

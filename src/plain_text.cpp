@@ -336,39 +336,6 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         }
         return true;
     }
-    if (item.kind == "musicxx.DirListView") {
-        // 目录列表：顶部路径行（`showPath` 为真且给了 path 时）+ 每个条目一行
-        std::string body;
-        if (item.showPath) {
-            const std::string path = text(item.dirPath);
-            if (!path.empty()) {
-                body = path;
-            }
-        }
-        const std::string empty = text(item.emptyText);
-        const auto append = [&body](const std::string& line) {
-            if (!body.empty()) {
-                body.push_back('\n');
-            }
-            body.append(line);
-        };
-        if (item.items.empty()) {
-            if (!empty.empty()) {
-                append(empty);
-            }
-        } else {
-            for (const ListItem& listItem : item.items) {
-                append(listItemLine(listItem, ctx));
-            }
-        }
-        out = std::move(body);
-        return !out.empty();
-    }
-    if (item.kind == "musicxx.AdaptLayout") {
-        // 不能按宽高比切换的客户端用横屏那一套（与适配规则一致）
-        out = childrenText(item.rowBody, ctx);
-        return !out.empty();
-    }
     if (item.kind == "UISlot") {
         // 纯文本降级：看不到别的插槽里的内容，只能画 fallback（没写就不占位）
         if (item.slotFallback.empty()) {
@@ -729,13 +696,6 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
             return false;
         }
         out = linesOf(item.mermaid, ctx);
-        return true;
-    }
-    if (item.kind == "musicxx.Shader") {
-        if (item.fallback.empty()) {
-            return false;
-        }
-        out = item.fallback;
         return true;
     }
     // 未知组件：有 fallback 就用它

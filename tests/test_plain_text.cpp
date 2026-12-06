@@ -94,7 +94,7 @@ PLUGINXX_UI_TEST(纯文本的容器与降级形态) {
         {"kind":"Icon","glyph":"▶"},
         {"kind":"Image","alt":"封面"},
         {"kind":"Stack","children":[{"kind":"Text","text":"底"},{"kind":"Text","text":"顶"}]},
-        {"kind":"musicxx.Shader","bundle":"a.shaderbundle","fallback":"着色器"}
+        {"kind":"NoSuchBlock","fallback":"占位"}
     ])"));
     const std::string out = pluginxx::ui::plainText(items);
     PLUGINXX_UI_CHECK_EQ(
@@ -108,7 +108,7 @@ PLUGINXX_UI_TEST(纯文本的容器与降级形态) {
             "▶\n"
             "封面\n"
             "顶\n"
-            "着色器"
+            "占位"
         ),
         "容器与降级形态"
     );

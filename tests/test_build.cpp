@@ -49,13 +49,13 @@ PLUGINXX_UI_TEST(构建器的文本与动作字段) {
     PLUGINXX_UI_CHECK_EQ(card.variant, std::string("card"), "内容块形态");
 
     const Item button = pluginxx::ui::build::button("刷新", pluginxx::ui::build::call(
-                                                                 "musicxx.render.select",
+                                                                 "demo.render.select",
                                                                  R"({"slot":"player.background"})"));
     PLUGINXX_UI_CHECK_EQ(button.label.fallback, std::string("刷新"), "按钮文案");
     PLUGINXX_UI_CHECK_EQ(button.variant, std::string("normal"), "按钮默认样式");
     PLUGINXX_UI_CHECK(!button.highlight, "按钮默认非选中态");
     PLUGINXX_UI_CHECK(button.action.kind == Action::Kind::Call, "按钮动作是 call");
-    PLUGINXX_UI_CHECK_EQ(button.action.name, std::string("musicxx.render.select"), "动作名");
+    PLUGINXX_UI_CHECK_EQ(button.action.name, std::string("demo.render.select"), "动作名");
 
     // 样式与选中态是两个独立的字段：highlight 写进 JSON 后要能往返
     const Item simple = pluginxx::ui::build::button("收藏", {}, "simple", true);

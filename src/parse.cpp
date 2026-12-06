@@ -830,7 +830,7 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         return item;
     }
     if (canonical == "ThemeScope") {
-        // data 的意思由客户端定义（musicxx 的配色规格在包内 lib/src/ui_theme.dart）
+        // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
         if (fieldHas(json, "data")) {
             item.themeDataJson = jsonText(json["data"]);
         }
@@ -1088,50 +1088,6 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
             item.enableCheck          = fieldBool(json, "enableCheck", true);
             item.enableDrop           = fieldBool(json, "enableDrop", true);
             item.showCount            = fieldBool(json, "showCount", false);
-        }
-        return item;
-    }
-    if (canonical == "musicxx.DirListView") {
-        item.items    = listItemsOf(json["items"], ctx, "musicxx.DirListView.items");
-        item.dirPath  = textValueOf(json["path"]);
-        item.multi    = fieldBool(json, "multi", false);
-        item.showPath = fieldBool(json, "showPath", true);
-        item.variant  = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumListVariant), "card");
-        if (fieldHas(json, "height")) {
-            item.height = sizeValueOf(json["height"], ctx.report, "musicxx.DirListView.height");
-        }
-        if (fieldHas(json, "padding")) {
-            item.padding    = edgesOf(json["padding"], ctx.report, "musicxx.DirListView.padding");
-            item.hasPadding = true;
-        }
-        item.emptyText      = textValueOf(json["emptyText"]);
-        item.itemAction     = actionOf(json["itemAction"]);
-        item.pathAction     = actionOf(json["pathAction"]);
-        item.selectAction   = actionOf(json["selectAction"]);
-        item.refreshAction  = actionOf(json["refreshAction"]);
-        item.loadMoreAction = actionOf(json["loadMoreAction"]);
-        return item;
-    }
-    if (canonical == "musicxx.AdaptLayout") {
-        item.columnBody = parseChildren(json["columnBody"], ctx, depth, "musicxx.AdaptLayout.columnBody");
-        item.rowBody    = parseChildren(json["rowBody"], ctx, depth, "musicxx.AdaptLayout.rowBody");
-        item.columnSecondBody =
-            parseChildren(json["columnSecondBody"], ctx, depth, "musicxx.AdaptLayout.columnSecondBody");
-        item.rowSecondBody =
-            parseChildren(json["rowSecondBody"], ctx, depth, "musicxx.AdaptLayout.rowSecondBody");
-        item.rowBodyRatio    = fieldNumber(json, "rowBodyRatio", 0.5);
-        item.columnBodyRatio = fieldNumber(json, "columnBodyRatio", 0.5);
-        item.animate         = fieldBool(json, "enableAnimations", false);
-        return item;
-    }
-    if (canonical == "musicxx.Shader") {
-        item.bundle           = fieldString(json, "bundle");
-        item.speed            = fieldNumber(json, "speed", 1.0);
-        item.maxFps           = static_cast<int>(fieldNumber(json, "maxFps", 0.0));
-        item.animate          = fieldBool(json, "animate", true);
-        item.resolutionScale  = fieldNumber(json, "resolutionScale", 1.0);
-        if (fieldHas(json, "args")) {
-            item.shaderArgsJson = jsonText(json["args"]);
         }
         return item;
     }
@@ -1926,70 +1882,6 @@ Json dumpBlockImpl(const Item& item) {
             out["enableCheck"] = item.enableCheck;
             out["enableDrop"]  = item.enableDrop;
             out["showCount"]   = item.showCount;
-        }
-    } else if (item.kind == "musicxx.DirListView") {
-        Json items = Json::array();
-        for (const ListItem& listItem : item.items) {
-            items.push_back(dumpListItemImpl(listItem));
-        }
-        out["items"] = std::move(items);
-        if (!item.dirPath.empty()) {
-            out["path"] = textValueToJson(item.dirPath);
-        }
-        out["multi"]    = item.multi;
-        out["showPath"] = item.showPath;
-        out["variant"]  = item.variant;
-        if (!item.height.isAuto()) {
-            out["height"] = sizeValueToJson(item.height);
-        }
-        if (item.hasPadding) {
-            out["padding"] = edgesToJson(item.padding);
-        }
-        if (!item.emptyText.empty()) {
-            out["emptyText"] = textValueToJson(item.emptyText);
-        }
-        if (!item.itemAction.empty()) {
-            out["itemAction"] = actionToJson(item.itemAction);
-        }
-        if (!item.pathAction.empty()) {
-            out["pathAction"] = actionToJson(item.pathAction);
-        }
-        if (!item.selectAction.empty()) {
-            out["selectAction"] = actionToJson(item.selectAction);
-        }
-        if (!item.refreshAction.empty()) {
-            out["refreshAction"] = actionToJson(item.refreshAction);
-        }
-        if (!item.loadMoreAction.empty()) {
-            out["loadMoreAction"] = actionToJson(item.loadMoreAction);
-        }
-    } else if (item.kind == "musicxx.AdaptLayout") {
-        out["columnBody"] = dumpBlocks(item.columnBody);
-        out["rowBody"]    = dumpBlocks(item.rowBody);
-        if (!item.columnSecondBody.empty()) {
-            out["columnSecondBody"] = dumpBlocks(item.columnSecondBody);
-        }
-        if (!item.rowSecondBody.empty()) {
-            out["rowSecondBody"] = dumpBlocks(item.rowSecondBody);
-        }
-        out["rowBodyRatio"]    = item.rowBodyRatio;
-        out["columnBodyRatio"] = item.columnBodyRatio;
-        if (item.animate) {
-            out["enableAnimations"] = true;
-        }
-    } else if (item.kind == "musicxx.Shader") {
-        out["bundle"] = item.bundle;
-        if (!item.shaderArgsJson.empty()) {
-            try {
-                out["args"] = Json::parse(item.shaderArgsJson);
-            } catch (...) {
-            }
-        }
-        out["speed"]           = item.speed;
-        out["animate"]         = item.animate;
-        out["resolutionScale"] = item.resolutionScale;
-        if (item.maxFps > 0) {
-            out["maxFps"] = item.maxFps;
         }
     } else if (item.kind == "UISlot") {
         out["slot"] = item.slot;

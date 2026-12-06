@@ -253,7 +253,7 @@ String formatNumber(double value) {
 enum ActionKind {
   none,
 
-  /// 调用一个能力：短名回自己、`plugin.<插件id>.<名字>` 找那个插件、`musicxx.*` 找应用
+  /// 调用一个能力：短名回自己、`plugin.<插件id>.<名字>` 找那个插件、`<客户端>.*` 找应用
   call,
 
   /// 跳转到一个插件页面（`ext://<插件id>/<内容 id>`）
@@ -272,7 +272,7 @@ class UiAction {
 
   final ActionKind kind;
 
-  /// `call` 的能力名（短名 / `plugin.<插件id>.<名字>` / `musicxx.*`）
+  /// `call` 的能力名（短名 / `plugin.<插件id>.<名字>` / `<客户端>.*`）
   final String name;
   final String route;
   final Object? args;
@@ -303,7 +303,7 @@ class UiAction {
 
 /// 宿主（客户端）命名空间：能力名 / 变量名 / 块名前缀
 ///
-/// 由客户端在 `installClientDefinition` 时设置（`musicxx` / `agentxx` …）。
+/// 由客户端在 `installClientDefinition` 时设置（例如 `demo`）。
 /// 没有安装客户端定义时为空串：带命名空间的块按外来块忽略，`<名字>.` 也不再算应用能力。
 String uiHostNamespace = '';
 
@@ -561,7 +561,7 @@ class ItemData {
   /// `ThemeScope.data`：子树样式的原始 JSON
   ///
   /// 单块容器的 `child` 也存在 [children] 里（最多一项）；这里是容器自己的附加数据。
-  /// **通用载体**：含义由客户端定义（musicxx 的配色规格在 `lib/src/ui_theme.dart`），
+  /// **通用载体**：含义由客户端定义（例如客户端的配色规格在它自己的仓库里），
   /// 解析与序列化都原样往返，库不解释内容。
   Object? themeData;
 
@@ -651,7 +651,7 @@ class ItemData {
   String layout = 'auto';
 
   // 列表工具条 / 编辑相关的动作（没写的就不出现对应按钮）
-  // refreshAction / loadMoreAction 也给 musicxx.DirListView 用：给了就套下拉刷新 / 上拉加载更多。
+  // refreshAction / loadMoreAction：给了就套下拉刷新 / 上拉加载更多。
   UiAction? editAction;
   UiAction? saveAction;
   UiAction? addAction;
@@ -673,62 +673,6 @@ class ItemData {
   String src = '';
   TextValue alt = TextValue.empty;
 
-  // ---- 客户端专属块：musicxx.Shader ----
-  String bundle = '';
-  Object? shaderArgs;
-  double speed = 1;
-  int maxFps = 0;
-  bool animate = true;
-  double resolutionScale = 1;
-
-  // ---- 客户端专属块：动画（musicxx.AnimatedBuilder / musicxx.*Transition）----
-  /// 动画作用域的通道表（原始 JSON：名字 → 值表达式节点）
-  Object? animValues;
-
-  /// 过渡块的控制值（数字字面量或值表达式）
-  ValueField animValue = ValueField.none;
-
-  /// 过渡块的起止值（位移是 `[x, y]`，缩放/旋转是数字；也可以写值表达式）
-  ValueField animFrom = ValueField.none;
-  ValueField animTo = ValueField.none;
-  String axis = 'vertical';
-  double axisAlignment = -1;
-  String curve = '';
-
-  // ---- 客户端专属块：musicxx.DirListView ----
-  /// 当前目录（顶部路径行显示的内容）
-  TextValue dirPath = TextValue.empty;
-
-  /// 是否多选（true 时每行尾一个勾选框，变化派发 [selectAction]）
-  bool multi = false;
-
-  /// 是否显示顶部路径行
-  bool showPath = true;
-
-  /// 路径行 / “上一级”派发的动作
-  UiAction? pathAction;
-
-  /// 勾选框变化派发的动作（参数带 `path` 与 `value`）
-  UiAction? selectAction;
-
-  // ---- 客户端专属块：musicxx.SongListView ----
-  /// 结果还在取（true 时客户端只画列表的加载占位，不看 [items] 与 [emptyText]）
-  bool loading = false;
-
-  // ---- 客户端专属块：musicxx.AdaptLayout ----
-  /// 竖屏（宽高比 < 1）用的内容
-  List<ItemData> columnBody = <ItemData>[];
-
-  /// 横屏用的内容
-  List<ItemData> rowBody = <ItemData>[];
-
-  /// 第二栏（可选）
-  List<ItemData> columnSecondBody = <ItemData>[];
-  List<ItemData> rowSecondBody = <ItemData>[];
-
-  /// 主内容与第二栏的比例（0~1，默认 0.5）
-  double rowBodyRatio = 0.5;
-  double columnBodyRatio = 0.5;
 
   // ---- 客户端专属块的字段容器 ----
   ///
@@ -823,10 +767,10 @@ class ItemData {
   String fallback = '';
 
   // ---- 通用块：UISlot（在界面里嵌一个槽位） ----
-  /// 要渲染的槽位 id（应用预留的 `musicxx.ui.*` 或插件声明的 `plugin.<插件id>.ui.*`）
+  /// 要渲染的槽位 id（应用预留的 `<客户端>.ui.*` 或插件声明的 `plugin.<插件id>.ui.*`）
   String slot = '';
 
-  /// 传给这个嵌套槽位的上下文（作用域变量 `scope:musicxx.slot.args`）
+  /// 传给这个嵌套槽位的上下文（作用域变量 `scope:<宿主>.slot.args`）
   Object? slotArgs;
 
   /// 没有内容时画的块（没写就不占位）
@@ -1137,33 +1081,6 @@ class ItemData {
     ..source = source
     ..src = src
     ..alt = alt
-    ..bundle = bundle
-    ..shaderArgs = shaderArgs
-    ..speed = speed
-    ..maxFps = maxFps
-    ..animate = animate
-    ..resolutionScale = resolutionScale
-    ..animValues = animValues
-    ..animValue = animValue
-    ..animFrom = animFrom
-    ..animTo = animTo
-    ..axis = axis
-    ..axisAlignment = axisAlignment
-    ..curve = curve
-    // 客户端专属块（musicxx.DirListView / SongListView / AdaptLayout）的字段同样要带上：适配对每个块
-    // 都做一次 clone，漏掉就等于这条描述在适配后丢了内容
-    ..dirPath = dirPath
-    ..multi = multi
-    ..showPath = showPath
-    ..loading = loading
-    ..pathAction = pathAction
-    ..selectAction = selectAction
-    ..columnBody = columnBody
-    ..rowBody = rowBody
-    ..columnSecondBody = columnSecondBody
-    ..rowSecondBody = rowSecondBody
-    ..rowBodyRatio = rowBodyRatio
-    ..columnBodyRatio = columnBodyRatio
     ..client = Map<String, Object?>.of(client)
     ..visible = visible
     ..action = action
