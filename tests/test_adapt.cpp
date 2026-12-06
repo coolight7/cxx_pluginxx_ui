@@ -228,6 +228,29 @@ PLUGINXX_UI_TEST(层数上限按客户端能力截断) {
     PLUGINXX_UI_CHECK(!report.notes.empty(), "记了一条说明");
 }
 
+PLUGINXX_UI_TEST(手势块在不支持时展开子块) {
+    const Capabilities caps = capsWithout({"GestureDetector", "GestureListener", "MouseRegion"});
+    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+        {"kind":"GestureDetector","onTap":"open","child":{"kind":"Text","text":"点我"}},
+        {"kind":"GestureListener","onPointerDown":"down","child":{"kind":"Text","text":"拖"}},
+        {"kind":"MouseRegion","cursor":"click","onHover":"hover","child":{"kind":"Text","text":"悬停"}}
+    ])"));
+    AdaptReport report;
+    const auto  out = pluginxx::ui::adaptBlocks(items, caps, &report);
+    PLUGINXX_UI_CHECK_EQ(out.size(), static_cast<std::size_t>(3), "三块都在");
+    PLUGINXX_UI_CHECK_EQ(out[0].kind, std::string("Text"), "手势容器展开成子块");
+    PLUGINXX_UI_CHECK_EQ(out[0].text.fallback, std::string("点我"), "手势块保留子块内容");
+    PLUGINXX_UI_CHECK_EQ(out[1].text.fallback, std::string("拖"), "指针容器保留子块内容");
+    PLUGINXX_UI_CHECK_EQ(out[2].text.fallback, std::string("悬停"), "鼠标容器保留子块内容");
+
+    // 声明支持时原样保留（含各自的回调与属性）
+    const auto full = pluginxx::ui::adaptBlocks(items, Capabilities::full());
+    PLUGINXX_UI_CHECK_EQ(full.size(), static_cast<std::size_t>(3), "完整能力下块数不变");
+    PLUGINXX_UI_CHECK_EQ(full[0].kind, std::string("GestureDetector"), "完整能力保留手势块");
+    PLUGINXX_UI_CHECK_EQ(full[0].onTap.name, std::string("open"), "回调不丢");
+    PLUGINXX_UI_CHECK_EQ(full[2].cursor, std::string("click"), "光标不丢");
+}
+
 PLUGINXX_UI_TEST(适配规则表与定义一致) {
     PLUGINXX_UI_CHECK(
         pluginxx::ui::adaptRuleOf("ThemeScope") == pluginxx::ui::AdaptRule::Flatten,

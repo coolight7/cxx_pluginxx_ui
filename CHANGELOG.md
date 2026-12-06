@@ -2,6 +2,14 @@
 
 ## 0.2.0（未发布）
 
+- 新增通用块 `GestureDetector` / `GestureListener` / `MouseRegion`（都是可选块、适配规则 `flatten`）：
+  手势（单击 / 双击 / 左键长按 / 右键 / 中键 / 单向拖动 / 平移 / 缩放 / 压感及各自的
+  down / start / update / end / cancel 过程）、原始指针事件
+  （按下 / 移动 / 抬起 / 取消 / 悬停 / 滚轮 / 触控板平移缩放）、鼠标悬停与指针形状；
+  回调都是 `action`，不实现它们的客户端只展开子块。
+- `uiApiVersion` 抬到 6（上一次抬到 5 的也是这批手势块，先是四个常用手势，后来补齐 `GestureDetector`
+  的全部回调）。
+
 - 新增通用块 `UISlot`（`slot` / `args` / `fallback`）：在界面里嵌一个插槽，可以嵌应用预留的，
   也可以是插件自己声明、由别的插件填内容的位置；适配规则是 `skip`，纯文本降级画 `fallback`。
 - 动作合并成 `call` / `route` / `none`：字符串短写等于 `call`；`call` 的能力名按前缀决定交给谁
@@ -13,4 +21,4 @@
 - 能力段增加 `slots` / `values` 两段：客户端如实上报支持哪些插槽形态、是否支持 `args` / `fallback` /
   声明插槽、嵌套深度，以及三种值写法。
 - kit 增加 `slot` / `textVar` / `varValue`。
-- `uiApiVersion` 抬到 4。
+- `uiApiVersion` 抬到 4（Slots 与值系统这批）。

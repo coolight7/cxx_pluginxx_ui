@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace pluginxx {
@@ -268,16 +269,16 @@ std::vector<Item> parseChildren(const Json& json, const Ctx& ctx, const int dept
     return out;
 }
 
-/// 单块容器的子块（字段 `child`，模型里也存进 Item::children，最多一项）
+/// 单块容器的子块（字段 [field]，模型里也存进 Item::children，最多一项）
 ///
 /// 写成数组时按第一块处理（旧的 `children` 写法）并记一条提示；空数组与其它类型都当作没有子块。
-std::vector<Item> parseSingleChild(const Json& json, const Ctx& ctx, const int depth,
-                                  const std::string& what) {
+std::vector<Item> parseSingleChildAt(const Json& json, const Ctx& ctx, const int depth,
+                                    const std::string& field, const std::string& what) {
     std::vector<Item> out;
     if (!json.is_object()) {
         return out;
     }
-    const Json& value = json["child"];
+    const Json& value = json[field];
     if (value.is_array()) {
         if (value.size() == 0) {
             return out;
@@ -301,6 +302,12 @@ std::vector<Item> parseSingleChild(const Json& json, const Ctx& ctx, const int d
     }
     out.push_back(parseBlockImpl(value, ctx, depth + 1));
     return out;
+}
+
+/// 单块容器的子块（字段固定为 `child`）
+std::vector<Item> parseSingleChild(const Json& json, const Ctx& ctx, const int depth,
+                                  const std::string& what) {
+    return parseSingleChildAt(json, ctx, depth, "child", what);
 }
 
 std::vector<TextValue> textListOf(const Json& value, const Ctx& ctx, const std::string& what) {    std::vector<TextValue> out;
@@ -754,6 +761,94 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         item.children = parseSingleChild(json, ctx, depth, "ThemeScope.child");
         return item;
     }
+    if (canonical == "GestureDetector") {
+        item.behavior      = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
+                                       "opaque");
+        item.onTapDown     = actionOf(json["onTapDown"]);
+        item.onTapUp       = actionOf(json["onTapUp"]);
+        item.onTapCancel   = actionOf(json["onTapCancel"]);
+        item.onTap         = actionOf(json["onTap"]);
+        item.onDoubleTapDown   = actionOf(json["onDoubleTapDown"]);
+        item.onDoubleTapCancel = actionOf(json["onDoubleTapCancel"]);
+        item.onDoubleTap       = actionOf(json["onDoubleTap"]);
+        item.onLongPressDown       = actionOf(json["onLongPressDown"]);
+        item.onLongPressCancel     = actionOf(json["onLongPressCancel"]);
+        item.onLongPressStart      = actionOf(json["onLongPressStart"]);
+        item.onLongPressMoveUpdate = actionOf(json["onLongPressMoveUpdate"]);
+        item.onLongPressUp         = actionOf(json["onLongPressUp"]);
+        item.onLongPressEnd        = actionOf(json["onLongPressEnd"]);
+        item.onLongPress           = actionOf(json["onLongPress"]);
+        item.onSecondaryTapDown   = actionOf(json["onSecondaryTapDown"]);
+        item.onSecondaryTapUp     = actionOf(json["onSecondaryTapUp"]);
+        item.onSecondaryTapCancel = actionOf(json["onSecondaryTapCancel"]);
+        item.onSecondaryTap       = actionOf(json["onSecondaryTap"]);
+        item.onTapMove                      = actionOf(json["onTapMove"]);
+        item.onTertiaryTapDown              = actionOf(json["onTertiaryTapDown"]);
+        item.onTertiaryTapUp                = actionOf(json["onTertiaryTapUp"]);
+        item.onTertiaryTapCancel            = actionOf(json["onTertiaryTapCancel"]);
+        item.onSecondaryLongPressDown       = actionOf(json["onSecondaryLongPressDown"]);
+        item.onSecondaryLongPressCancel     = actionOf(json["onSecondaryLongPressCancel"]);
+        item.onSecondaryLongPressStart      = actionOf(json["onSecondaryLongPressStart"]);
+        item.onSecondaryLongPressMoveUpdate = actionOf(json["onSecondaryLongPressMoveUpdate"]);
+        item.onSecondaryLongPressUp         = actionOf(json["onSecondaryLongPressUp"]);
+        item.onSecondaryLongPressEnd        = actionOf(json["onSecondaryLongPressEnd"]);
+        item.onSecondaryLongPress           = actionOf(json["onSecondaryLongPress"]);
+        item.onTertiaryLongPressDown        = actionOf(json["onTertiaryLongPressDown"]);
+        item.onTertiaryLongPressCancel      = actionOf(json["onTertiaryLongPressCancel"]);
+        item.onTertiaryLongPressStart       = actionOf(json["onTertiaryLongPressStart"]);
+        item.onTertiaryLongPressMoveUpdate  = actionOf(json["onTertiaryLongPressMoveUpdate"]);
+        item.onTertiaryLongPressUp          = actionOf(json["onTertiaryLongPressUp"]);
+        item.onTertiaryLongPressEnd         = actionOf(json["onTertiaryLongPressEnd"]);
+        item.onTertiaryLongPress            = actionOf(json["onTertiaryLongPress"]);
+        item.onVerticalDragDown             = actionOf(json["onVerticalDragDown"]);
+        item.onVerticalDragStart            = actionOf(json["onVerticalDragStart"]);
+        item.onVerticalDragUpdate           = actionOf(json["onVerticalDragUpdate"]);
+        item.onVerticalDragEnd              = actionOf(json["onVerticalDragEnd"]);
+        item.onVerticalDragCancel           = actionOf(json["onVerticalDragCancel"]);
+        item.onHorizontalDragDown           = actionOf(json["onHorizontalDragDown"]);
+        item.onHorizontalDragStart          = actionOf(json["onHorizontalDragStart"]);
+        item.onHorizontalDragUpdate         = actionOf(json["onHorizontalDragUpdate"]);
+        item.onHorizontalDragEnd            = actionOf(json["onHorizontalDragEnd"]);
+        item.onHorizontalDragCancel         = actionOf(json["onHorizontalDragCancel"]);
+        item.onPanDown                      = actionOf(json["onPanDown"]);
+        item.onPanStart                     = actionOf(json["onPanStart"]);
+        item.onPanUpdate                    = actionOf(json["onPanUpdate"]);
+        item.onPanEnd                       = actionOf(json["onPanEnd"]);
+        item.onPanCancel                    = actionOf(json["onPanCancel"]);
+        item.onScaleStart                   = actionOf(json["onScaleStart"]);
+        item.onScaleUpdate                  = actionOf(json["onScaleUpdate"]);
+        item.onScaleEnd                     = actionOf(json["onScaleEnd"]);
+        item.onForcePressStart              = actionOf(json["onForcePressStart"]);
+        item.onForcePressPeak               = actionOf(json["onForcePressPeak"]);
+        item.onForcePressUpdate             = actionOf(json["onForcePressUpdate"]);
+        item.onForcePressEnd                = actionOf(json["onForcePressEnd"]);
+        item.children = parseSingleChild(json, ctx, depth, "GestureDetector.child");
+        return item;
+    }
+    if (canonical == "GestureListener") {
+        item.behavior = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
+                                  "opaque");
+        item.onPointerDown           = actionOf(json["onPointerDown"]);
+        item.onPointerMove           = actionOf(json["onPointerMove"]);
+        item.onPointerUp             = actionOf(json["onPointerUp"]);
+        item.onPointerCancel         = actionOf(json["onPointerCancel"]);
+        item.onPointerHover          = actionOf(json["onPointerHover"]);
+        item.onPointerSignal         = actionOf(json["onPointerSignal"]);
+        item.onPointerPanZoomStart   = actionOf(json["onPointerPanZoomStart"]);
+        item.onPointerPanZoomUpdate  = actionOf(json["onPointerPanZoomUpdate"]);
+        item.onPointerPanZoomEnd     = actionOf(json["onPointerPanZoomEnd"]);
+        item.children = parseSingleChild(json, ctx, depth, "GestureListener.child");
+        return item;
+    }
+    if (canonical == "MouseRegion") {
+        item.cursor  = fieldEnum(json, "cursor", PLUGINXX_UI_ENUM(gen::kEnumMouseCursor), "defer");
+        item.opaque  = fieldBool(json, "opaque", true);
+        item.onEnter = actionOf(json["onEnter"]);
+        item.onExit  = actionOf(json["onExit"]);
+        item.onHover = actionOf(json["onHover"]);
+        item.children = parseSingleChild(json, ctx, depth, "MouseRegion.child");
+        return item;
+    }
     if (canonical == "KV") {
         item.pairs    = pairsOf(json["pairs"], ctx, "KV.pairs");
         item.sep      = fieldHas(json, "sep") ? fieldString(json, "sep") : std::string(" : ");
@@ -973,7 +1068,7 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
             item.slotArgsJson = jsonText(json["args"]);
         }
         // `fallback` 是一块（不是文本）：没有内容时画它
-        item.slotFallback = parseSingleChild(json, ctx, depth, "UISlot.fallback");
+        item.slotFallback = parseSingleChildAt(json, ctx, depth, "fallback", "UISlot.fallback");
         return item;
     }
     return item;
@@ -1223,6 +1318,19 @@ void putChild(Json& out, const std::vector<Item>& children) {
     out["child"] = dumpBlockImpl(children.front());
 }
 
+/// 手势块的动作字段（字段名 → 动作；空动作不写，与其它动作字段一致）
+///
+/// 三个手势块加起来有几十个回调字段，逐个写太啰嗦，这里用一张表统一输出。
+void putActionFields(Json& out,
+                     const std::vector<std::pair<std::string_view, const Action*>>& fields) {
+    for (const auto& field : fields) {
+        if (field.second->empty()) {
+            continue;
+        }
+        out[std::string(field.first)] = actionToJson(*field.second);
+    }
+}
+
 Json dumpBlockImpl(const Item& item) {
     Json out = Json::object();
     out["kind"] = item.kind;
@@ -1342,6 +1450,100 @@ Json dumpBlockImpl(const Item& item) {
             } catch (...) {
             }
         }
+        putChild(out, item.children);
+    } else if (item.kind == "GestureDetector") {
+        if (item.behavior != "opaque") {
+            out["behavior"] = item.behavior;
+        }
+        putActionFields(out, {
+            {"onTapDown", &item.onTapDown},
+            {"onTapUp", &item.onTapUp},
+            {"onTapCancel", &item.onTapCancel},
+            {"onTap", &item.onTap},
+            {"onDoubleTapDown", &item.onDoubleTapDown},
+            {"onDoubleTapCancel", &item.onDoubleTapCancel},
+            {"onDoubleTap", &item.onDoubleTap},
+            {"onLongPressDown", &item.onLongPressDown},
+            {"onLongPressCancel", &item.onLongPressCancel},
+            {"onLongPressStart", &item.onLongPressStart},
+            {"onLongPressMoveUpdate", &item.onLongPressMoveUpdate},
+            {"onLongPressUp", &item.onLongPressUp},
+            {"onLongPressEnd", &item.onLongPressEnd},
+            {"onLongPress", &item.onLongPress},
+            {"onSecondaryTapDown", &item.onSecondaryTapDown},
+            {"onSecondaryTapUp", &item.onSecondaryTapUp},
+            {"onSecondaryTapCancel", &item.onSecondaryTapCancel},
+            {"onSecondaryTap", &item.onSecondaryTap},
+            {"onTapMove", &item.onTapMove},
+            {"onTertiaryTapDown", &item.onTertiaryTapDown},
+            {"onTertiaryTapUp", &item.onTertiaryTapUp},
+            {"onTertiaryTapCancel", &item.onTertiaryTapCancel},
+            {"onSecondaryLongPressDown", &item.onSecondaryLongPressDown},
+            {"onSecondaryLongPressCancel", &item.onSecondaryLongPressCancel},
+            {"onSecondaryLongPressStart", &item.onSecondaryLongPressStart},
+            {"onSecondaryLongPressMoveUpdate", &item.onSecondaryLongPressMoveUpdate},
+            {"onSecondaryLongPressUp", &item.onSecondaryLongPressUp},
+            {"onSecondaryLongPressEnd", &item.onSecondaryLongPressEnd},
+            {"onSecondaryLongPress", &item.onSecondaryLongPress},
+            {"onTertiaryLongPressDown", &item.onTertiaryLongPressDown},
+            {"onTertiaryLongPressCancel", &item.onTertiaryLongPressCancel},
+            {"onTertiaryLongPressStart", &item.onTertiaryLongPressStart},
+            {"onTertiaryLongPressMoveUpdate", &item.onTertiaryLongPressMoveUpdate},
+            {"onTertiaryLongPressUp", &item.onTertiaryLongPressUp},
+            {"onTertiaryLongPressEnd", &item.onTertiaryLongPressEnd},
+            {"onTertiaryLongPress", &item.onTertiaryLongPress},
+            {"onVerticalDragDown", &item.onVerticalDragDown},
+            {"onVerticalDragStart", &item.onVerticalDragStart},
+            {"onVerticalDragUpdate", &item.onVerticalDragUpdate},
+            {"onVerticalDragEnd", &item.onVerticalDragEnd},
+            {"onVerticalDragCancel", &item.onVerticalDragCancel},
+            {"onHorizontalDragDown", &item.onHorizontalDragDown},
+            {"onHorizontalDragStart", &item.onHorizontalDragStart},
+            {"onHorizontalDragUpdate", &item.onHorizontalDragUpdate},
+            {"onHorizontalDragEnd", &item.onHorizontalDragEnd},
+            {"onHorizontalDragCancel", &item.onHorizontalDragCancel},
+            {"onPanDown", &item.onPanDown},
+            {"onPanStart", &item.onPanStart},
+            {"onPanUpdate", &item.onPanUpdate},
+            {"onPanEnd", &item.onPanEnd},
+            {"onPanCancel", &item.onPanCancel},
+            {"onScaleStart", &item.onScaleStart},
+            {"onScaleUpdate", &item.onScaleUpdate},
+            {"onScaleEnd", &item.onScaleEnd},
+            {"onForcePressStart", &item.onForcePressStart},
+            {"onForcePressPeak", &item.onForcePressPeak},
+            {"onForcePressUpdate", &item.onForcePressUpdate},
+            {"onForcePressEnd", &item.onForcePressEnd},
+        });
+        putChild(out, item.children);
+    } else if (item.kind == "GestureListener") {
+        if (item.behavior != "opaque") {
+            out["behavior"] = item.behavior;
+        }
+        putActionFields(out, {
+            {"onPointerDown", &item.onPointerDown},
+            {"onPointerMove", &item.onPointerMove},
+            {"onPointerUp", &item.onPointerUp},
+            {"onPointerCancel", &item.onPointerCancel},
+            {"onPointerHover", &item.onPointerHover},
+            {"onPointerSignal", &item.onPointerSignal},
+            {"onPointerPanZoomStart", &item.onPointerPanZoomStart},
+            {"onPointerPanZoomUpdate", &item.onPointerPanZoomUpdate},
+            {"onPointerPanZoomEnd", &item.onPointerPanZoomEnd},
+        });
+        putChild(out, item.children);
+    } else if (item.kind == "MouseRegion") {
+        if (item.cursor != "defer") {
+            out["cursor"] = item.cursor;
+        }
+        if (!item.opaque) {
+            out["opaque"] = false;
+        }
+        putActionFields(out, {
+            {"onEnter", &item.onEnter},
+            {"onExit", &item.onExit},
+            {"onHover", &item.onHover},
+        });
         putChild(out, item.children);
     } else if (item.kind == "KV") {
         Json pairs = Json::array();

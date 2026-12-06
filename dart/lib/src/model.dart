@@ -731,9 +731,206 @@ class ItemData {
   /// 没有内容时画的块（没写就不占位）
   ItemData? slotFallback;
 
-  /// 是否含可交互内容（控件 / 带动作的可点组件）
+  // ---- 手势 / 指针 / 鼠标块（GestureDetector / GestureListener / MouseRegion）----
+  //
+  // 三个块各自只用自己的字段；没写任何回调动作时它们只是透明容器（不拦事件）。
+  // 回调动作派发时，客户端会把指针信息合并进动作参数（参数里的 `pointer` 对象）。
+
+  /// 命中行为：deferToChild / opaque / translucent（GestureDetector 与 GestureListener）
+  String behavior = 'opaque';
+
+  /// GestureDetector：单击
+  UiAction? onTapDown;
+  UiAction? onTapUp;
+  UiAction? onTapCancel;
+  UiAction? onTap;
+
+  /// GestureDetector：双击
+  UiAction? onDoubleTapDown;
+  UiAction? onDoubleTapCancel;
+  UiAction? onDoubleTap;
+
+  /// GestureDetector：长按
+  UiAction? onLongPressDown;
+  UiAction? onLongPressCancel;
+  UiAction? onLongPressStart;
+  UiAction? onLongPressMoveUpdate;
+  UiAction? onLongPressUp;
+  UiAction? onLongPressEnd;
+  UiAction? onLongPress;
+
+  /// GestureDetector：右键（secondary tap）
+  UiAction? onSecondaryTapDown;
+  UiAction? onSecondaryTapUp;
+  UiAction? onSecondaryTapCancel;
+  UiAction? onSecondaryTap;
+
+  /// GestureDetector：中键（tertiary tap）
+  ///
+  /// 与单击一样只有按下 / 抬起 / 取消三个过程回调（Flutter 没提供“中键单击完成”这个回调）。
+  UiAction? onTertiaryTapDown;
+  UiAction? onTertiaryTapUp;
+  UiAction? onTertiaryTapCancel;
+
+  /// GestureDetector：按下未抬起时的位置变化
+  UiAction? onTapMove;
+
+  /// GestureDetector：右键长按
+  UiAction? onSecondaryLongPressDown;
+  UiAction? onSecondaryLongPressCancel;
+  UiAction? onSecondaryLongPressStart;
+  UiAction? onSecondaryLongPressMoveUpdate;
+  UiAction? onSecondaryLongPressUp;
+  UiAction? onSecondaryLongPressEnd;
+  UiAction? onSecondaryLongPress;
+
+  /// GestureDetector：中键长按
+  UiAction? onTertiaryLongPressDown;
+  UiAction? onTertiaryLongPressCancel;
+  UiAction? onTertiaryLongPressStart;
+  UiAction? onTertiaryLongPressMoveUpdate;
+  UiAction? onTertiaryLongPressUp;
+  UiAction? onTertiaryLongPressEnd;
+  UiAction? onTertiaryLongPress;
+
+  /// GestureDetector：单向拖动
+  ///
+  /// 垂直与水平两组同时写时客户端只接一组（与 Flutter 的断言对应）。
+  UiAction? onVerticalDragDown;
+  UiAction? onVerticalDragStart;
+  UiAction? onVerticalDragUpdate;
+  UiAction? onVerticalDragEnd;
+  UiAction? onVerticalDragCancel;
+  UiAction? onHorizontalDragDown;
+  UiAction? onHorizontalDragStart;
+  UiAction? onHorizontalDragUpdate;
+  UiAction? onHorizontalDragEnd;
+  UiAction? onHorizontalDragCancel;
+
+  /// GestureDetector：平移
+  ///
+  /// 与缩放、单向拖动互斥；同时写时客户端按「缩放 > 平移 > 单向拖动」只接一组。
+  UiAction? onPanDown;
+  UiAction? onPanStart;
+  UiAction? onPanUpdate;
+  UiAction? onPanEnd;
+  UiAction? onPanCancel;
+
+  /// GestureDetector：缩放
+  UiAction? onScaleStart;
+  UiAction? onScaleUpdate;
+  UiAction? onScaleEnd;
+
+  /// GestureDetector：压感（只在支持压感的屏幕上有事件）
+  UiAction? onForcePressStart;
+  UiAction? onForcePressPeak;
+  UiAction? onForcePressUpdate;
+  UiAction? onForcePressEnd;
+
+  /// GestureListener：原始指针事件
+  UiAction? onPointerDown;
+  UiAction? onPointerMove;
+  UiAction? onPointerUp;
+  UiAction? onPointerCancel;
+  UiAction? onPointerHover;
+  UiAction? onPointerSignal;
+  UiAction? onPointerPanZoomStart;
+  UiAction? onPointerPanZoomUpdate;
+  UiAction? onPointerPanZoomEnd;
+
+  /// MouseRegion：鼠标指针形状（defer / basic / click / …，未知取 defer）
+  String cursor = 'defer';
+
+  /// MouseRegion.opaque：是否拦子块下方的悬停事件
+  bool opaque = true;
+
+  /// MouseRegion：进入 / 离开 / 悬停
+  UiAction? onEnter;
+  UiAction? onExit;
+  UiAction? onHover;
+
+  /// 手势块的回调动作（字段名 → 动作；没写的是 null）
+  ///
+  /// 键与 JSON 字段名一致：解析、序列化与 [interactive] 都按这张表，不另外手写一份名字。
+  Map<String, UiAction?> get gestureActions => <String, UiAction?>{
+    'onTapDown': onTapDown,
+    'onTapUp': onTapUp,
+    'onTapCancel': onTapCancel,
+    'onTap': onTap,
+    'onDoubleTapDown': onDoubleTapDown,
+    'onDoubleTapCancel': onDoubleTapCancel,
+    'onDoubleTap': onDoubleTap,
+    'onLongPressDown': onLongPressDown,
+    'onLongPressCancel': onLongPressCancel,
+    'onLongPressStart': onLongPressStart,
+    'onLongPressMoveUpdate': onLongPressMoveUpdate,
+    'onLongPressUp': onLongPressUp,
+    'onLongPressEnd': onLongPressEnd,
+    'onLongPress': onLongPress,
+    'onSecondaryTapDown': onSecondaryTapDown,
+    'onSecondaryTapUp': onSecondaryTapUp,
+    'onSecondaryTapCancel': onSecondaryTapCancel,
+    'onSecondaryTap': onSecondaryTap,
+    'onTertiaryTapDown': onTertiaryTapDown,
+    'onTertiaryTapUp': onTertiaryTapUp,
+    'onTertiaryTapCancel': onTertiaryTapCancel,
+    'onTapMove': onTapMove,
+    'onSecondaryLongPressDown': onSecondaryLongPressDown,
+    'onSecondaryLongPressCancel': onSecondaryLongPressCancel,
+    'onSecondaryLongPressStart': onSecondaryLongPressStart,
+    'onSecondaryLongPressMoveUpdate': onSecondaryLongPressMoveUpdate,
+    'onSecondaryLongPressUp': onSecondaryLongPressUp,
+    'onSecondaryLongPressEnd': onSecondaryLongPressEnd,
+    'onSecondaryLongPress': onSecondaryLongPress,
+    'onTertiaryLongPressDown': onTertiaryLongPressDown,
+    'onTertiaryLongPressCancel': onTertiaryLongPressCancel,
+    'onTertiaryLongPressStart': onTertiaryLongPressStart,
+    'onTertiaryLongPressMoveUpdate': onTertiaryLongPressMoveUpdate,
+    'onTertiaryLongPressUp': onTertiaryLongPressUp,
+    'onTertiaryLongPressEnd': onTertiaryLongPressEnd,
+    'onTertiaryLongPress': onTertiaryLongPress,
+    'onVerticalDragDown': onVerticalDragDown,
+    'onVerticalDragStart': onVerticalDragStart,
+    'onVerticalDragUpdate': onVerticalDragUpdate,
+    'onVerticalDragEnd': onVerticalDragEnd,
+    'onVerticalDragCancel': onVerticalDragCancel,
+    'onHorizontalDragDown': onHorizontalDragDown,
+    'onHorizontalDragStart': onHorizontalDragStart,
+    'onHorizontalDragUpdate': onHorizontalDragUpdate,
+    'onHorizontalDragEnd': onHorizontalDragEnd,
+    'onHorizontalDragCancel': onHorizontalDragCancel,
+    'onPanDown': onPanDown,
+    'onPanStart': onPanStart,
+    'onPanUpdate': onPanUpdate,
+    'onPanEnd': onPanEnd,
+    'onPanCancel': onPanCancel,
+    'onScaleStart': onScaleStart,
+    'onScaleUpdate': onScaleUpdate,
+    'onScaleEnd': onScaleEnd,
+    'onForcePressStart': onForcePressStart,
+    'onForcePressPeak': onForcePressPeak,
+    'onForcePressUpdate': onForcePressUpdate,
+    'onForcePressEnd': onForcePressEnd,
+    'onPointerDown': onPointerDown,
+    'onPointerMove': onPointerMove,
+    'onPointerUp': onPointerUp,
+    'onPointerCancel': onPointerCancel,
+    'onPointerHover': onPointerHover,
+    'onPointerSignal': onPointerSignal,
+    'onPointerPanZoomStart': onPointerPanZoomStart,
+    'onPointerPanZoomUpdate': onPointerPanZoomUpdate,
+    'onPointerPanZoomEnd': onPointerPanZoomEnd,
+    'onEnter': onEnter,
+    'onExit': onExit,
+    'onHover': onHover,
+  };
+
+  /// 是否含可交互内容（控件 / 带动作的可点组件 / 写了回调的手势块）
   bool get interactive =>
-      kind == 'Control' || isListKind || (action?.isNotEmpty ?? false);
+      kind == 'Control' ||
+      isListKind ||
+      (action?.isNotEmpty ?? false) ||
+      gestureActions.values.any((UiAction? a) => a?.isNotEmpty ?? false);
 
   /// 是否列表块（两个列表块的交互在项上，不算整块可点）
   bool get isListKind => kind == 'ListViewBase' || kind == 'ListView';
@@ -867,6 +1064,79 @@ class ItemData {
     ..columnBodyRatio = columnBodyRatio
     ..visible = visible
     ..action = action
+    ..behavior = behavior
+    ..onTapDown = onTapDown
+    ..onTapUp = onTapUp
+    ..onTapCancel = onTapCancel
+    ..onTap = onTap
+    ..onDoubleTapDown = onDoubleTapDown
+    ..onDoubleTapCancel = onDoubleTapCancel
+    ..onDoubleTap = onDoubleTap
+    ..onLongPressDown = onLongPressDown
+    ..onLongPressCancel = onLongPressCancel
+    ..onLongPressStart = onLongPressStart
+    ..onLongPressMoveUpdate = onLongPressMoveUpdate
+    ..onLongPressUp = onLongPressUp
+    ..onLongPressEnd = onLongPressEnd
+    ..onLongPress = onLongPress
+    ..onSecondaryTapDown = onSecondaryTapDown
+    ..onSecondaryTapUp = onSecondaryTapUp
+    ..onSecondaryTapCancel = onSecondaryTapCancel
+    ..onSecondaryTap = onSecondaryTap
+    ..onTertiaryTapDown = onTertiaryTapDown
+    ..onTertiaryTapUp = onTertiaryTapUp
+    ..onTertiaryTapCancel = onTertiaryTapCancel
+    ..onTapMove = onTapMove
+    ..onSecondaryLongPressDown = onSecondaryLongPressDown
+    ..onSecondaryLongPressCancel = onSecondaryLongPressCancel
+    ..onSecondaryLongPressStart = onSecondaryLongPressStart
+    ..onSecondaryLongPressMoveUpdate = onSecondaryLongPressMoveUpdate
+    ..onSecondaryLongPressUp = onSecondaryLongPressUp
+    ..onSecondaryLongPressEnd = onSecondaryLongPressEnd
+    ..onSecondaryLongPress = onSecondaryLongPress
+    ..onTertiaryLongPressDown = onTertiaryLongPressDown
+    ..onTertiaryLongPressCancel = onTertiaryLongPressCancel
+    ..onTertiaryLongPressStart = onTertiaryLongPressStart
+    ..onTertiaryLongPressMoveUpdate = onTertiaryLongPressMoveUpdate
+    ..onTertiaryLongPressUp = onTertiaryLongPressUp
+    ..onTertiaryLongPressEnd = onTertiaryLongPressEnd
+    ..onTertiaryLongPress = onTertiaryLongPress
+    ..onVerticalDragDown = onVerticalDragDown
+    ..onVerticalDragStart = onVerticalDragStart
+    ..onVerticalDragUpdate = onVerticalDragUpdate
+    ..onVerticalDragEnd = onVerticalDragEnd
+    ..onVerticalDragCancel = onVerticalDragCancel
+    ..onHorizontalDragDown = onHorizontalDragDown
+    ..onHorizontalDragStart = onHorizontalDragStart
+    ..onHorizontalDragUpdate = onHorizontalDragUpdate
+    ..onHorizontalDragEnd = onHorizontalDragEnd
+    ..onHorizontalDragCancel = onHorizontalDragCancel
+    ..onPanDown = onPanDown
+    ..onPanStart = onPanStart
+    ..onPanUpdate = onPanUpdate
+    ..onPanEnd = onPanEnd
+    ..onPanCancel = onPanCancel
+    ..onScaleStart = onScaleStart
+    ..onScaleUpdate = onScaleUpdate
+    ..onScaleEnd = onScaleEnd
+    ..onForcePressStart = onForcePressStart
+    ..onForcePressPeak = onForcePressPeak
+    ..onForcePressUpdate = onForcePressUpdate
+    ..onForcePressEnd = onForcePressEnd
+    ..onPointerDown = onPointerDown
+    ..onPointerMove = onPointerMove
+    ..onPointerUp = onPointerUp
+    ..onPointerCancel = onPointerCancel
+    ..onPointerHover = onPointerHover
+    ..onPointerSignal = onPointerSignal
+    ..onPointerPanZoomStart = onPointerPanZoomStart
+    ..onPointerPanZoomUpdate = onPointerPanZoomUpdate
+    ..onPointerPanZoomEnd = onPointerPanZoomEnd
+    ..cursor = cursor
+    ..opaque = opaque
+    ..onEnter = onEnter
+    ..onExit = onExit
+    ..onHover = onHover
     ..fallback = fallback
     ..slot = slot
     ..slotArgs = slotArgs

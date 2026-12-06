@@ -497,6 +497,122 @@ void main() {
     expect(plain.value.number, 72);
   });
 
+  test('手势与鼠标块：回调动作解析与往返', () {
+    final ItemData detector = parseBlock(<String, Object?>{
+      'kind': 'GestureDetector',
+      'behavior': 'translucent',
+      'onTap': 'open',
+      'onLongPress': <String, Object?>{
+        'kind': 'call',
+        'name': 'menu',
+        'args': <String, Object?>{'why': 'long'},
+      },
+      'onSecondaryTap': <String, Object?>{
+        'kind': 'route',
+        'route': 'ext://demo/detail',
+      },
+      'child': <String, Object?>{'kind': 'Text', 'text': '点我'},
+    });
+    expect(detector.kind, 'GestureDetector');
+    expect(detector.behavior, 'translucent');
+    expect(detector.onTap?.name, 'open', reason: '字符串短写等于 call');
+    expect(detector.onTap?.kind, ActionKind.call);
+    expect(detector.onLongPress?.name, 'menu');
+    expect(detector.onLongPress?.args, <String, Object?>{'why': 'long'});
+    expect(detector.onSecondaryTap?.kind, ActionKind.route);
+    expect(detector.onSecondaryTap?.route, 'ext://demo/detail');
+    expect(detector.onTapDown, isNull, reason: '没写的回调是空的');
+    expect(detector.children.length, 1, reason: 'child 一块');
+    expect(detector.gestureActions.values.whereType<UiAction>().length, 3);
+    expect(detector.interactive, isTrue, reason: '有回调就算可交互');
+
+    final Map<String, Object?> dumped = dumpItem(detector);
+    expect(dumped['behavior'], 'translucent');
+    expect(dumped.containsKey('onTapDown'), isFalse, reason: '空动作不写');
+    final ItemData again = parseBlock(dumped);
+    expect(again.behavior, detector.behavior);
+    expect(again.onTap?.name, detector.onTap?.name);
+    expect(again.onLongPress?.args, detector.onLongPress?.args);
+    expect(again.onSecondaryTap?.route, detector.onSecondaryTap?.route);
+    expect(again.children.length, 1);
+
+    final ItemData listener = parseBlock(<String, Object?>{
+      'kind': 'GestureListener',
+      'onPointerDown': 'down',
+      'onPointerSignal': 'wheel',
+      'child': <String, Object?>{'kind': 'Text', 'text': '拖'},
+    });
+    expect(listener.behavior, 'opaque', reason: '命中行为缺省 opaque');
+    expect(listener.onPointerDown?.name, 'down');
+    expect(listener.onPointerSignal?.name, 'wheel');
+    expect(listener.onPointerMove, isNull);
+    expect(dumpItem(parseBlock(dumpItem(listener))), dumpItem(listener));
+
+    final ItemData region = parseBlock(<String, Object?>{
+      'kind': 'MouseRegion',
+      'cursor': 'CLICK',
+      'opaque': false,
+      'onHover': 'hover',
+      'child': <String, Object?>{'kind': 'Text', 'text': '悬停'},
+    });
+    expect(region.cursor, 'click', reason: '枚举取值归一化（忽略大小写）');
+    expect(region.opaque, isFalse);
+    expect(region.onHover?.name, 'hover');
+    expect(dumpItem(region)['cursor'], 'click');
+    expect(dumpItem(region)['opaque'], isFalse);
+    expect(
+      parseBlock(<String, Object?>{'kind': 'MouseRegion', 'cursor': 'no-such-cursor'}).cursor,
+      'defer',
+      reason: '未知光标取 defer',
+    );
+  });
+
+  test('手势块：拖动、缩放、中键与压感解析与往返', () {
+    final ItemData detector = parseBlock(<String, Object?>{
+      'kind': 'GestureDetector',
+      'onTapMove': 'move',
+      'onTertiaryTapUp': 'middle',
+      'onSecondaryLongPress': <String, Object?>{
+        'kind': 'call',
+        'name': 'rightMenu',
+      },
+      'onTertiaryLongPress': 'midLong',
+      'onVerticalDragUpdate': 'vUpdate',
+      'onHorizontalDragEnd': 'hEnd',
+      'onPanUpdate': 'panUpdate',
+      'onPanEnd': 'panEnd',
+      'onScaleUpdate': 'zoom',
+      'onForcePressPeak': 'peak',
+      'child': <String, Object?>{'kind': 'Text', 'text': '拖我'},
+    });
+    expect(detector.onTapMove?.name, 'move');
+    expect(detector.onTertiaryTapUp?.name, 'middle');
+    expect(detector.onSecondaryLongPress?.name, 'rightMenu');
+    expect(detector.onTertiaryLongPress?.name, 'midLong');
+    expect(detector.onVerticalDragUpdate?.name, 'vUpdate');
+    expect(detector.onHorizontalDragEnd?.name, 'hEnd');
+    expect(detector.onPanUpdate?.name, 'panUpdate');
+    expect(detector.onPanEnd?.name, 'panEnd');
+    expect(detector.onScaleUpdate?.name, 'zoom');
+    expect(detector.onForcePressPeak?.name, 'peak');
+    expect(detector.onScaleStart, isNull, reason: '没写的回调是空的');
+    expect(
+      detector.gestureActions.values.whereType<UiAction>().length,
+      10,
+      reason: '手势动作表要把新字段也收进来',
+    );
+
+    final Map<String, Object?> dumped = dumpItem(detector);
+    expect(dumped.containsKey('onScaleStart'), isFalse, reason: '空动作不写');
+    final ItemData again = parseBlock(dumped);
+    expect(again.onTertiaryTapUp?.name, detector.onTertiaryTapUp?.name);
+    expect(again.onSecondaryLongPress?.name, detector.onSecondaryLongPress?.name);
+    expect(again.onPanUpdate?.name, detector.onPanUpdate?.name);
+    expect(again.onScaleUpdate?.name, detector.onScaleUpdate?.name);
+    expect(again.onForcePressPeak?.name, detector.onForcePressPeak?.name);
+    expect(dumpItem(again), dumped, reason: '往返稳定');
+  });
+
   test('ThemeScope：data 原样往返，child 只有一块', () {
     final Map<String, Object?> data = <String, Object?>{
       'text': <String, Object?>{'main': '#ff202124'},

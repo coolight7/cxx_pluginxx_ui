@@ -461,6 +461,122 @@ struct Item {
     double rowBodyRatio    = 0.5;       ///< 主内容与第二栏的比例（0~1）
     double columnBodyRatio = 0.5;
 
+    // ---- 手势 / 指针 / 鼠标块（GestureDetector / GestureListener / MouseRegion）----
+    //
+    // 三个块各自只用自己的字段；没写任何回调动作时它们只是透明容器（不拦事件）。
+    // 回调动作派发时，客户端会把指针信息合并进动作参数（参数里的 `pointer` 对象）。
+
+    /// 命中行为：deferToChild / opaque / translucent（GestureDetector 与 GestureListener）
+    std::string behavior = "opaque";
+
+    /// GestureDetector：单击
+    Action onTapDown;
+    Action onTapUp;
+    Action onTapCancel;
+    Action onTap;
+    /// GestureDetector：按下未抬起时的位置变化
+    Action onTapMove;
+
+    /// GestureDetector：双击
+    Action onDoubleTapDown;
+    Action onDoubleTapCancel;
+    Action onDoubleTap;
+
+    /// GestureDetector：长按
+    Action onLongPressDown;
+    Action onLongPressCancel;
+    Action onLongPressStart;
+    Action onLongPressMoveUpdate;
+    Action onLongPressUp;
+    Action onLongPressEnd;
+    Action onLongPress;
+
+    /// GestureDetector：右键（secondary tap）
+    Action onSecondaryTapDown;
+    Action onSecondaryTapUp;
+    Action onSecondaryTapCancel;
+    Action onSecondaryTap;
+
+    /// GestureDetector：中键（tertiary tap）
+    ///
+    /// 与单击一样只有按下 / 抬起 / 取消三个过程回调（Flutter 没提供“中键单击完成”这个回调）。
+    Action onTertiaryTapDown;
+    Action onTertiaryTapUp;
+    Action onTertiaryTapCancel;
+
+    /// GestureDetector：右键长按
+    Action onSecondaryLongPressDown;
+    Action onSecondaryLongPressCancel;
+    Action onSecondaryLongPressStart;
+    Action onSecondaryLongPressMoveUpdate;
+    Action onSecondaryLongPressUp;
+    Action onSecondaryLongPressEnd;
+    Action onSecondaryLongPress;
+
+    /// GestureDetector：中键长按
+    Action onTertiaryLongPressDown;
+    Action onTertiaryLongPressCancel;
+    Action onTertiaryLongPressStart;
+    Action onTertiaryLongPressMoveUpdate;
+    Action onTertiaryLongPressUp;
+    Action onTertiaryLongPressEnd;
+    Action onTertiaryLongPress;
+
+    /// GestureDetector：单向拖动
+    ///
+    /// 垂直与水平两组同时写时客户端只接一组（与 Flutter 的断言对应）。
+    Action onVerticalDragDown;
+    Action onVerticalDragStart;
+    Action onVerticalDragUpdate;
+    Action onVerticalDragEnd;
+    Action onVerticalDragCancel;
+    Action onHorizontalDragDown;
+    Action onHorizontalDragStart;
+    Action onHorizontalDragUpdate;
+    Action onHorizontalDragEnd;
+    Action onHorizontalDragCancel;
+
+    /// GestureDetector：平移
+    ///
+    /// 与缩放、单向拖动互斥；同时写时客户端按「缩放 > 平移 > 单向拖动」只接一组。
+    Action onPanDown;
+    Action onPanStart;
+    Action onPanUpdate;
+    Action onPanEnd;
+    Action onPanCancel;
+
+    /// GestureDetector：缩放
+    Action onScaleStart;
+    Action onScaleUpdate;
+    Action onScaleEnd;
+
+    /// GestureDetector：压感（只在支持压感的屏幕上有事件）
+    Action onForcePressStart;
+    Action onForcePressPeak;
+    Action onForcePressUpdate;
+    Action onForcePressEnd;
+
+    /// GestureListener：原始指针事件
+    Action onPointerDown;
+    Action onPointerMove;
+    Action onPointerUp;
+    Action onPointerCancel;
+    Action onPointerHover;
+    Action onPointerSignal;
+    Action onPointerPanZoomStart;
+    Action onPointerPanZoomUpdate;
+    Action onPointerPanZoomEnd;
+
+    /// MouseRegion：鼠标指针形状（defer / basic / click / …，未知取 defer）
+    std::string cursor = "defer";
+    /// MouseRegion.opaque：是否拦子块下方的悬停事件
+    bool opaque = true;
+
+    /// MouseRegion：进入 / 离开 / 悬停
+    Action onEnter;
+    Action onExit;
+    Action onHover;
+
     // ---- 动作与回退 ----
     /// `ThemeScope.data`：子树样式的原始 JSON（紧凑文本，可为空）
     ///
@@ -480,9 +596,47 @@ struct Item {
     Action      action;   ///< 点击动作（可点组件）
     std::string fallback; ///< 客户端不认识这个块时显示的文本
 
-    /// 是否含可交互内容（控件 / 带动作的可点组件）
+    /// 手势块（GestureDetector / GestureListener / MouseRegion）写了几个回调动作
+    ///
+    /// 0 表示它只是个透明容器：不接收事件、也不算“含可交互内容”。
+    std::size_t gestureActionCount() const {
+        const Action* const all[] = {
+            &onTapDown, &onTapUp, &onTapCancel, &onTap, &onTapMove,
+            &onDoubleTapDown, &onDoubleTapCancel, &onDoubleTap,
+            &onLongPressDown, &onLongPressCancel, &onLongPressStart,
+            &onLongPressMoveUpdate, &onLongPressUp, &onLongPressEnd, &onLongPress,
+            &onSecondaryTapDown, &onSecondaryTapUp, &onSecondaryTapCancel, &onSecondaryTap,
+            &onTertiaryTapDown, &onTertiaryTapUp, &onTertiaryTapCancel,
+            &onSecondaryLongPressDown, &onSecondaryLongPressCancel, &onSecondaryLongPressStart,
+            &onSecondaryLongPressMoveUpdate, &onSecondaryLongPressUp, &onSecondaryLongPressEnd,
+            &onSecondaryLongPress,
+            &onTertiaryLongPressDown, &onTertiaryLongPressCancel, &onTertiaryLongPressStart,
+            &onTertiaryLongPressMoveUpdate, &onTertiaryLongPressUp, &onTertiaryLongPressEnd,
+            &onTertiaryLongPress,
+            &onVerticalDragDown, &onVerticalDragStart, &onVerticalDragUpdate,
+            &onVerticalDragEnd, &onVerticalDragCancel,
+            &onHorizontalDragDown, &onHorizontalDragStart, &onHorizontalDragUpdate,
+            &onHorizontalDragEnd, &onHorizontalDragCancel,
+            &onPanDown, &onPanStart, &onPanUpdate, &onPanEnd, &onPanCancel,
+            &onScaleStart, &onScaleUpdate, &onScaleEnd,
+            &onForcePressStart, &onForcePressPeak, &onForcePressUpdate, &onForcePressEnd,
+            &onPointerDown, &onPointerMove, &onPointerUp, &onPointerCancel,
+            &onPointerHover, &onPointerSignal,
+            &onPointerPanZoomStart, &onPointerPanZoomUpdate, &onPointerPanZoomEnd,
+            &onEnter, &onExit, &onHover,
+        };
+        std::size_t count = 0;
+        for (const Action* actionPtr : all) {
+            if (!actionPtr->empty()) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    /// 是否含可交互内容（控件 / 带动作的可点组件 / 写了回调的手势块）
     bool interactive() const {
-        return kind == "Control" || isListKind() || !action.empty();
+        return kind == "Control" || isListKind() || !action.empty() || gestureActionCount() > 0;
     }
 
     /// 是否列表块（交互在项上，不算整块可点）

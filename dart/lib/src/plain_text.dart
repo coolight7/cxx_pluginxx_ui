@@ -216,6 +216,12 @@ String? _itemText(ItemData item, _Ctx ctx) {
       // 纯样式容器：纯文本只看子块（样式在文本里没有对应形态）
       final String body = _childrenText(item.children, ctx);
       return body.isEmpty ? null : body;
+    case 'GestureDetector':
+    case 'GestureListener':
+    case 'MouseRegion':
+      // 手势 / 指针 / 鼠标容器：纯文本里没有交互，只看子块
+      final String body = _childrenText(item.children, ctx);
+      return body.isEmpty ? null : body;
     case 'KV':
       int keyWidth = 0;
       for (final KeyValuePair pair in item.pairs) {

@@ -1,4 +1,4 @@
-# 组件描述 schema v4
+# 组件描述 schema v6
 
 > 本文件由 `tools/gen_ui.dart` 生成，源是 `schema/ui.def.json`。
 
@@ -107,6 +107,9 @@
 | `Align` | core | — | `align` `vertical` `child` | 对齐（终端垂直分量尽力而为） |
 | `Collapse` | core | — | `id`* `title`* `expanded` `child` | 折叠分组（展开状态由客户端按 id 维护） |
 | `ThemeScope` | optional | — | `data` `child` | 子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示） |
+| `GestureDetector` | optional | — | `behavior` `onTapDown` `onTapUp` `onTapCancel` `onTap` `onDoubleTapDown` `onDoubleTapCancel` `onDoubleTap` `onLongPressDown` `onLongPressCancel` `onLongPressStart` `onLongPressMoveUpdate` `onLongPressUp` `onLongPressEnd` `onLongPress` `onSecondaryTapDown` `onSecondaryTapUp` `onSecondaryTapCancel` `onSecondaryTap` `onTapMove` `onTertiaryTapDown` `onTertiaryTapUp` `onTertiaryTapCancel` `onSecondaryLongPressDown` `onSecondaryLongPressCancel` `onSecondaryLongPressStart` `onSecondaryLongPressMoveUpdate` `onSecondaryLongPressUp` `onSecondaryLongPressEnd` `onSecondaryLongPress` `onTertiaryLongPressDown` `onTertiaryLongPressCancel` `onTertiaryLongPressStart` `onTertiaryLongPressMoveUpdate` `onTertiaryLongPressUp` `onTertiaryLongPressEnd` `onTertiaryLongPress` `onVerticalDragDown` `onVerticalDragStart` `onVerticalDragUpdate` `onVerticalDragEnd` `onVerticalDragCancel` `onHorizontalDragDown` `onHorizontalDragStart` `onHorizontalDragUpdate` `onHorizontalDragEnd` `onHorizontalDragCancel` `onPanDown` `onPanStart` `onPanUpdate` `onPanEnd` `onPanCancel` `onScaleStart` `onScaleUpdate` `onScaleEnd` `onForcePressStart` `onForcePressPeak` `onForcePressUpdate` `onForcePressEnd` `child` | 手势容器（对应 GestureDetector）：单击、双击、长按、右键、中键、拖动（垂直 / 水平 / 平移）、缩放、压感各自可接动作，另带按下、抬起、移动、取消这些过程回调；没写任何回调时只是个透明容器。行为默认 opaque（整块接收，与 Flutter 的 deferToChild 不同：透明子块也能点到）；同时写单击与双击时，单击要等双击判定超时（约 300 毫秒）。缩放、平移、单向拖动三组不能同时生效（与 Flutter 相同），同时写了按「缩放 > 平移 > 单向拖动」只接一组，其余忽略并记一条警告。回调动作会带上指针位置（参数里的 pointer 对象） |
+| `GestureListener` | optional | — | `behavior` `onPointerDown` `onPointerMove` `onPointerUp` `onPointerCancel` `onPointerHover` `onPointerSignal` `onPointerPanZoomStart` `onPointerPanZoomUpdate` `onPointerPanZoomEnd` `child` | 原始指针事件容器（对应 Listener）：按下 / 移动 / 抬起 / 取消 / 悬停 / 滚轮 / 触控板平移缩放各自可接一个动作；没有回调时不拦截任何事件。动作参数带 pointer 对象（本地坐标、设备类型、按键位，移动类回调还有位移、滚轮还有滚动量）；移动类回调触发很密，插件自己节流 |
+| `MouseRegion` | optional | — | `cursor` `opaque` `onEnter` `onExit` `onHover` `child` | 鼠标区域（对应 MouseRegion）：进入 / 离开 / 悬停各自可接一个动作，cursor 定鼠标指针形状（默认 defer = 交给外层）；opaque 为真（默认）时拦截子块下方的悬停事件。悬停只在桌面端有效，触屏不会触发 |
 | `KV` | core | — | `pairs`* `keyWidth` `sep` | 键值两列 |
 | `Table` | core | — | `header` `columns`* `rows` | 表格（未指定宽度的列按内容比例分剩余空间） |
 | `Tree` | core | — | `connector` `nodes`* | 层级列表 |
@@ -155,6 +158,9 @@
 | `Align` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `Collapse` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `ThemeScope` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
+| `GestureDetector` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
+| `GestureListener` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
+| `MouseRegion` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `KV` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Table` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Tree` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
@@ -188,7 +194,7 @@
 
 ```jsonc
 {
-  "apiVersion": 4,
+  "apiVersion": 6,
   "kind": "gui",                       // tui / gui，只用于粗判断
   "blocks": ["Text", "Divider", "…"],  // 实际支持的块
   "controls": ["buttons", "select", "…"],

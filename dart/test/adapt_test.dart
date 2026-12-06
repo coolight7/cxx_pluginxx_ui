@@ -220,6 +220,45 @@ void main() {
     expect(out[0].aspect, 0);
   });
 
+  test('不支持手势 / 指针 / 鼠标块时只展开内容', () {
+    final PluginCapabilities caps = capsWithout(<String>[
+      'GestureDetector',
+      'GestureListener',
+      'MouseRegion',
+    ]);
+    final List<ItemData> items = parseBlocks(<Object?>[
+      <String, Object?>{
+        'kind': 'GestureDetector',
+        'onTap': 'open',
+        'child': <String, Object?>{'kind': 'Text', 'text': '点我'},
+      },
+      <String, Object?>{
+        'kind': 'GestureListener',
+        'onPointerDown': 'down',
+        'child': <String, Object?>{'kind': 'Text', 'text': '拖'},
+      },
+      <String, Object?>{
+        'kind': 'MouseRegion',
+        'cursor': 'click',
+        'onHover': 'hover',
+        'child': <String, Object?>{'kind': 'Text', 'text': '悬停'},
+      },
+    ]);
+    final List<ItemData> out = adaptBlocks(items, caps);
+    expect(out.length, 3);
+    expect(out.every((ItemData item) => item.kind == 'Text'), isTrue);
+    expect(out[0].text.fallback, '点我');
+    expect(out[1].text.fallback, '拖');
+    expect(out[2].text.fallback, '悬停');
+
+    // 声明支持时原样保留（回调与光标都不丢）
+    final List<ItemData> full = adaptBlocks(items, PluginCapabilities.full());
+    expect(full.length, 3);
+    expect(full[0].kind, 'GestureDetector');
+    expect(full[0].onTap?.name, 'open');
+    expect(full[2].cursor, 'click');
+  });
+
   test('适配规则表与定义一致', () {
     expect(adaptRuleOf('Stack'), AdaptRule.lastChild);
     expect(adaptRuleOf('Image'), AdaptRule.altText);

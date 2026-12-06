@@ -7,7 +7,7 @@ import '../model.dart';
 /// 定义文件结构版本
 const int kSchemaVersion = 2;
 /// 组件词汇版本（新增 kind / 字段 / 枚举值时递增，只增不改）
-const int kUiApiVersion = 4;
+const int kUiApiVersion = 6;
 
 /// 默认留白（u）：Gap.size 的缺省值与基础 kit 的默认行距
 const double kDefaultGap = 12;
@@ -32,6 +32,9 @@ const List<BlockMeta> kBlockTable = <BlockMeta>[
   BlockMeta('Align', BlockLevel.core, '', AdaptRule.flatten),
   BlockMeta('Collapse', BlockLevel.core, '', AdaptRule.flatten),
   BlockMeta('ThemeScope', BlockLevel.optional, '', AdaptRule.flatten),
+  BlockMeta('GestureDetector', BlockLevel.optional, '', AdaptRule.flatten),
+  BlockMeta('GestureListener', BlockLevel.optional, '', AdaptRule.flatten),
+  BlockMeta('MouseRegion', BlockLevel.optional, '', AdaptRule.flatten),
   BlockMeta('KV', BlockLevel.core, '', AdaptRule.plainTextMono),
   BlockMeta('Table', BlockLevel.core, '', AdaptRule.plainTextMono),
   BlockMeta('Tree', BlockLevel.core, '', AdaptRule.plainTextMono),
@@ -76,6 +79,9 @@ const List<String> kBlockNames = <String>[
   'Align',
   'Collapse',
   'ThemeScope',
+  'GestureDetector',
+  'GestureListener',
+  'MouseRegion',
   'KV',
   'Table',
   'Tree',
@@ -245,6 +251,52 @@ const List<String> kEnumEase = <String>[
   'outElastic',
 ];
 
+/// 枚举 hitTestBehavior 的取值
+const List<String> kEnumHitTestBehavior = <String>[
+  'deferToChild',
+  'opaque',
+  'translucent',
+];
+
+/// 枚举 mouseCursor 的取值
+const List<String> kEnumMouseCursor = <String>[
+  'defer',
+  'basic',
+  'click',
+  'forbidden',
+  'wait',
+  'progress',
+  'contextMenu',
+  'help',
+  'text',
+  'verticalText',
+  'cell',
+  'precise',
+  'move',
+  'grab',
+  'grabbing',
+  'noDrop',
+  'alias',
+  'copy',
+  'disappearing',
+  'none',
+  'zoomIn',
+  'zoomOut',
+  'resizeLeft',
+  'resizeRight',
+  'resizeUp',
+  'resizeDown',
+  'resizeUpLeft',
+  'resizeUpRight',
+  'resizeDownLeft',
+  'resizeDownRight',
+  'resizeColumn',
+  'resizeRow',
+  'resizeUpDown',
+  'resizeLeftRight',
+  'allScroll',
+];
+
 /// 枚举名 → 取值列表
 const Map<String, List<String>> kEnums = <String, List<String>>{
   'textType': kEnumTextType,
@@ -262,4 +314,6 @@ const Map<String, List<String>> kEnums = <String, List<String>>{
   'imageFit': kEnumImageFit,
   'axis': kEnumAxis,
   'ease': kEnumEase,
+  'hitTestBehavior': kEnumHitTestBehavior,
+  'mouseCursor': kEnumMouseCursor,
 };

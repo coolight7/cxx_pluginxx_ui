@@ -442,7 +442,8 @@ kit 复制进示例插件目录）。
 
 `Icon`（GUI 用 `name`：含义由客户端约定 —— musicxx 里是插件自带的 svg 名，没有就退回 `glyph`；
 终端用 `glyph`；两边都没有就跳过）、`Image`（取不到源用 `alt`）、
-`Stack`、`Diff`、`Sparkline`、`Diagram`，以及各客户端的专属块（如 `musicxx.Shader`）。
+`Stack`、`Diff`、`Sparkline`、`Diagram`、`GestureDetector` / `GestureListener` / `MouseRegion`
+（手势、指针与鼠标悬停；不实现就只展开子块，内容照常显示），以及各客户端的专属块（如 `musicxx.Shader`）。
 
 ### 8.3 动作与控件通道
 

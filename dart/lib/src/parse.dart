@@ -400,6 +400,93 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
       item.themeData = json['data'];
       item.children = singleChild('child', 'ThemeScope.child');
       return item;
+    case 'GestureDetector':
+      item.behavior = _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque');
+      item.onTapDown = _action(json['onTapDown']);
+      item.onTapUp = _action(json['onTapUp']);
+      item.onTapCancel = _action(json['onTapCancel']);
+      item.onTap = _action(json['onTap']);
+      item.onDoubleTapDown = _action(json['onDoubleTapDown']);
+      item.onDoubleTapCancel = _action(json['onDoubleTapCancel']);
+      item.onDoubleTap = _action(json['onDoubleTap']);
+      item.onLongPressDown = _action(json['onLongPressDown']);
+      item.onLongPressCancel = _action(json['onLongPressCancel']);
+      item.onLongPressStart = _action(json['onLongPressStart']);
+      item.onLongPressMoveUpdate = _action(json['onLongPressMoveUpdate']);
+      item.onLongPressUp = _action(json['onLongPressUp']);
+      item.onLongPressEnd = _action(json['onLongPressEnd']);
+      item.onLongPress = _action(json['onLongPress']);
+      item.onSecondaryTapDown = _action(json['onSecondaryTapDown']);
+      item.onSecondaryTapUp = _action(json['onSecondaryTapUp']);
+      item.onSecondaryTapCancel = _action(json['onSecondaryTapCancel']);
+      item.onSecondaryTap = _action(json['onSecondaryTap']);
+      item.onTapMove = _action(json['onTapMove']);
+      item.onTertiaryTapDown = _action(json['onTertiaryTapDown']);
+      item.onTertiaryTapUp = _action(json['onTertiaryTapUp']);
+      item.onTertiaryTapCancel = _action(json['onTertiaryTapCancel']);
+      item.onSecondaryLongPressDown = _action(json['onSecondaryLongPressDown']);
+      item.onSecondaryLongPressCancel = _action(json['onSecondaryLongPressCancel']);
+      item.onSecondaryLongPressStart = _action(json['onSecondaryLongPressStart']);
+      item.onSecondaryLongPressMoveUpdate = _action(
+        json['onSecondaryLongPressMoveUpdate'],
+      );
+      item.onSecondaryLongPressUp = _action(json['onSecondaryLongPressUp']);
+      item.onSecondaryLongPressEnd = _action(json['onSecondaryLongPressEnd']);
+      item.onSecondaryLongPress = _action(json['onSecondaryLongPress']);
+      item.onTertiaryLongPressDown = _action(json['onTertiaryLongPressDown']);
+      item.onTertiaryLongPressCancel = _action(json['onTertiaryLongPressCancel']);
+      item.onTertiaryLongPressStart = _action(json['onTertiaryLongPressStart']);
+      item.onTertiaryLongPressMoveUpdate = _action(
+        json['onTertiaryLongPressMoveUpdate'],
+      );
+      item.onTertiaryLongPressUp = _action(json['onTertiaryLongPressUp']);
+      item.onTertiaryLongPressEnd = _action(json['onTertiaryLongPressEnd']);
+      item.onTertiaryLongPress = _action(json['onTertiaryLongPress']);
+      item.onVerticalDragDown = _action(json['onVerticalDragDown']);
+      item.onVerticalDragStart = _action(json['onVerticalDragStart']);
+      item.onVerticalDragUpdate = _action(json['onVerticalDragUpdate']);
+      item.onVerticalDragEnd = _action(json['onVerticalDragEnd']);
+      item.onVerticalDragCancel = _action(json['onVerticalDragCancel']);
+      item.onHorizontalDragDown = _action(json['onHorizontalDragDown']);
+      item.onHorizontalDragStart = _action(json['onHorizontalDragStart']);
+      item.onHorizontalDragUpdate = _action(json['onHorizontalDragUpdate']);
+      item.onHorizontalDragEnd = _action(json['onHorizontalDragEnd']);
+      item.onHorizontalDragCancel = _action(json['onHorizontalDragCancel']);
+      item.onPanDown = _action(json['onPanDown']);
+      item.onPanStart = _action(json['onPanStart']);
+      item.onPanUpdate = _action(json['onPanUpdate']);
+      item.onPanEnd = _action(json['onPanEnd']);
+      item.onPanCancel = _action(json['onPanCancel']);
+      item.onScaleStart = _action(json['onScaleStart']);
+      item.onScaleUpdate = _action(json['onScaleUpdate']);
+      item.onScaleEnd = _action(json['onScaleEnd']);
+      item.onForcePressStart = _action(json['onForcePressStart']);
+      item.onForcePressPeak = _action(json['onForcePressPeak']);
+      item.onForcePressUpdate = _action(json['onForcePressUpdate']);
+      item.onForcePressEnd = _action(json['onForcePressEnd']);
+      item.children = singleChild('child', 'GestureDetector.child');
+      return item;
+    case 'GestureListener':
+      item.behavior = _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque');
+      item.onPointerDown = _action(json['onPointerDown']);
+      item.onPointerMove = _action(json['onPointerMove']);
+      item.onPointerUp = _action(json['onPointerUp']);
+      item.onPointerCancel = _action(json['onPointerCancel']);
+      item.onPointerHover = _action(json['onPointerHover']);
+      item.onPointerSignal = _action(json['onPointerSignal']);
+      item.onPointerPanZoomStart = _action(json['onPointerPanZoomStart']);
+      item.onPointerPanZoomUpdate = _action(json['onPointerPanZoomUpdate']);
+      item.onPointerPanZoomEnd = _action(json['onPointerPanZoomEnd']);
+      item.children = singleChild('child', 'GestureListener.child');
+      return item;
+    case 'MouseRegion':
+      item.cursor = _enum(json, 'cursor', kEnumMouseCursor, 'defer');
+      item.opaque = _bool(json, 'opaque', true);
+      item.onEnter = _action(json['onEnter']);
+      item.onExit = _action(json['onExit']);
+      item.onHover = _action(json['onHover']);
+      item.children = singleChild('child', 'MouseRegion.child');
+      return item;
     case 'KV':
       item.pairs = _pairs(json['pairs'], ctx, 'KV.pairs');
       item.sep = _has(json, 'sep') ? _str(json, 'sep') : ' : ';
@@ -1075,6 +1162,19 @@ Object? _actionToJson(UiAction? action) {
   }
 }
 
+/// 手势块的回调动作写进序列化结果（空动作不写）
+///
+/// 同一个块类型只用得到自己那几个字段，但统一按 [ItemData.gestureActions] 过一遍最简单：
+/// 没写的动作是 null，不会写进结果。
+void _putGestureActions(Map<String, Object?> out, ItemData item) {
+  for (final MapEntry<String, UiAction?> entry in item.gestureActions.entries) {
+    final Object? value = _actionToJson(entry.value);
+    if (null != value) {
+      out[entry.key] = value;
+    }
+  }
+}
+
 /// 组件项 → JSON（字段取缺省值时不输出）
 Map<String, Object?> dumpItem(ItemData item) {
   final Map<String, Object?> out = <String, Object?>{'kind': item.kind};
@@ -1214,6 +1314,30 @@ Map<String, Object?> dumpItem(ItemData item) {
       if (null != item.themeData) {
         out['data'] = item.themeData;
       }
+      putChild();
+      break;
+    case 'GestureDetector':
+      if (item.behavior != 'opaque') {
+        out['behavior'] = item.behavior;
+      }
+      _putGestureActions(out, item);
+      putChild();
+      break;
+    case 'GestureListener':
+      if (item.behavior != 'opaque') {
+        out['behavior'] = item.behavior;
+      }
+      _putGestureActions(out, item);
+      putChild();
+      break;
+    case 'MouseRegion':
+      if (item.cursor != 'defer') {
+        out['cursor'] = item.cursor;
+      }
+      if (!item.opaque) {
+        out['opaque'] = false;
+      }
+      _putGestureActions(out, item);
       putChild();
       break;
     case 'KV':

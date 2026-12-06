@@ -243,7 +243,7 @@ PLUGINXX_UI_TEST(不再按层级上限丢弃子块) {
     PLUGINXX_UI_CHECK_EQ(depth, 20, "深层嵌套完整保留");
 }
 
-PLUGINXX_UI_TEST(UISlot 解析与往返) {
+PLUGINXX_UI_TEST(UISlot解析与往返) {
     const pluginxx::ui::Item item = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"UISlot",
         "slot":"musicxx.ui.playing.lyric.top",
@@ -264,7 +264,109 @@ PLUGINXX_UI_TEST(UISlot 解析与往返) {
     PLUGINXX_UI_CHECK_EQ(again.text.fallback, std::string(), "UISlot 自己没有文本");
 }
 
+PLUGINXX_UI_TEST(手势与鼠标块解析与往返) {
+    const pluginxx::ui::Item detector = pluginxx::ui::parseBlock(Json::parse(R"({
+        "kind":"GestureDetector",
+        "behavior":"translucent",
+        "onTap":"open",
+        "onLongPress":{"kind":"call","name":"menu","args":{"why":"long"}},
+        "onSecondaryTap":{"kind":"route","route":"ext://demo/detail"},
+        "child":{"kind":"Text","text":"点我"}
+    })"));
+    PLUGINXX_UI_CHECK_EQ(detector.kind, std::string("GestureDetector"), "kind");
+    PLUGINXX_UI_CHECK_EQ(detector.behavior, std::string("translucent"), "命中行为");
+    PLUGINXX_UI_CHECK_EQ(detector.onTap.name, std::string("open"), "onTap 走短名");
+    PLUGINXX_UI_CHECK(detector.onLongPress.kind == pluginxx::ui::Action::Kind::Call, "长按是 call");
+    PLUGINXX_UI_CHECK_EQ(detector.onLongPress.argsJson, std::string(R"({"why":"long"})"),
+                         "长按参数原文本携带");
+    PLUGINXX_UI_CHECK(detector.onSecondaryTap.kind == pluginxx::ui::Action::Kind::Route, "右键是 route");
+    PLUGINXX_UI_CHECK(detector.onTapDown.empty(), "没写的回调是空动作");
+    PLUGINXX_UI_CHECK_EQ(detector.children.size(), static_cast<std::size_t>(1), "child 一块");
+    PLUGINXX_UI_CHECK_EQ(detector.gestureActionCount(), static_cast<std::size_t>(3), "写了三个回调");
+    PLUGINXX_UI_CHECK(detector.interactive(), "有回调就算可交互");
+
+    const Json              dumped = pluginxx::ui::dumpItem(detector);
+    const pluginxx::ui::Item again  = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(again.behavior, detector.behavior, "往返：命中行为");
+    PLUGINXX_UI_CHECK_EQ(again.onTap.name, detector.onTap.name, "往返：onTap");
+    PLUGINXX_UI_CHECK_EQ(again.onLongPress.argsJson, detector.onLongPress.argsJson, "往返：长按参数");
+    PLUGINXX_UI_CHECK_EQ(again.onSecondaryTap.route, detector.onSecondaryTap.route, "往返：右键跳转");
+    PLUGINXX_UI_CHECK_EQ(dumped["behavior"].get<std::string>(), std::string("translucent"),
+                         "非默认行为写出来");
+    PLUGINXX_UI_CHECK(dumped["onTapDown"].is_null(), "空动作不写");
+
+    const pluginxx::ui::Item listener = pluginxx::ui::parseBlock(Json::parse(R"({
+        "kind":"GestureListener",
+        "onPointerDown":"down",
+        "onPointerSignal":"wheel",
+        "child":{"kind":"Text","text":"拖"}
+    })"));
+    PLUGINXX_UI_CHECK_EQ(listener.kind, std::string("GestureListener"), "kind");
+    PLUGINXX_UI_CHECK_EQ(listener.behavior, std::string("opaque"), "命中行为缺省 opaque");
+    PLUGINXX_UI_CHECK_EQ(listener.onPointerDown.name, std::string("down"), "按下回调");
+    PLUGINXX_UI_CHECK_EQ(listener.onPointerSignal.name, std::string("wheel"), "滚轮回调");
+    PLUGINXX_UI_CHECK(listener.onPointerMove.empty(), "移动回调没写");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(listener).dump(),
+                         pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(pluginxx::ui::dumpItem(listener))).dump(),
+                         "往返稳定");
+
+    const pluginxx::ui::Item region = pluginxx::ui::parseBlock(Json::parse(R"({
+        "kind":"MouseRegion",
+        "cursor":"CLICK",
+        "opaque":false,
+        "onHover":"hover",
+        "child":{"kind":"Text","text":"悬停"}
+    })"));
+    PLUGINXX_UI_CHECK_EQ(region.cursor, std::string("click"), "枚举取值归一化（忽略大小写）");
+    PLUGINXX_UI_CHECK(!region.opaque, "opaque 读得到");
+    PLUGINXX_UI_CHECK_EQ(region.onHover.name, std::string("hover"), "悬停回调");
+    const Json regionDump = pluginxx::ui::dumpItem(region);
+    PLUGINXX_UI_CHECK_EQ(regionDump["cursor"].get<std::string>(), std::string("click"), "往返：光标");
+    PLUGINXX_UI_CHECK(!regionDump["opaque"].get<bool>(), "往返：opaque");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::parseBlock(Json::parse(R"({"kind":"MouseRegion","cursor":"no-such-cursor"})")).cursor,
+                         std::string("defer"), "未知光标取 defer");
+}
+
+PLUGINXX_UI_TEST(手势块拖动缩放与压感解析与往返) {
+    const pluginxx::ui::Item detector = pluginxx::ui::parseBlock(Json::parse(R"({
+        "kind":"GestureDetector",
+        "onTapMove":"move",
+        "onTertiaryTapUp":"middle",
+        "onSecondaryLongPress":{"kind":"call","name":"rightMenu"},
+        "onTertiaryLongPress":"midLong",
+        "onVerticalDragUpdate":"vUpdate",
+        "onHorizontalDragEnd":"hEnd",
+        "onPanUpdate":"panUpdate",
+        "onPanEnd":"panEnd",
+        "onScaleUpdate":"zoom",
+        "onForcePressPeak":"peak",
+        "child":{"kind":"Text","text":"拖我"}
+    })"));
+    PLUGINXX_UI_CHECK_EQ(detector.onTapMove.name, std::string("move"), "按下未抬起时的移动");
+    PLUGINXX_UI_CHECK_EQ(detector.onTertiaryTapUp.name, std::string("middle"), "中键单击抬起");
+    PLUGINXX_UI_CHECK_EQ(detector.onSecondaryLongPress.name, std::string("rightMenu"), "右键长按");
+    PLUGINXX_UI_CHECK_EQ(detector.onTertiaryLongPress.name, std::string("midLong"), "中键长按");
+    PLUGINXX_UI_CHECK_EQ(detector.onVerticalDragUpdate.name, std::string("vUpdate"), "垂直拖动更新");
+    PLUGINXX_UI_CHECK_EQ(detector.onHorizontalDragEnd.name, std::string("hEnd"), "水平拖动结束");
+    PLUGINXX_UI_CHECK_EQ(detector.onPanUpdate.name, std::string("panUpdate"), "平移更新");
+    PLUGINXX_UI_CHECK_EQ(detector.onScaleUpdate.name, std::string("zoom"), "缩放更新");
+    PLUGINXX_UI_CHECK_EQ(detector.onForcePressPeak.name, std::string("peak"), "压感峰值");
+    PLUGINXX_UI_CHECK(detector.onScaleStart.empty(), "没写的缩放开始是空动作");
+    PLUGINXX_UI_CHECK_EQ(detector.gestureActionCount(), static_cast<std::size_t>(10), "写了十个回调");
+
+    const Json              dumped = pluginxx::ui::dumpItem(detector);
+    const pluginxx::ui::Item again  = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(again.onTertiaryTapUp.name, detector.onTertiaryTapUp.name, "往返：中键单击抬起");
+    PLUGINXX_UI_CHECK_EQ(again.onSecondaryLongPress.name, detector.onSecondaryLongPress.name,
+                         "往返：右键长按");
+    PLUGINXX_UI_CHECK_EQ(again.onPanUpdate.name, detector.onPanUpdate.name, "往返：平移更新");
+    PLUGINXX_UI_CHECK_EQ(again.onScaleUpdate.name, detector.onScaleUpdate.name, "往返：缩放更新");
+    PLUGINXX_UI_CHECK_EQ(again.onForcePressPeak.name, detector.onForcePressPeak.name, "往返：压感");
+    PLUGINXX_UI_CHECK(dumped["onScaleStart"].is_null(), "空动作不写");
+}
+
 PLUGINXX_UI_TEST(能力段往返) {
+
     const pluginxx::ui::Capabilities full = pluginxx::ui::fullCapabilities();
     const Json                     json = pluginxx::ui::capabilitiesToJson(full);
     PLUGINXX_UI_CHECK_EQ(static_cast<int>(json["apiVersion"].get<double>()), full.apiVersion, "版本");

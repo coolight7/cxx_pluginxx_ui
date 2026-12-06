@@ -378,6 +378,12 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = childrenText(item.children, ctx);
         return !out.empty();
     }
+    if (item.kind == "GestureDetector" || item.kind == "GestureListener" ||
+        item.kind == "MouseRegion") {
+        // 手势 / 指针 / 鼠标容器：纯文本里没有交互，只看子块
+        out = childrenText(item.children, ctx);
+        return !out.empty();
+    }
     if (item.kind == "Padding") {
         // 留白按左留白折算成缩进列数（u → 列，取整）: 折行宽度扣掉缩进, 每行加前导空格。
         // 这样"缩进"这种只有渲染器才有的概念在文本降级里也有对应形态, 而不是被丢掉;
