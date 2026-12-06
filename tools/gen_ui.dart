@@ -1159,8 +1159,12 @@ class Generator {
 
   String _clientBlocksDoc() {
     final String note = sourceNote.isEmpty ? '' : '\n> 定义来源：`$sourceNote`';
+    // 没声明块时（只追加枚举取值）标题写“客户端定义”，不写“客户端专属块”
+    final String title = clientDef!.blocks.isEmpty
+        ? '# ${clientDef!.client} 客户端定义'
+        : '# ${clientDef!.client} 客户端专属块';
     final StringBuffer out = StringBuffer()
-      ..writeln('# ${clientDef!.client} 客户端专属块')
+      ..writeln(title)
       ..writeln()
       ..writeln('> 本文件由 `tools/gen_ui.dart` 生成，请勿手工修改。$note')
       ..writeln();

@@ -168,6 +168,30 @@ PLUGINXX_UI_TEST(客户端块_别的客户端的块整块忽略) {
     pluginxx::ui::clearClientDefinition();
 }
 
+PLUGINXX_UI_TEST(客户端定义_枚举表按生成物里的写法安装) {
+    // 生成物里的安装循环就是这段写法（<前缀>_ui_blocks.g.h）；字段名对不上时
+    // 客户端仓库编不过，这里先把它编一遍
+    constexpr pluginxx::ui::ClientEnumValue kEnums[] = {
+        {"color", "role"   },
+        {"color", "accent2"},
+    };
+    ClientDefinition definition;
+    definition.host = "demo";
+    for (const pluginxx::ui::ClientEnumValue& entry : kEnums) {
+        definition.enums[std::string(entry.enumName)].emplace_back(entry.value);
+    }
+    pluginxx::ui::installClientDefinition(std::move(definition));
+
+    const std::vector<std::string> base = pluginxx::ui::baseEnumValues("color");
+    const std::vector<std::string> values
+        = pluginxx::ui::clientDefinition().enumValues("color", base);
+    PLUGINXX_UI_CHECK_EQ(values.size(), base.size() + 2, "基础取值 + 追加 2 个");
+    PLUGINXX_UI_CHECK_EQ(values.front(), base.front(), "基础取值在前");
+    PLUGINXX_UI_CHECK_EQ(values.back(), std::string("accent2"), "追加取值在后");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
 PLUGINXX_UI_TEST(客户端定义_追加的语义色对基础组件生效) {
     // 基础组件的 color 字段先查基础表，查不到再看客户端追加的取值
     // （终端就是把会话角色色 tool / thinking 这类当作追加取值）

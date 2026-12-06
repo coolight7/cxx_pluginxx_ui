@@ -61,7 +61,7 @@ struct ClientBlockMeta {
 
 /// 追加的枚举取值（枚举名 / 取值）
 struct ClientEnumValue {
-    std::string_view name;
+    std::string_view enumName;
     std::string_view value;
 };
 
