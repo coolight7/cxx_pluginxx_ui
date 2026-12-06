@@ -76,11 +76,13 @@ find_package(cxx_utilxx_base REQUIRED)
 
 set(_CXX_PLUGINXX_UI_SOURCES
   src/adapt.cpp
+  src/expr.cpp
   src/item.cpp
   src/kit_runtime.cpp
   src/lint.cpp
   src/parse.cpp
   src/plain_text.cpp
+  src/resolve.cpp
 )
 
 # 只依赖头文件的使用方 (插件侧构建组件项、只要能力表) 用这个目标

@@ -18,6 +18,7 @@ const Map<String, AdaptRule> kAdaptRules = <String, AdaptRule>{
   'Padding': AdaptRule.flatten,
   'Align': AdaptRule.flatten,
   'Collapse': AdaptRule.flatten,
+  'Spinner': AdaptRule.skip,
   'ThemeScope': AdaptRule.flatten,
   'GestureDetector': AdaptRule.flatten,
   'GestureListener': AdaptRule.flatten,

@@ -33,6 +33,7 @@ inline constexpr AdaptRuleEntry kAdaptRules[] = {
     {"Padding", AdaptRule::Flatten},
     {"Align", AdaptRule::Flatten},
     {"Collapse", AdaptRule::Flatten},
+    {"Spinner", AdaptRule::Skip},
     {"ThemeScope", AdaptRule::Flatten},
     {"GestureDetector", AdaptRule::Flatten},
     {"GestureListener", AdaptRule::Flatten},

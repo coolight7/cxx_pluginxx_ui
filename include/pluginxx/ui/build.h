@@ -195,6 +195,58 @@ inline Item kv(std::vector<KeyValuePair> pairs) {
     return item;
 }
 
+/// 折叠分组；`loading` 为真时由客户端把前导标记换成加载动画
+inline Item collapse(
+    std::string_view id,
+    std::string_view title,
+    Item             child,
+    const bool       expanded = true,
+    const bool       loading  = false
+) {
+    Item item = node("Collapse");
+    item.id.assign(id);
+    item.title = TextValue::of(title);
+    item.expanded = expanded;
+    item.loading  = loading;
+    if (!child.kind.empty()) {
+        item.children.push_back(std::move(child));
+    }
+    return item;
+}
+
+/// 加载动画的一帧（帧由客户端动画时钟推进；不支持的客户端不画）
+inline Item spinner(
+    std::string_view color      = "hint",
+    const bool       active     = true,
+    const int        intervalMs = 0
+) {
+    Item item = node("Spinner");
+    item.color.assign(color);
+    item.active     = active;
+    item.intervalMs = intervalMs;
+    return item;
+}
+
+/// 属性绑定：value 求值后写回 attr（属性名与 schema 字段名一致）
+///
+/// ```cpp
+/// Item header = build::text("+ 模型");
+/// header.binds.push_back(build::bind("text", "plugin.x.y", exprText));
+/// ```
+inline AttrBind bind(
+    std::string_view attr,
+    std::string_view src,
+    std::string_view expr,
+    std::string_view fallbackJson = {}
+) {
+    AttrBind out;
+    out.attr.assign(attr);
+    out.src.assign(src);
+    out.expr.assign(expr);
+    out.fallbackJson.assign(fallbackJson);
+    return out;
+}
+
 inline Item icon(std::string_view name, std::string_view glyph) {
     Item item = node("Icon");
     item.icon.assign(name);

@@ -3,14 +3,27 @@
   "uiApiVersion": 6,
   "defaults": {
     "gap": 12,
-    "cell": { "width": 8, "height": 20 }
+    "cell": {
+      "width": 8,
+      "height": 20
+    }
   },
   "commonFields": [
-    { "name": "visible", "type": "value" },
-    { "name": "action", "type": "action" }
+    {
+      "name": "visible",
+      "type": "value"
+    },
+    {
+      "name": "action",
+      "type": "action"
+    }
   ],
   "enums": {
-    "textType": ["body", "caption", "title"],
+    "textType": [
+      "body",
+      "caption",
+      "title"
+    ],
     "color": [
       "normal",
       "hint",
@@ -25,20 +38,92 @@
       "assistant",
       "system"
     ],
-    "alignH": ["start", "center", "end"],
-    "alignHV": ["start", "center", "end", "stretch"],
-    "mainAxis": ["start", "center", "end", "spaceBetween"],
-    "blockVariant": ["card", "inset", "plain"],
-    "buttonVariant": ["normal", "full", "simple"],
-    "controlKind": ["buttons", "select", "checkbox", "switch", "text", "number", "password"],
-    "listLayout": ["auto", "list", "grid", "multiList"],
-    "listVariant": ["card", "plain"],
-    "actionKind": ["none", "call", "route"],
-    "sparkStyle": ["block", "bar"],
-    "imageFit": ["contain", "cover", "fill", "fitWidth", "fitHeight", "none"],
-    "axis": ["vertical", "horizontal"],
-    "ease": ["linear", "inQuad", "outQuad", "inOutQuad", "inCubic", "outCubic", "inOutCubic", "inSine", "outSine", "inOutSine", "outBack", "outElastic"],
-    "hitTestBehavior": ["deferToChild", "opaque", "translucent"],
+    "alignH": [
+      "start",
+      "center",
+      "end"
+    ],
+    "alignHV": [
+      "start",
+      "center",
+      "end",
+      "stretch"
+    ],
+    "mainAxis": [
+      "start",
+      "center",
+      "end",
+      "spaceBetween"
+    ],
+    "blockVariant": [
+      "card",
+      "inset",
+      "plain"
+    ],
+    "buttonVariant": [
+      "normal",
+      "full",
+      "simple"
+    ],
+    "controlKind": [
+      "buttons",
+      "select",
+      "checkbox",
+      "switch",
+      "text",
+      "number",
+      "password"
+    ],
+    "listLayout": [
+      "auto",
+      "list",
+      "grid",
+      "multiList"
+    ],
+    "listVariant": [
+      "card",
+      "plain"
+    ],
+    "actionKind": [
+      "none",
+      "call",
+      "route"
+    ],
+    "sparkStyle": [
+      "block",
+      "bar"
+    ],
+    "imageFit": [
+      "contain",
+      "cover",
+      "fill",
+      "fitWidth",
+      "fitHeight",
+      "none"
+    ],
+    "axis": [
+      "vertical",
+      "horizontal"
+    ],
+    "ease": [
+      "linear",
+      "inQuad",
+      "outQuad",
+      "inOutQuad",
+      "inCubic",
+      "outCubic",
+      "inOutCubic",
+      "inSine",
+      "outSine",
+      "inOutSine",
+      "outBack",
+      "outElastic"
+    ],
+    "hitTestBehavior": [
+      "deferToChild",
+      "opaque",
+      "translucent"
+    ],
     "mouseCursor": [
       "defer",
       "basic",
@@ -79,40 +164,41 @@
   },
   "adapt": {
     "Text": "terminal",
-      "Divider": "plainTextMono",
-      "Gap": "plainTextMono",
-      "Button": "plainTextMono",
-      "Block": "flatten",
-      "Row": "flatten",
-      "Column": "flatten",
-      "Expanded": "flatten",
-      "Spacer": "skip",
-      "SizedBox": "flatten",
-      "Padding": "flatten",
-      "Align": "flatten",
-      "Collapse": "flatten",
-      "ThemeScope": "flatten",
-      "GestureDetector": "flatten",
-      "GestureListener": "flatten",
-      "MouseRegion": "flatten",
-      "KV": "plainTextMono",
-      "Table": "plainTextMono",
-      "Tree": "plainTextMono",
-      "Progress": "plainTextMono",
-      "Badge": "plainTextMono",
-      "Control": "plainTextMono",
-      "Markdown": "plainTextMono",
-      "Icon": "glyphText",
-      "Stack": "lastChild",
-      "Image": "altText",
-      "Diff": "plainTextMono",
-      "Sparkline": "plainTextMono",
-      "Diagram": "plainTextMono",
-      "ListViewBase": "plainTextMono",
-      "ListView": "plainTextMono",
-      "musicxx.DirListView": "plainTextMono",
-      "musicxx.SongListView": "plainTextMono",
-      "musicxx.AdaptLayout": "flatten",
+    "Divider": "plainTextMono",
+    "Gap": "plainTextMono",
+    "Button": "plainTextMono",
+    "Block": "flatten",
+    "Row": "flatten",
+    "Column": "flatten",
+    "Expanded": "flatten",
+    "Spacer": "skip",
+    "SizedBox": "flatten",
+    "Padding": "flatten",
+    "Align": "flatten",
+    "Collapse": "flatten",
+    "Spinner": "skip",
+    "ThemeScope": "flatten",
+    "GestureDetector": "flatten",
+    "GestureListener": "flatten",
+    "MouseRegion": "flatten",
+    "KV": "plainTextMono",
+    "Table": "plainTextMono",
+    "Tree": "plainTextMono",
+    "Progress": "plainTextMono",
+    "Badge": "plainTextMono",
+    "Control": "plainTextMono",
+    "Markdown": "plainTextMono",
+    "Icon": "glyphText",
+    "Stack": "lastChild",
+    "Image": "altText",
+    "Diff": "plainTextMono",
+    "Sparkline": "plainTextMono",
+    "Diagram": "plainTextMono",
+    "ListViewBase": "plainTextMono",
+    "ListView": "plainTextMono",
+    "musicxx.DirListView": "plainTextMono",
+    "musicxx.SongListView": "plainTextMono",
+    "musicxx.AdaptLayout": "flatten",
     "musicxx.Shader": "skip",
     "musicxx.AnimatedBuilder": "flatten",
     "musicxx.SizeTransition": "flatten",
@@ -128,65 +214,173 @@
       "level": "core",
       "doc": "一段文字",
       "fields": [
-        { "name": "text", "type": "text", "required": true },
-        { "name": "type", "type": "enum:textType", "default": "body" },
-        { "name": "color", "type": "color", "default": "normal" },
-        { "name": "bold", "type": "bool", "default": false },
-        { "name": "dim", "type": "bool", "default": false },
-        { "name": "mono", "type": "bool", "default": false },
-        { "name": "wrap", "type": "bool", "default": true },
-        { "name": "maxLines", "type": "int", "default": 0 },
-        { "name": "align", "type": "enum:alignH", "default": "start" }
+        {
+          "name": "text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "type",
+          "type": "enum:textType",
+          "default": "body"
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "normal"
+        },
+        {
+          "name": "bold",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "dim",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "mono",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "wrap",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "maxLines",
+          "type": "int",
+          "default": 0
+        },
+        {
+          "name": "align",
+          "type": "enum:alignH",
+          "default": "start"
+        }
       ],
-      "sample": { "kind": "Text", "text": "一段说明文字", "type": "body", "color": "hint" }
+      "sample": {
+        "kind": "Text",
+        "text": "一段说明文字",
+        "type": "body",
+        "color": "hint"
+      }
     },
     {
       "kind": "Divider",
       "level": "core",
       "doc": "分隔线（样式由客户端主题决定）",
       "fields": [],
-      "sample": { "kind": "Divider" }
+      "sample": {
+        "kind": "Divider"
+      }
     },
     {
       "kind": "Gap",
       "level": "core",
       "doc": "竖直留白（缺省取 defaults.gap）",
-      "fields": [{ "name": "size", "type": "size", "default": "gap" }],
-      "sample": { "kind": "Gap", "size": 12 }
+      "fields": [
+        {
+          "name": "size",
+          "type": "size",
+          "default": "gap"
+        }
+      ],
+      "sample": {
+        "kind": "Gap",
+        "size": 12
+      }
     },
     {
       "kind": "Button",
       "level": "core",
       "doc": "按钮（自己处理点击）：variant 定样式与宽度，highlight 定选中态，size 定高度；不写 label 就是纯图标按钮（图标与文字都没有时用 glyph 当文字），color 定内容色（会盖住选中 / 禁用态）",
       "fields": [
-        { "name": "label", "type": "text" },
-        { "name": "variant", "type": "enum:buttonVariant", "default": "normal" },
-        { "name": "highlight", "type": "bool", "default": false },
-        { "name": "icon", "type": "string" },
-        { "name": "glyph", "type": "string" },
-        { "name": "color", "type": "color" },
-        { "name": "size", "type": "size" },
-        { "name": "disabled", "type": "bool", "default": false }
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "variant",
+          "type": "enum:buttonVariant",
+          "default": "normal"
+        },
+        {
+          "name": "highlight",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "icon",
+          "type": "string"
+        },
+        {
+          "name": "glyph",
+          "type": "string"
+        },
+        {
+          "name": "color",
+          "type": "color"
+        },
+        {
+          "name": "size",
+          "type": "size"
+        },
+        {
+          "name": "disabled",
+          "type": "bool",
+          "default": false
+        }
       ],
-      "sample": { "kind": "Button", "label": "保存", "variant": "normal", "highlight": true, "size": 128, "action": "apply" }
+      "sample": {
+        "kind": "Button",
+        "label": "保存",
+        "variant": "normal",
+        "highlight": true,
+        "size": 128,
+        "action": "apply"
+      }
     },
     {
       "kind": "Block",
       "level": "core",
       "doc": "卡片/内容块",
       "fields": [
-        { "name": "title", "type": "text" },
-        { "name": "variant", "type": "enum:blockVariant", "default": "card" },
-        { "name": "padding", "type": "edges" },
-        { "name": "margin", "type": "edges" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "variant",
+          "type": "enum:blockVariant",
+          "default": "card"
+        },
+        {
+          "name": "padding",
+          "type": "edges"
+        },
+        {
+          "name": "margin",
+          "type": "edges"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "Block",
         "title": "统计",
         "variant": "inset",
-        "padding": { "horizontal": 12, "vertical": 8 },
-        "child": { "kind": "Text", "text": "内容" }
+        "padding": {
+          "horizontal": 12,
+          "vertical": 8
+        },
+        "child": {
+          "kind": "Text",
+          "text": "内容"
+        }
       }
     },
     {
@@ -194,18 +388,38 @@
       "level": "core",
       "doc": "横向排列",
       "fields": [
-        { "name": "gap", "type": "size" },
-        { "name": "main", "type": "enum:mainAxis", "default": "start" },
-        { "name": "cross", "type": "enum:alignHV", "default": "start" },
-        { "name": "children", "type": "items" }
+        {
+          "name": "gap",
+          "type": "size"
+        },
+        {
+          "name": "main",
+          "type": "enum:mainAxis",
+          "default": "start"
+        },
+        {
+          "name": "cross",
+          "type": "enum:alignHV",
+          "default": "start"
+        },
+        {
+          "name": "children",
+          "type": "items"
+        }
       ],
       "sample": {
         "kind": "Row",
         "gap": 12,
         "main": "spaceBetween",
         "children": [
-          { "kind": "Text", "text": "左侧" },
-          { "kind": "Text", "text": "右侧" }
+          {
+            "kind": "Text",
+            "text": "左侧"
+          },
+          {
+            "kind": "Text",
+            "text": "右侧"
+          }
         ]
       }
     },
@@ -214,17 +428,37 @@
       "level": "core",
       "doc": "纵向排列",
       "fields": [
-        { "name": "gap", "type": "size" },
-        { "name": "main", "type": "enum:mainAxis", "default": "start" },
-        { "name": "cross", "type": "enum:alignHV", "default": "start" },
-        { "name": "children", "type": "items" }
+        {
+          "name": "gap",
+          "type": "size"
+        },
+        {
+          "name": "main",
+          "type": "enum:mainAxis",
+          "default": "start"
+        },
+        {
+          "name": "cross",
+          "type": "enum:alignHV",
+          "default": "start"
+        },
+        {
+          "name": "children",
+          "type": "items"
+        }
       ],
       "sample": {
         "kind": "Column",
         "gap": 8,
         "children": [
-          { "kind": "Text", "text": "第一行" },
-          { "kind": "Text", "text": "第二行" }
+          {
+            "kind": "Text",
+            "text": "第一行"
+          },
+          {
+            "kind": "Text",
+            "text": "第二行"
+          }
         ]
       }
     },
@@ -233,42 +467,98 @@
       "level": "core",
       "doc": "按比例分剩余空间",
       "fields": [
-        { "name": "flex", "type": "int", "default": 1, "min": 1 },
-        { "name": "child", "type": "item" }
+        {
+          "name": "flex",
+          "type": "int",
+          "default": 1,
+          "min": 1
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
-      "sample": { "kind": "Expanded", "flex": 3, "child": { "kind": "Text", "text": "占满" } }
+      "sample": {
+        "kind": "Expanded",
+        "flex": 3,
+        "child": {
+          "kind": "Text",
+          "text": "占满"
+        }
+      }
     },
     {
       "kind": "Spacer",
       "level": "core",
       "doc": "纯占位（撑开）",
-      "fields": [{ "name": "flex", "type": "int", "default": 1, "min": 1 }],
-      "sample": { "kind": "Spacer", "flex": 1 }
+      "fields": [
+        {
+          "name": "flex",
+          "type": "int",
+          "default": 1,
+          "min": 1
+        }
+      ],
+      "sample": {
+        "kind": "Spacer",
+        "flex": 1
+      }
     },
     {
       "kind": "SizedBox",
       "level": "core",
       "doc": "固定尺寸/占位",
       "fields": [
-        { "name": "width", "type": "size" },
-        { "name": "height", "type": "size" },
-        { "name": "aspect", "type": "float" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "width",
+          "type": "size"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "aspect",
+          "type": "float"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
-      "sample": { "kind": "SizedBox", "width": 120, "height": { "percent": 40 } }
+      "sample": {
+        "kind": "SizedBox",
+        "width": 120,
+        "height": {
+          "percent": 40
+        }
+      }
     },
     {
       "kind": "Padding",
       "level": "core",
       "doc": "内边距",
       "fields": [
-        { "name": "padding", "type": "edges", "required": true },
-        { "name": "child", "type": "item" }
+        {
+          "name": "padding",
+          "type": "edges",
+          "required": true
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "Padding",
-        "padding": { "horizontal": 20, "vertical": 8 },
-        "child": { "kind": "Text", "text": "带内边距" }
+        "padding": {
+          "horizontal": 20,
+          "vertical": 8
+        },
+        "child": {
+          "kind": "Text",
+          "text": "带内边距"
+        }
       }
     },
     {
@@ -276,28 +566,97 @@
       "level": "core",
       "doc": "对齐（终端垂直分量尽力而为）",
       "fields": [
-        { "name": "align", "type": "enum:alignHV", "default": "center" },
-        { "name": "vertical", "type": "enum:alignHV", "default": "center" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "align",
+          "type": "enum:alignHV",
+          "default": "center"
+        },
+        {
+          "name": "vertical",
+          "type": "enum:alignHV",
+          "default": "center"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
-      "sample": { "kind": "Align", "align": "end", "child": { "kind": "Text", "text": "靠右" } }
+      "sample": {
+        "kind": "Align",
+        "align": "end",
+        "child": {
+          "kind": "Text",
+          "text": "靠右"
+        }
+      }
     },
     {
       "kind": "Collapse",
       "level": "core",
-      "doc": "折叠分组（展开状态由客户端按 id 维护）",
+      "doc": "折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠",
       "fields": [
-        { "name": "id", "type": "string", "required": true },
-        { "name": "title", "type": "text", "required": true },
-        { "name": "expanded", "type": "bool", "default": true },
-        { "name": "child", "type": "item" }
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "expanded",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "loading",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "Collapse",
         "id": "detail",
         "title": "详细信息",
         "expanded": false,
-        "child": { "kind": "Text", "text": "折叠内容" }
+        "loading": false,
+        "child": {
+          "kind": "Text",
+          "text": "折叠内容"
+        }
+      }
+    },
+    {
+      "kind": "Spinner",
+      "level": "optional",
+      "doc": "加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位）",
+      "fields": [
+        {
+          "name": "active",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "intervalMs",
+          "type": "int",
+          "default": 0
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "hint"
+        }
+      ],
+      "sample": {
+        "kind": "Spinner",
+        "active": true,
+        "color": "hint"
       }
     },
     {
@@ -305,13 +664,26 @@
       "level": "optional",
       "doc": "子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示）",
       "fields": [
-        { "name": "data", "type": "json" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "data",
+          "type": "json"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "ThemeScope",
-        "data": { "text": { "main": "#ff202124" } },
-        "child": { "kind": "Text", "text": "带样式的子块" }
+        "data": {
+          "text": {
+            "main": "#ff202124"
+          }
+        },
+        "child": {
+          "kind": "Text",
+          "text": "带样式的子块"
+        }
       }
     },
     {
@@ -319,73 +691,263 @@
       "level": "optional",
       "doc": "手势容器（对应 GestureDetector）：单击、双击、长按、右键、中键、拖动（垂直 / 水平 / 平移）、缩放、压感各自可接动作，另带按下、抬起、移动、取消这些过程回调；没写任何回调时只是个透明容器。行为默认 opaque（整块接收，与 Flutter 的 deferToChild 不同：透明子块也能点到）；同时写单击与双击时，单击要等双击判定超时（约 300 毫秒）。缩放、平移、单向拖动三组不能同时生效（与 Flutter 相同），同时写了按「缩放 > 平移 > 单向拖动」只接一组，其余忽略并记一条警告。回调动作会带上指针位置（参数里的 pointer 对象）",
       "fields": [
-        { "name": "behavior", "type": "enum:hitTestBehavior", "default": "opaque" },
-        { "name": "onTapDown", "type": "action" },
-        { "name": "onTapUp", "type": "action" },
-        { "name": "onTapCancel", "type": "action" },
-        { "name": "onTap", "type": "action" },
-        { "name": "onDoubleTapDown", "type": "action" },
-        { "name": "onDoubleTapCancel", "type": "action" },
-        { "name": "onDoubleTap", "type": "action" },
-        { "name": "onLongPressDown", "type": "action" },
-        { "name": "onLongPressCancel", "type": "action" },
-        { "name": "onLongPressStart", "type": "action" },
-        { "name": "onLongPressMoveUpdate", "type": "action" },
-        { "name": "onLongPressUp", "type": "action" },
-        { "name": "onLongPressEnd", "type": "action" },
-        { "name": "onLongPress", "type": "action" },
-        { "name": "onSecondaryTapDown", "type": "action" },
-        { "name": "onSecondaryTapUp", "type": "action" },
-        { "name": "onSecondaryTapCancel", "type": "action" },
-        { "name": "onSecondaryTap", "type": "action" },
-        { "name": "onTapMove", "type": "action" },
-        { "name": "onTertiaryTapDown", "type": "action" },
-        { "name": "onTertiaryTapUp", "type": "action" },
-        { "name": "onTertiaryTapCancel", "type": "action" },
-        { "name": "onSecondaryLongPressDown", "type": "action" },
-        { "name": "onSecondaryLongPressCancel", "type": "action" },
-        { "name": "onSecondaryLongPressStart", "type": "action" },
-        { "name": "onSecondaryLongPressMoveUpdate", "type": "action" },
-        { "name": "onSecondaryLongPressUp", "type": "action" },
-        { "name": "onSecondaryLongPressEnd", "type": "action" },
-        { "name": "onSecondaryLongPress", "type": "action" },
-        { "name": "onTertiaryLongPressDown", "type": "action" },
-        { "name": "onTertiaryLongPressCancel", "type": "action" },
-        { "name": "onTertiaryLongPressStart", "type": "action" },
-        { "name": "onTertiaryLongPressMoveUpdate", "type": "action" },
-        { "name": "onTertiaryLongPressUp", "type": "action" },
-        { "name": "onTertiaryLongPressEnd", "type": "action" },
-        { "name": "onTertiaryLongPress", "type": "action" },
-        { "name": "onVerticalDragDown", "type": "action" },
-        { "name": "onVerticalDragStart", "type": "action" },
-        { "name": "onVerticalDragUpdate", "type": "action" },
-        { "name": "onVerticalDragEnd", "type": "action" },
-        { "name": "onVerticalDragCancel", "type": "action" },
-        { "name": "onHorizontalDragDown", "type": "action" },
-        { "name": "onHorizontalDragStart", "type": "action" },
-        { "name": "onHorizontalDragUpdate", "type": "action" },
-        { "name": "onHorizontalDragEnd", "type": "action" },
-        { "name": "onHorizontalDragCancel", "type": "action" },
-        { "name": "onPanDown", "type": "action" },
-        { "name": "onPanStart", "type": "action" },
-        { "name": "onPanUpdate", "type": "action" },
-        { "name": "onPanEnd", "type": "action" },
-        { "name": "onPanCancel", "type": "action" },
-        { "name": "onScaleStart", "type": "action" },
-        { "name": "onScaleUpdate", "type": "action" },
-        { "name": "onScaleEnd", "type": "action" },
-        { "name": "onForcePressStart", "type": "action" },
-        { "name": "onForcePressPeak", "type": "action" },
-        { "name": "onForcePressUpdate", "type": "action" },
-        { "name": "onForcePressEnd", "type": "action" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "behavior",
+          "type": "enum:hitTestBehavior",
+          "default": "opaque"
+        },
+        {
+          "name": "onTapDown",
+          "type": "action"
+        },
+        {
+          "name": "onTapUp",
+          "type": "action"
+        },
+        {
+          "name": "onTapCancel",
+          "type": "action"
+        },
+        {
+          "name": "onTap",
+          "type": "action"
+        },
+        {
+          "name": "onDoubleTapDown",
+          "type": "action"
+        },
+        {
+          "name": "onDoubleTapCancel",
+          "type": "action"
+        },
+        {
+          "name": "onDoubleTap",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressDown",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressCancel",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressStart",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressMoveUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressUp",
+          "type": "action"
+        },
+        {
+          "name": "onLongPressEnd",
+          "type": "action"
+        },
+        {
+          "name": "onLongPress",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryTapDown",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryTapUp",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryTapCancel",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryTap",
+          "type": "action"
+        },
+        {
+          "name": "onTapMove",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryTapDown",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryTapUp",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryTapCancel",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressDown",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressCancel",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressStart",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressMoveUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressUp",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPressEnd",
+          "type": "action"
+        },
+        {
+          "name": "onSecondaryLongPress",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressDown",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressCancel",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressStart",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressMoveUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressUp",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPressEnd",
+          "type": "action"
+        },
+        {
+          "name": "onTertiaryLongPress",
+          "type": "action"
+        },
+        {
+          "name": "onVerticalDragDown",
+          "type": "action"
+        },
+        {
+          "name": "onVerticalDragStart",
+          "type": "action"
+        },
+        {
+          "name": "onVerticalDragUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onVerticalDragEnd",
+          "type": "action"
+        },
+        {
+          "name": "onVerticalDragCancel",
+          "type": "action"
+        },
+        {
+          "name": "onHorizontalDragDown",
+          "type": "action"
+        },
+        {
+          "name": "onHorizontalDragStart",
+          "type": "action"
+        },
+        {
+          "name": "onHorizontalDragUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onHorizontalDragEnd",
+          "type": "action"
+        },
+        {
+          "name": "onHorizontalDragCancel",
+          "type": "action"
+        },
+        {
+          "name": "onPanDown",
+          "type": "action"
+        },
+        {
+          "name": "onPanStart",
+          "type": "action"
+        },
+        {
+          "name": "onPanUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onPanEnd",
+          "type": "action"
+        },
+        {
+          "name": "onPanCancel",
+          "type": "action"
+        },
+        {
+          "name": "onScaleStart",
+          "type": "action"
+        },
+        {
+          "name": "onScaleUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onScaleEnd",
+          "type": "action"
+        },
+        {
+          "name": "onForcePressStart",
+          "type": "action"
+        },
+        {
+          "name": "onForcePressPeak",
+          "type": "action"
+        },
+        {
+          "name": "onForcePressUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onForcePressEnd",
+          "type": "action"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "GestureDetector",
         "onTap": "openItem",
-        "onLongPress": { "kind": "call", "name": "showItemMenu" },
-        "onSecondaryTap": { "kind": "route", "route": "ext://demo/detail" },
-        "child": { "kind": "Text", "text": "长按或右键试试" }
+        "onLongPress": {
+          "kind": "call",
+          "name": "showItemMenu"
+        },
+        "onSecondaryTap": {
+          "kind": "route",
+          "route": "ext://demo/detail"
+        },
+        "child": {
+          "kind": "Text",
+          "text": "长按或右键试试"
+        }
       }
     },
     {
@@ -393,17 +955,51 @@
       "level": "optional",
       "doc": "原始指针事件容器（对应 Listener）：按下 / 移动 / 抬起 / 取消 / 悬停 / 滚轮 / 触控板平移缩放各自可接一个动作；没有回调时不拦截任何事件。动作参数带 pointer 对象（本地坐标、设备类型、按键位，移动类回调还有位移、滚轮还有滚动量）；移动类回调触发很密，插件自己节流",
       "fields": [
-        { "name": "behavior", "type": "enum:hitTestBehavior", "default": "opaque" },
-        { "name": "onPointerDown", "type": "action" },
-        { "name": "onPointerMove", "type": "action" },
-        { "name": "onPointerUp", "type": "action" },
-        { "name": "onPointerCancel", "type": "action" },
-        { "name": "onPointerHover", "type": "action" },
-        { "name": "onPointerSignal", "type": "action" },
-        { "name": "onPointerPanZoomStart", "type": "action" },
-        { "name": "onPointerPanZoomUpdate", "type": "action" },
-        { "name": "onPointerPanZoomEnd", "type": "action" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "behavior",
+          "type": "enum:hitTestBehavior",
+          "default": "opaque"
+        },
+        {
+          "name": "onPointerDown",
+          "type": "action"
+        },
+        {
+          "name": "onPointerMove",
+          "type": "action"
+        },
+        {
+          "name": "onPointerUp",
+          "type": "action"
+        },
+        {
+          "name": "onPointerCancel",
+          "type": "action"
+        },
+        {
+          "name": "onPointerHover",
+          "type": "action"
+        },
+        {
+          "name": "onPointerSignal",
+          "type": "action"
+        },
+        {
+          "name": "onPointerPanZoomStart",
+          "type": "action"
+        },
+        {
+          "name": "onPointerPanZoomUpdate",
+          "type": "action"
+        },
+        {
+          "name": "onPointerPanZoomEnd",
+          "type": "action"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "GestureListener",
@@ -411,7 +1007,10 @@
         "onPointerDown": "dragStart",
         "onPointerMove": "dragUpdate",
         "onPointerUp": "dragEnd",
-        "child": { "kind": "Text", "text": "按住并滑动" }
+        "child": {
+          "kind": "Text",
+          "text": "按住并滑动"
+        }
       }
     },
     {
@@ -419,18 +1018,41 @@
       "level": "optional",
       "doc": "鼠标区域（对应 MouseRegion）：进入 / 离开 / 悬停各自可接一个动作，cursor 定鼠标指针形状（默认 defer = 交给外层）；opaque 为真（默认）时拦截子块下方的悬停事件。悬停只在桌面端有效，触屏不会触发",
       "fields": [
-        { "name": "cursor", "type": "enum:mouseCursor", "default": "defer" },
-        { "name": "opaque", "type": "bool", "default": true },
-        { "name": "onEnter", "type": "action" },
-        { "name": "onExit", "type": "action" },
-        { "name": "onHover", "type": "action" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "cursor",
+          "type": "enum:mouseCursor",
+          "default": "defer"
+        },
+        {
+          "name": "opaque",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "onEnter",
+          "type": "action"
+        },
+        {
+          "name": "onExit",
+          "type": "action"
+        },
+        {
+          "name": "onHover",
+          "type": "action"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "MouseRegion",
         "cursor": "click",
         "onHover": "hoverRow",
-        "child": { "kind": "Text", "text": "悬停试试" }
+        "child": {
+          "kind": "Text",
+          "text": "悬停试试"
+        }
       }
     },
     {
@@ -438,15 +1060,37 @@
       "level": "core",
       "doc": "键值两列",
       "fields": [
-        { "name": "pairs", "type": "pairs", "required": true },
-        { "name": "keyWidth", "type": "size", "default": "auto" },
-        { "name": "sep", "type": "string", "default": " : " }
+        {
+          "name": "pairs",
+          "type": "pairs",
+          "required": true
+        },
+        {
+          "name": "keyWidth",
+          "type": "size",
+          "default": "auto"
+        },
+        {
+          "name": "sep",
+          "type": "string",
+          "default": " : "
+        }
       ],
       "sample": {
         "kind": "KV",
         "pairs": [
-          { "k": "模型", "v": "gpt-5" },
-          { "k": { "key": "ui.tokens", "fallback": "令牌数" }, "v": "1280", "vColor": "accent" }
+          {
+            "k": "模型",
+            "v": "gpt-5"
+          },
+          {
+            "k": {
+              "key": "ui.tokens",
+              "fallback": "令牌数"
+            },
+            "v": "1280",
+            "vColor": "accent"
+          }
         ]
       }
     },
@@ -455,18 +1099,47 @@
       "level": "core",
       "doc": "表格（未指定宽度的列按内容比例分剩余空间）",
       "fields": [
-        { "name": "header", "type": "bool", "default": true },
-        { "name": "columns", "type": "columns", "required": true },
-        { "name": "rows", "type": "rows" }
+        {
+          "name": "header",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "columns",
+          "type": "columns",
+          "required": true
+        },
+        {
+          "name": "rows",
+          "type": "rows"
+        }
       ],
       "sample": {
         "kind": "Table",
         "header": true,
         "columns": [
-          { "title": "名称" },
-          { "title": "耗时", "align": "end", "width": 60 }
+          {
+            "title": "名称"
+          },
+          {
+            "title": "耗时",
+            "align": "end",
+            "width": 60
+          }
         ],
-        "rows": [["编译", "1.4s"], [{ "text": "测试", "color": "accent" }, "0.6s"]]
+        "rows": [
+          [
+            "编译",
+            "1.4s"
+          ],
+          [
+            {
+              "text": "测试",
+              "color": "accent"
+            },
+            "0.6s"
+          ]
+        ]
       }
     },
     {
@@ -474,14 +1147,34 @@
       "level": "core",
       "doc": "层级列表",
       "fields": [
-        { "name": "connector", "type": "bool", "default": true },
-        { "name": "nodes", "type": "nodes", "required": true }
+        {
+          "name": "connector",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "nodes",
+          "type": "nodes",
+          "required": true
+        }
       ],
       "sample": {
         "kind": "Tree",
         "nodes": [
-          { "label": "src", "children": [{ "label": "main.cpp" }, { "label": "io.cpp" }] },
-          { "label": "README.md" }
+          {
+            "label": "src",
+            "children": [
+              {
+                "label": "main.cpp"
+              },
+              {
+                "label": "io.cpp"
+              }
+            ]
+          },
+          {
+            "label": "README.md"
+          }
         ]
       }
     },
@@ -490,14 +1183,43 @@
       "level": "core",
       "doc": "进度/计量",
       "fields": [
-        { "name": "value", "type": "value", "required": true },
-        { "name": "total", "type": "float", "default": 100 },
-        { "name": "label", "type": "text" },
-        { "name": "unit", "type": "string", "default": "%" },
-        { "name": "showValue", "type": "bool", "default": true },
-        { "name": "color", "type": "color", "default": "accent" },
-        { "name": "thresholds", "type": "thresholds" },
-        { "name": "width", "type": "size" }
+        {
+          "name": "value",
+          "type": "value",
+          "required": true
+        },
+        {
+          "name": "total",
+          "type": "float",
+          "default": 100
+        },
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "unit",
+          "type": "string",
+          "default": "%"
+        },
+        {
+          "name": "showValue",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "accent"
+        },
+        {
+          "name": "thresholds",
+          "type": "thresholds"
+        },
+        {
+          "name": "width",
+          "type": "size"
+        }
       ],
       "sample": {
         "kind": "Progress",
@@ -505,7 +1227,12 @@
         "value": 72,
         "total": 100,
         "unit": "%",
-        "thresholds": [{ "at": 90, "color": "error" }]
+        "thresholds": [
+          {
+            "at": 90,
+            "color": "error"
+          }
+        ]
       }
     },
     {
@@ -513,28 +1240,81 @@
       "level": "core",
       "doc": "状态小标签",
       "fields": [
-        { "name": "text", "type": "text", "required": true },
-        { "name": "color", "type": "color", "default": "accent" }
+        {
+          "name": "text",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "accent"
+        }
       ],
-      "sample": { "kind": "Badge", "text": "已启用", "color": "success" }
+      "sample": {
+        "kind": "Badge",
+        "text": "已启用",
+        "color": "success"
+      }
     },
     {
       "kind": "Control",
       "level": "core",
       "doc": "交互控件（值变化即派发）",
       "fields": [
-        { "name": "control", "type": "enum:controlKind", "required": true },
-        { "name": "id", "type": "string", "required": true },
-        { "name": "label", "type": "text" },
-        { "name": "help", "type": "text" },
-        { "name": "options", "type": "options" },
-        { "name": "value", "type": "value" },
-        { "name": "disabled", "type": "bool", "default": false },
-        { "name": "integer", "type": "bool", "default": false },
-        { "name": "min", "type": "float" },
-        { "name": "max", "type": "float" },
-        { "name": "step", "type": "float" },
-        { "name": "multiline", "type": "bool", "default": false }
+        {
+          "name": "control",
+          "type": "enum:controlKind",
+          "required": true
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "text"
+        },
+        {
+          "name": "help",
+          "type": "text"
+        },
+        {
+          "name": "options",
+          "type": "options"
+        },
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "disabled",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "integer",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "min",
+          "type": "float"
+        },
+        {
+          "name": "max",
+          "type": "float"
+        },
+        {
+          "name": "step",
+          "type": "float"
+        },
+        {
+          "name": "multiline",
+          "type": "bool",
+          "default": false
+        }
       ],
       "sample": {
         "kind": "Control",
@@ -549,37 +1329,83 @@
       "kind": "Markdown",
       "level": "core",
       "doc": "markdown 源码",
-      "fields": [{ "name": "text", "type": "string", "required": true }],
-      "sample": { "kind": "Markdown", "text": "# 标题\n\n- 列表项" }
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "sample": {
+        "kind": "Markdown",
+        "text": "# 标题\n\n- 列表项"
+      }
     },
     {
       "kind": "Icon",
       "level": "optional",
       "doc": "图标：GUI 用 name，终端用 glyph（都没有就跳过）",
       "fields": [
-        { "name": "name", "type": "string" },
-        { "name": "glyph", "type": "string" },
-        { "name": "size", "type": "size" },
-        { "name": "color", "type": "color", "default": "normal" },
-        { "name": "alt", "type": "text" }
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "glyph",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "type": "size"
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "normal"
+        },
+        {
+          "name": "alt",
+          "type": "text"
+        }
       ],
-      "sample": { "kind": "Icon", "name": "play", "glyph": "▶" }
+      "sample": {
+        "kind": "Icon",
+        "name": "play",
+        "glyph": "▶"
+      }
     },
     {
       "kind": "Stack",
       "level": "optional",
       "doc": "叠放（终端适配为取最后一个子节点）",
       "fields": [
-        { "name": "align", "type": "enum:alignHV", "default": "start" },
-        { "name": "vertical", "type": "enum:alignHV", "default": "start" },
-        { "name": "children", "type": "items" }
+        {
+          "name": "align",
+          "type": "enum:alignHV",
+          "default": "start"
+        },
+        {
+          "name": "vertical",
+          "type": "enum:alignHV",
+          "default": "start"
+        },
+        {
+          "name": "children",
+          "type": "items"
+        }
       ],
       "sample": {
         "kind": "Stack",
         "align": "center",
         "children": [
-          { "kind": "Text", "text": "底层" },
-          { "kind": "Badge", "text": "上层" }
+          {
+            "kind": "Text",
+            "text": "底层"
+          },
+          {
+            "kind": "Badge",
+            "text": "上层"
+          }
         ]
       }
     },
@@ -588,16 +1414,54 @@
       "level": "optional",
       "doc": "图片：source 不做限制（惯例 cover/file/asset/url），取不到用 alt 替代；支持圆角、模糊与不透明度",
       "fields": [
-        { "name": "source", "type": "string", "default": "file" },
-        { "name": "src", "type": "string" },
-        { "name": "width", "type": "size" },
-        { "name": "height", "type": "size" },
-        { "name": "aspect", "type": "float" },
-        { "name": "radius", "type": "float" },
-        { "name": "blur", "type": "float", "default": 0, "min": 0, "max": 64 },
-        { "name": "opacity", "type": "float", "default": 1, "min": 0, "max": 1 },
-        { "name": "fit", "type": "enum:imageFit", "default": "contain" },
-        { "name": "alt", "type": "text" }
+        {
+          "name": "source",
+          "type": "string",
+          "default": "file"
+        },
+        {
+          "name": "src",
+          "type": "string"
+        },
+        {
+          "name": "width",
+          "type": "size"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "aspect",
+          "type": "float"
+        },
+        {
+          "name": "radius",
+          "type": "float"
+        },
+        {
+          "name": "blur",
+          "type": "float",
+          "default": 0,
+          "min": 0,
+          "max": 64
+        },
+        {
+          "name": "opacity",
+          "type": "float",
+          "default": 1,
+          "min": 0,
+          "max": 1
+        },
+        {
+          "name": "fit",
+          "type": "enum:imageFit",
+          "default": "contain"
+        },
+        {
+          "name": "alt",
+          "type": "text"
+        }
       ],
       "sample": {
         "kind": "Image",
@@ -614,29 +1478,78 @@
       "level": "optional",
       "doc": "差异对比（未实现时适配为等宽文本）",
       "fields": [
-        { "name": "path", "type": "string" },
-        { "name": "oldStr", "type": "string" },
-        { "name": "newStr", "type": "string" }
+        {
+          "name": "path",
+          "type": "string"
+        },
+        {
+          "name": "oldStr",
+          "type": "string"
+        },
+        {
+          "name": "newStr",
+          "type": "string"
+        }
       ],
-      "sample": { "kind": "Diff", "path": "app.json", "oldStr": "a\nb", "newStr": "a\nc" }
+      "sample": {
+        "kind": "Diff",
+        "path": "app.json",
+        "oldStr": "a\nb",
+        "newStr": "a\nc"
+      }
     },
     {
       "kind": "Sparkline",
       "level": "optional",
       "doc": "迷你趋势图（未实现时适配为末值文本）",
       "fields": [
-        { "name": "data", "type": "numbers", "required": true },
-        { "name": "height", "type": "int", "default": 1 },
-        { "name": "glyphStyle", "type": "enum:sparkStyle", "default": "block" },
-        { "name": "min", "type": "float" },
-        { "name": "max", "type": "float" },
-        { "name": "color", "type": "color", "default": "accent" },
-        { "name": "colors", "type": "colors" },
-        { "name": "showLast", "type": "bool", "default": true }
+        {
+          "name": "data",
+          "type": "numbers",
+          "required": true
+        },
+        {
+          "name": "height",
+          "type": "int",
+          "default": 1
+        },
+        {
+          "name": "glyphStyle",
+          "type": "enum:sparkStyle",
+          "default": "block"
+        },
+        {
+          "name": "min",
+          "type": "float"
+        },
+        {
+          "name": "max",
+          "type": "float"
+        },
+        {
+          "name": "color",
+          "type": "color",
+          "default": "accent"
+        },
+        {
+          "name": "colors",
+          "type": "colors"
+        },
+        {
+          "name": "showLast",
+          "type": "bool",
+          "default": true
+        }
       ],
       "sample": {
         "kind": "Sparkline",
-        "data": [1, 4, 2, 8, 5],
+        "data": [
+          1,
+          4,
+          2,
+          8,
+          5
+        ],
         "height": 1,
         "glyphStyle": "block",
         "showLast": true
@@ -646,24 +1559,66 @@
       "kind": "Diagram",
       "level": "optional",
       "doc": "状态图（未实现时适配为等宽文本）",
-      "fields": [{ "name": "mermaid", "type": "string", "required": true }],
-      "sample": { "kind": "Diagram", "mermaid": "stateDiagram-v2\n  a --> b" }
+      "fields": [
+        {
+          "name": "mermaid",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "sample": {
+        "kind": "Diagram",
+        "mermaid": "stateDiagram-v2\n  a --> b"
+      }
     },
     {
       "kind": "ListViewBase",
       "level": "optional",
       "doc": "按应用的列表组件显示多条数据（只显示，没有工具条与编辑）。列表项除了 title/subtitle/trailing/image/icon/color/selected/action，还可写 custom（任意块，写了就整项内容由它画，行内自动插入的编辑/多选/拖拽按钮不受影响）、path（路径/身份）、isDir（目录项）与 data（附加数据，任意 JSON：本库只当原文携带，由客户端自己解释）",
       "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "items", "type": "listItems", "required": true },
-        { "name": "layout", "type": "enum:listLayout", "default": "auto" },
-        { "name": "variant", "type": "enum:listVariant", "default": "card" },
-        { "name": "height", "type": "size" },
-        { "name": "padding", "type": "edges" },
-        { "name": "header", "type": "items" },
-        { "name": "footer", "type": "items" },
-        { "name": "emptyText", "type": "text" },
-        { "name": "itemAction", "type": "action" }
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "type": "listItems",
+          "required": true
+        },
+        {
+          "name": "layout",
+          "type": "enum:listLayout",
+          "default": "auto"
+        },
+        {
+          "name": "variant",
+          "type": "enum:listVariant",
+          "default": "card"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "padding",
+          "type": "edges"
+        },
+        {
+          "name": "header",
+          "type": "items"
+        },
+        {
+          "name": "footer",
+          "type": "items"
+        },
+        {
+          "name": "emptyText",
+          "type": "text"
+        },
+        {
+          "name": "itemAction",
+          "type": "action"
+        }
       ],
       "sample": {
         "kind": "ListViewBase",
@@ -678,7 +1633,13 @@
             "subtitle": "每周一更新",
             "trailing": "12 首",
             "image": "cover",
-            "action": { "kind": "call", "name": "openPlaylist", "args": { "name": "每周新歌" } }
+            "action": {
+              "kind": "call",
+              "name": "openPlaylist",
+              "args": {
+                "name": "每周新歌"
+              }
+            }
           },
           {
             "id": "fav",
@@ -690,10 +1651,20 @@
           {
             "id": "custom",
             "custom": [
-              { "kind": "Row", "gap": 12, "children": [
-                { "kind": "Text", "text": "自定义行" },
-                { "kind": "Badge", "text": "custom" }
-              ] }
+              {
+                "kind": "Row",
+                "gap": 12,
+                "children": [
+                  {
+                    "kind": "Text",
+                    "text": "自定义行"
+                  },
+                  {
+                    "kind": "Badge",
+                    "text": "custom"
+                  }
+                ]
+              }
             ]
           }
         ]
@@ -704,48 +1675,161 @@
       "level": "optional",
       "doc": "带工具条的列表（编辑 / 多选 / 加删 / 定位 / 菜单 / 下拉刷新 / 加载更多）。列表项除 title/subtitle/trailing/image/icon/color/selected/action 外还可写 custom（任意块，整项内容由它画；行内自动插入的编辑/多选/拖拽按钮保留）、path、isDir、data",
       "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "items", "type": "listItems", "required": true },
-        { "name": "layout", "type": "enum:listLayout", "default": "auto" },
-        { "name": "variant", "type": "enum:listVariant", "default": "card" },
-        { "name": "height", "type": "size" },
-        { "name": "padding", "type": "edges" },
-        { "name": "header", "type": "items" },
-        { "name": "footer", "type": "items" },
-        { "name": "emptyText", "type": "text" },
-        { "name": "itemAction", "type": "action" },
-        { "name": "toolbar", "type": "items" },
-        { "name": "menu", "type": "menuItems" },
-        { "name": "itemMenu", "type": "menuItems" },
-        { "name": "editAction", "type": "action" },
-        { "name": "saveAction", "type": "action" },
-        { "name": "addAction", "type": "action" },
-        { "name": "removeAction", "type": "action" },
-        { "name": "removeCheckedAction", "type": "action" },
-        { "name": "removeTipTitle", "type": "text" },
-        { "name": "positionAction", "type": "action" },
-        { "name": "refreshAction", "type": "action" },
-        { "name": "loadMoreAction", "type": "action" },
-        { "name": "enableCheck", "type": "bool", "default": true },
-        { "name": "enableDrop", "type": "bool", "default": true },
-        { "name": "showCount", "type": "bool", "default": false }
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "type": "listItems",
+          "required": true
+        },
+        {
+          "name": "layout",
+          "type": "enum:listLayout",
+          "default": "auto"
+        },
+        {
+          "name": "variant",
+          "type": "enum:listVariant",
+          "default": "card"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "padding",
+          "type": "edges"
+        },
+        {
+          "name": "header",
+          "type": "items"
+        },
+        {
+          "name": "footer",
+          "type": "items"
+        },
+        {
+          "name": "emptyText",
+          "type": "text"
+        },
+        {
+          "name": "itemAction",
+          "type": "action"
+        },
+        {
+          "name": "toolbar",
+          "type": "items"
+        },
+        {
+          "name": "menu",
+          "type": "menuItems"
+        },
+        {
+          "name": "itemMenu",
+          "type": "menuItems"
+        },
+        {
+          "name": "editAction",
+          "type": "action"
+        },
+        {
+          "name": "saveAction",
+          "type": "action"
+        },
+        {
+          "name": "addAction",
+          "type": "action"
+        },
+        {
+          "name": "removeAction",
+          "type": "action"
+        },
+        {
+          "name": "removeCheckedAction",
+          "type": "action"
+        },
+        {
+          "name": "removeTipTitle",
+          "type": "text"
+        },
+        {
+          "name": "positionAction",
+          "type": "action"
+        },
+        {
+          "name": "refreshAction",
+          "type": "action"
+        },
+        {
+          "name": "loadMoreAction",
+          "type": "action"
+        },
+        {
+          "name": "enableCheck",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "enableDrop",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "showCount",
+          "type": "bool",
+          "default": false
+        }
       ],
       "sample": {
         "kind": "ListView",
         "id": "subs",
         "layout": "list",
         "items": [
-          { "id": "weekly", "title": "每周新歌", "subtitle": "每周一更新", "trailing": "12 首" },
-          { "id": "fav", "title": "我的收藏", "trailing": "38 首" }
+          {
+            "id": "weekly",
+            "title": "每周新歌",
+            "subtitle": "每周一更新",
+            "trailing": "12 首"
+          },
+          {
+            "id": "fav",
+            "title": "我的收藏",
+            "trailing": "38 首"
+          }
         ],
-        "toolbar": [{ "kind": "Text", "text": "共 12 项", "type": "caption", "color": "hint" }],
+        "toolbar": [
+          {
+            "kind": "Text",
+            "text": "共 12 项",
+            "type": "caption",
+            "color": "hint"
+          }
+        ],
         "menu": [
-          { "title": "全部刷新", "icon": "resource/svg/refresh.svg", "action": "refreshAll" },
-          { "title": "打开设置", "action": { "kind": "route", "route": "ext://demo/settings" } }
+          {
+            "title": "全部刷新",
+            "icon": "resource/svg/refresh.svg",
+            "action": "refreshAll"
+          },
+          {
+            "title": "打开设置",
+            "action": {
+              "kind": "route",
+              "route": "ext://demo/settings"
+            }
+          }
         ],
         "itemMenu": [
-          { "title": "重命名", "action": "rename" },
-          { "title": "删除这一项", "action": "removeItem" }
+          {
+            "title": "重命名",
+            "action": "rename"
+          },
+          {
+            "title": "删除这一项",
+            "action": "removeItem"
+          }
         ],
         "editAction": "beginEdit",
         "saveAction": "saveOrder",
@@ -764,27 +1848,82 @@
       "client": "musicxx",
       "doc": "目录/文件列表（对应客户端内置的 DirList）：一层目录的条目，顶部路径栏（可带“上一级”动作）；写了 multi 才在行尾出勾选框（勾选态取条目的 selected，变化派发 selectAction）；给了 refreshAction / loadMoreAction 就能在列表内下拉刷新、滑到底加载更多；条目带 data（附加数据）时由本客户端自己解释（musicxx：data.song = 这一项是一首歌，画成歌曲样式；其他客户端按普通列表降级）；进入目录与选中态都由插件维护",
       "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "path", "type": "text" },
-        { "name": "items", "type": "listItems", "required": true },
-        { "name": "multi", "type": "bool", "default": false },
-        { "name": "showPath", "type": "bool", "default": true },
-        { "name": "pathAction", "type": "action" },
-        { "name": "itemAction", "type": "action" },
-        { "name": "selectAction", "type": "action" },
-        { "name": "refreshAction", "type": "action" },
-        { "name": "loadMoreAction", "type": "action" },
-        { "name": "height", "type": "size" },
-        { "name": "padding", "type": "edges" },
-        { "name": "variant", "type": "enum:listVariant", "default": "card" },
-        { "name": "emptyText", "type": "text" }
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "path",
+          "type": "text"
+        },
+        {
+          "name": "items",
+          "type": "listItems",
+          "required": true
+        },
+        {
+          "name": "multi",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "showPath",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "pathAction",
+          "type": "action"
+        },
+        {
+          "name": "itemAction",
+          "type": "action"
+        },
+        {
+          "name": "selectAction",
+          "type": "action"
+        },
+        {
+          "name": "refreshAction",
+          "type": "action"
+        },
+        {
+          "name": "loadMoreAction",
+          "type": "action"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "padding",
+          "type": "edges"
+        },
+        {
+          "name": "variant",
+          "type": "enum:listVariant",
+          "default": "card"
+        },
+        {
+          "name": "emptyText",
+          "type": "text"
+        }
       ],
       "sample": {
         "kind": "musicxx.DirListView",
         "path": "/Music",
         "items": [
-          { "title": "sub", "path": "/Music/sub", "isDir": true, "subtitle": "3 首" },
-          { "title": "a.mp3", "path": "/Music/a.mp3", "subtitle": "1.2 MB" }
+          {
+            "title": "sub",
+            "path": "/Music/sub",
+            "isDir": true,
+            "subtitle": "3 首"
+          },
+          {
+            "title": "a.mp3",
+            "path": "/Music/a.mp3",
+            "subtitle": "1.2 MB"
+          }
         ],
         "itemAction": "browse"
       }
@@ -795,15 +1934,46 @@
       "client": "musicxx",
       "doc": "歌曲结果列表（对应客户端内置的歌曲列表）：条目只需要 data.song（type / src / artist / name / fileName / size / durationMs / cover，与 musicxx.DirListView 的歌曲项同一套写法）；行样式、点行播放（整份结果当作播放队列）、内置歌曲菜单、空列表提示都由客户端画；loading 为真表示结果还在取：客户端只画列表的加载占位（闪光占位），不看 items 也不看 emptyText，取到以后去掉这个标记再给 items；itemMenu 的项排在内置菜单之后，点了派发给插件（参数带 listId / index / itemId）；进播放页跟随客户端设置，其它客户端退成文本列表",
       "fields": [
-        { "name": "id", "type": "string" },
-        { "name": "items", "type": "listItems", "required": true },
-        { "name": "layout", "type": "enum:listLayout", "default": "auto" },
-        { "name": "variant", "type": "enum:listVariant", "default": "card" },
-        { "name": "height", "type": "size" },
-        { "name": "padding", "type": "edges" },
-        { "name": "emptyText", "type": "text" },
-        { "name": "loading", "type": "bool", "default": false },
-        { "name": "itemMenu", "type": "menuItems" }
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "items",
+          "type": "listItems",
+          "required": true
+        },
+        {
+          "name": "layout",
+          "type": "enum:listLayout",
+          "default": "auto"
+        },
+        {
+          "name": "variant",
+          "type": "enum:listVariant",
+          "default": "card"
+        },
+        {
+          "name": "height",
+          "type": "size"
+        },
+        {
+          "name": "padding",
+          "type": "edges"
+        },
+        {
+          "name": "emptyText",
+          "type": "text"
+        },
+        {
+          "name": "loading",
+          "type": "bool",
+          "default": false
+        },
+        {
+          "name": "itemMenu",
+          "type": "menuItems"
+        }
       ],
       "sample": {
         "kind": "musicxx.SongListView",
@@ -823,9 +1993,18 @@
               }
             }
           },
-          { "id": "a2", "title": "没有音源的行", "subtitle": "只有标题" }
+          {
+            "id": "a2",
+            "title": "没有音源的行",
+            "subtitle": "只有标题"
+          }
         ],
-        "itemMenu": [{ "title": "收藏到插件曲库", "action": "addFavorite" }]
+        "itemMenu": [
+          {
+            "title": "收藏到插件曲库",
+            "action": "addFavorite"
+          }
+        ]
       }
     },
     {
@@ -834,18 +2013,53 @@
       "client": "musicxx",
       "doc": "按窗口宽高比切换两套内容（对应客户端内置的 XXAdaptiveLayout）：宽高比 < 1 用 columnBody，否则用 rowBody；给了第二套就按比例分两栏（其他客户端用 rowBody）",
       "fields": [
-        { "name": "columnBody", "type": "items", "required": true },
-        { "name": "rowBody", "type": "items", "required": true },
-        { "name": "columnSecondBody", "type": "items" },
-        { "name": "rowSecondBody", "type": "items" },
-        { "name": "rowBodyRatio", "type": "float", "default": 0.5 },
-        { "name": "columnBodyRatio", "type": "float", "default": 0.5 },
-        { "name": "enableAnimations", "type": "bool" }
+        {
+          "name": "columnBody",
+          "type": "items",
+          "required": true
+        },
+        {
+          "name": "rowBody",
+          "type": "items",
+          "required": true
+        },
+        {
+          "name": "columnSecondBody",
+          "type": "items"
+        },
+        {
+          "name": "rowSecondBody",
+          "type": "items"
+        },
+        {
+          "name": "rowBodyRatio",
+          "type": "float",
+          "default": 0.5
+        },
+        {
+          "name": "columnBodyRatio",
+          "type": "float",
+          "default": 0.5
+        },
+        {
+          "name": "enableAnimations",
+          "type": "bool"
+        }
       ],
       "sample": {
         "kind": "musicxx.AdaptLayout",
-        "columnBody": [{ "kind": "Text", "text": "竖屏那一套" }],
-        "rowBody": [{ "kind": "Text", "text": "横屏那一套" }]
+        "columnBody": [
+          {
+            "kind": "Text",
+            "text": "竖屏那一套"
+          }
+        ],
+        "rowBody": [
+          {
+            "kind": "Text",
+            "text": "横屏那一套"
+          }
+        ]
       }
     },
     {
@@ -854,12 +2068,34 @@
       "client": "musicxx",
       "doc": "插件着色器（字段集照搬 shader bundle 文档；其他客户端跳过）",
       "fields": [
-        { "name": "bundle", "type": "string", "required": true },
-        { "name": "args", "type": "json" },
-        { "name": "speed", "type": "float", "default": 1 },
-        { "name": "maxFps", "type": "int" },
-        { "name": "animate", "type": "bool", "default": true },
-        { "name": "resolutionScale", "type": "float", "default": 1 }
+        {
+          "name": "bundle",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "args",
+          "type": "json"
+        },
+        {
+          "name": "speed",
+          "type": "float",
+          "default": 1
+        },
+        {
+          "name": "maxFps",
+          "type": "int"
+        },
+        {
+          "name": "animate",
+          "type": "bool",
+          "default": true
+        },
+        {
+          "name": "resolutionScale",
+          "type": "float",
+          "default": 1
+        }
       ],
       "sample": {
         "kind": "musicxx.Shader",
@@ -874,15 +2110,34 @@
       "client": "musicxx",
       "doc": "动画作用域：声明若干通道（each 是一条值表达式），子树每帧重建（其他客户端展开子节点）",
       "fields": [
-        { "name": "values", "type": "json" },
-        { "name": "maxFps", "type": "int" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "values",
+          "type": "json"
+        },
+        {
+          "name": "maxFps",
+          "type": "int"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.AnimatedBuilder",
-        "values": { "h": { "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 } },
+        "values": {
+          "h": {
+            "kind": "lfo",
+            "periodMs": 1600,
+            "from": 40,
+            "to": 72
+          }
+        },
         "maxFps": 30,
-        "child": { "kind": "Text", "text": "动画内容" }
+        "child": {
+          "kind": "Text",
+          "text": "动画内容"
+        }
       }
     },
     {
@@ -891,17 +2146,40 @@
       "client": "musicxx",
       "doc": "尺寸过渡：按 value（0~1）把子节点从 0 撑开 / 收拢（其他客户端展开子节点）",
       "fields": [
-        { "name": "axis", "type": "enum:axis", "default": "vertical" },
-        { "name": "axisAlignment", "type": "float", "default": -1 },
-        { "name": "value", "type": "value" },
-        { "name": "curve", "type": "enum:ease" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "axis",
+          "type": "enum:axis",
+          "default": "vertical"
+        },
+        {
+          "name": "axisAlignment",
+          "type": "float",
+          "default": -1
+        },
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "curve",
+          "type": "enum:ease"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.SizeTransition",
         "axis": "vertical",
-        "value": { "kind": "const", "value": 1 },
-        "child": { "kind": "Text", "text": "撑开的内容" }
+        "value": {
+          "kind": "const",
+          "value": 1
+        },
+        "child": {
+          "kind": "Text",
+          "text": "撑开的内容"
+        }
       }
     },
     {
@@ -910,14 +2188,29 @@
       "client": "musicxx",
       "doc": "透明度过渡：按 value（0~1）淡入淡出（其他客户端展开子节点）",
       "fields": [
-        { "name": "value", "type": "value" },
-        { "name": "curve", "type": "enum:ease" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "curve",
+          "type": "enum:ease"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.FadeTransition",
-        "value": { "kind": "const", "value": 1 },
-        "child": { "kind": "Text", "text": "淡入的内容" }
+        "value": {
+          "kind": "const",
+          "value": 1
+        },
+        "child": {
+          "kind": "Text",
+          "text": "淡入的内容"
+        }
       }
     },
     {
@@ -926,18 +2219,45 @@
       "client": "musicxx",
       "doc": "位移动画：按 value（0~1）从 from 移到 to（单位 = 自身尺寸的倍数；其他客户端展开子节点）",
       "fields": [
-        { "name": "from", "type": "value" },
-        { "name": "to", "type": "value" },
-        { "name": "value", "type": "value" },
-        { "name": "curve", "type": "enum:ease" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "from",
+          "type": "value"
+        },
+        {
+          "name": "to",
+          "type": "value"
+        },
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "curve",
+          "type": "enum:ease"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.SlideTransition",
-        "from": [0, 0.1],
-        "to": [0, 0],
-        "value": { "kind": "const", "value": 1 },
-        "child": { "kind": "Text", "text": "滑入的内容" }
+        "from": [
+          0,
+          0.1
+        ],
+        "to": [
+          0,
+          0
+        ],
+        "value": {
+          "kind": "const",
+          "value": 1
+        },
+        "child": {
+          "kind": "Text",
+          "text": "滑入的内容"
+        }
       }
     },
     {
@@ -946,18 +2266,41 @@
       "client": "musicxx",
       "doc": "缩放动画：按 value（0~1）从 from 缩放到 to（其他客户端展开子节点）",
       "fields": [
-        { "name": "from", "type": "value", "default": 0 },
-        { "name": "to", "type": "value", "default": 1 },
-        { "name": "value", "type": "value" },
-        { "name": "curve", "type": "enum:ease" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "from",
+          "type": "value",
+          "default": 0
+        },
+        {
+          "name": "to",
+          "type": "value",
+          "default": 1
+        },
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "curve",
+          "type": "enum:ease"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.ScaleTransition",
         "from": 0.8,
         "to": 1,
-        "value": { "kind": "const", "value": 1 },
-        "child": { "kind": "Text", "text": "放大显示的内容" }
+        "value": {
+          "kind": "const",
+          "value": 1
+        },
+        "child": {
+          "kind": "Text",
+          "text": "放大显示的内容"
+        }
       }
     },
     {
@@ -966,18 +2309,41 @@
       "client": "musicxx",
       "doc": "旋转动画：按 value（0~1）从 from 转到 to（单位 = 圈数；其他客户端展开子节点）",
       "fields": [
-        { "name": "from", "type": "value", "default": 0 },
-        { "name": "to", "type": "value", "default": 1 },
-        { "name": "value", "type": "value" },
-        { "name": "curve", "type": "enum:ease" },
-        { "name": "child", "type": "item" }
+        {
+          "name": "from",
+          "type": "value",
+          "default": 0
+        },
+        {
+          "name": "to",
+          "type": "value",
+          "default": 1
+        },
+        {
+          "name": "value",
+          "type": "value"
+        },
+        {
+          "name": "curve",
+          "type": "enum:ease"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "musicxx.RotationTransition",
         "from": 0,
         "to": 1,
-        "value": { "kind": "const", "value": 0.5 },
-        "child": { "kind": "Text", "text": "转起来的内容" }
+        "value": {
+          "kind": "const",
+          "value": 0.5
+        },
+        "child": {
+          "kind": "Text",
+          "text": "转起来的内容"
+        }
       }
     },
     {
@@ -985,15 +2351,30 @@
       "level": "optional",
       "doc": "在那位置渲染另一个插槽的内容：可以是应用预留的插槽，也可以是插件自己声明（musicxx.ui.slot.define）的插槽。作用域变量继续有效，并额外提供 scope:musicxx.slot.args（块上的 args）；没有注册内容、内容解析不出来、插槽被撤销或嵌套循环时画 fallback，没有 fallback 就不占位。只接受 insert / replace 两种插槽，嵌套深度最多 4 层",
       "fields": [
-        { "name": "slot", "type": "string", "required": true },
-        { "name": "args", "type": "json" },
-        { "name": "fallback", "type": "item" }
+        {
+          "name": "slot",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "args",
+          "type": "json"
+        },
+        {
+          "name": "fallback",
+          "type": "item"
+        }
       ],
       "sample": {
         "kind": "UISlot",
         "slot": "musicxx.ui.playing.lyric.top",
-        "args": { "rowId": "abc" },
-        "fallback": { "kind": "Text", "text": "（没有内容）" }
+        "args": {
+          "rowId": "abc"
+        },
+        "fallback": {
+          "kind": "Text",
+          "text": "（没有内容）"
+        }
       }
     }
   ]
