@@ -3,6 +3,7 @@
 // 与 C++ 绑定同一套规则：未知组件 / 未知字段 / 未知枚举值 / 超限内容都不使整份描述失效，
 // 按"跳过 / 默认值 / 截断"处理并记进 [ParseReport]。
 import 'capabilities.dart';
+import 'client.dart';
 import 'gen/blocks.g.dart';
 import 'model.dart';
 
@@ -230,6 +231,146 @@ class _Ctx {
   }
 }
 
+/// 客户端块的字段 → 通用容器（按定义里的字段表，库不认字段含义）
+///
+/// [children] / [singleChild] 是块解析里的子块工具（带层级与数量上限）。
+void _parseClientFields(
+  ClientBlockMeta meta,
+  Map<String, Object?> json,
+  ItemData item,
+  _Ctx ctx,
+  List<ItemData> Function(String key, String what) children,
+  List<ItemData> Function(String key, String what) singleChild,
+) {
+  final ClientDefinition? client = installedClientDefinition;
+  for (final ClientFieldMeta field in meta.fields) {
+    final String name = field.name;
+    final String type = field.type;
+    final String what = '${meta.kind}.$name';
+    if (type == 'text') {
+      item.client[name] = _textValue(json[name]);
+    } else if (type == 'string') {
+      item.client[name] = _str(json, name);
+    } else if (type == 'color') {
+      final List<String> values = client?.enumValues('color', kEnumColor) ?? kEnumColor;
+      item.client[name] = _enum(
+        json,
+        name,
+        values,
+        field.def.isEmpty ? 'normal' : field.def,
+      );
+    } else if (field.isEnum) {
+      final List<String> base = kEnums[field.enumName] ?? const <String>[];
+      final List<String> values =
+          client?.enumValues(field.enumName, base) ?? base;
+      item.client[name] = _enum(json, name, values, field.def);
+    } else if (type == 'bool') {
+      item.client[name] = _bool(json, name, field.def == 'true');
+    } else if (type == 'int' || type == 'float') {
+      item.client[name] = _num(json, name, double.tryParse(field.def) ?? 0);
+    } else if (type == 'size') {
+      if (_has(json, name)) {
+        item.client[name] = _sizeValue(json[name], ctx.report, what);
+      }
+    } else if (type == 'edges') {
+      if (_has(json, name)) {
+        item.client[name] = _edges(json[name], ctx.report, what);
+      }
+    } else if (type == 'action') {
+      item.client[name] = _action(json[name]);
+    } else if (type == 'value' || type == 'json') {
+      item.client[name] = json[name];
+    } else if (type == 'items') {
+      item.client[name] = children(name, what);
+    } else if (type == 'item') {
+      item.client[name] = singleChild(name, what);
+    } else if (type == 'listItems') {
+      item.client[name] = _listItems(json[name], ctx, what);
+    } else if (type == 'menuItems') {
+      item.client[name] = _menuItems(json[name], ctx, what);
+    } else {
+      ctx.warn('客户端块 $what 的字段类型 `$type` 不认识，已忽略');
+    }
+  }
+}
+
+/// 客户端块的通用容器 → JSON（按定义里的字段表，缺省值不输出）
+void _dumpClientFields(
+  ClientBlockMeta meta,
+  ItemData item,
+  Map<String, Object?> out,
+) {
+  for (final ClientFieldMeta field in meta.fields) {
+    final String name = field.name;
+    final String type = field.type;
+    if (null == item.client[name]) {
+      continue;
+    }
+    if (type == 'text') {
+      final TextValue text = item.clientText(name);
+      if (!text.isEmpty) {
+        out[name] = dumpTextValue(text);
+      }
+    } else if (type == 'string' || type == 'color' || field.isEnum) {
+      final String text = item.clientString(name);
+      if (text.isNotEmpty && text != field.def) {
+        out[name] = text;
+      }
+    } else if (type == 'bool') {
+      final bool flag = item.clientBool(name);
+      if (flag != (field.def == 'true')) {
+        out[name] = flag;
+      }
+    } else if (type == 'int' || type == 'float') {
+      final double number = item.clientNumber(name);
+      if (number != (double.tryParse(field.def) ?? 0)) {
+        out[name] = number;
+      }
+    } else if (type == 'size') {
+      final SizeValue? size = item.clientSize(name);
+      if (null != size && !size.isAuto) {
+        out[name] = dumpSizeValue(size);
+      }
+    } else if (type == 'edges') {
+      final Edges? edges = item.clientEdges(name);
+      if (null != edges) {
+        out[name] = dumpEdges(edges);
+      }
+    } else if (type == 'action') {
+      final Object? action = dumpAction(item.clientAction(name));
+      if (null != action) {
+        out[name] = action;
+      }
+    } else if (type == 'value' || type == 'json') {
+      out[name] = item.client[name];
+    } else if (type == 'items') {
+      final List<ItemData> blocks = item.clientBlocks(name);
+      if (blocks.isNotEmpty) {
+        out[name] = dumpBlocks(blocks);
+      }
+    } else if (type == 'item') {
+      final List<ItemData> blocks = item.clientBlocks(name);
+      if (blocks.isNotEmpty) {
+        out[name] = dumpItem(blocks.first);
+      }
+    } else if (type == 'listItems') {
+      final List<ListItem> listItems = item.clientListItems(name);
+      if (listItems.isNotEmpty) {
+        out[name] = <Object?>[
+          for (final ListItem listItem in listItems) dumpListItem(listItem),
+        ];
+      }
+    } else if (type == 'menuItems') {
+      final List<MenuItem> menuItems = item.clientMenuItems(name);
+      if (menuItems.isNotEmpty) {
+        out[name] = <Object?>[
+          for (final MenuItem menuItem in menuItems) dumpMenuItem(menuItem),
+        ];
+      }
+    }
+  }
+}
+
 ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
   final Map<String, Object?>? json = _asMap(value);
   if (null == json) {
@@ -238,10 +379,16 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
     return item;
   }
 
-  final String? canonical = canonicalKind(_str(json, 'kind'));
+  final String rawKind = _str(json, 'kind');
+  final ClientDefinition? client = installedClientDefinition;
+  final ClientBlockMeta? clientMeta = client?.metaOf(rawKind);
+  final String? canonical =
+      null != clientMeta ? clientMeta.kind : canonicalKind(rawKind);
   if (null == canonical) {
-    final ItemData item = ItemData();
+    final ItemData item = ItemData(kind: rawKind.isEmpty ? 'Text' : rawKind);
     item.known = false;
+    // 别的客户端的块：整块忽略（不是“本客户端不支持”），不参与降级
+    item.foreign = null != client && client.isForeign(rawKind);
     item.fallback = _str(json, 'fallback');
     return item;
   }
@@ -301,6 +448,12 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
       return <ItemData>[];
     }
     return <ItemData>[_parseBlockImpl(raw, ctx, depth + 1)];
+  }
+
+  // 客户端专属块：公共字段已经写好，其余字段按定义里的字段表解析
+  if (null != clientMeta) {
+    _parseClientFields(clientMeta, json, item, ctx, children, singleChild);
+    return item;
   }
 
   switch (canonical) {
@@ -1717,6 +1870,14 @@ Map<String, Object?> dumpItem(ItemData item) {
       }
       putChild();
       break;
+    default:
+      // 客户端专属块：按字段表回写
+      final ClientBlockMeta? clientMeta =
+          installedClientDefinition?.metaOf(item.kind);
+      if (null != clientMeta) {
+        _dumpClientFields(clientMeta, item, out);
+      }
+      break;
   }
   final Object? action = _actionToJson(item.action);
   if (null != action) {
@@ -1768,12 +1929,44 @@ Map<String, Object?> dumpDocument(UiDocument doc) => <String, Object?>{
       'blocks': dumpBlocks(doc.blocks),
     };
 
+// ===== 值 → JSON（客户端回写自己的块时用） =====
+//
+// 客户端块的回写函数在客户端仓库里，需要把通用容器里的值变回 JSON。
+// 与 C++ 侧的 `dumpTextValue` / `dumpSizeValue` … 一一对应。
+
+/// 文本取值 → JSON
+Object? dumpTextValue(TextValue value) => _textValueToJson(value);
+
+/// 尺寸 → JSON
+Object dumpSizeValue(SizeValue value) => _sizeValueToJson(value);
+
+/// 四边数值 → JSON
+Map<String, Object?> dumpEdges(Edges edges) => _edgesToJson(edges);
+
+/// 动作 → JSON（空动作返回 null）
+Object? dumpAction(UiAction? action) => _actionToJson(action);
+
+/// 值字段 → JSON（没写返回 null）
+Object? dumpValueField(ValueField value) => value.raw;
+
+/// 列表项 → JSON
+Map<String, Object?> dumpListItem(ListItem item) => _listItemToJson(item);
+
+/// 菜单项 → JSON
+Map<String, Object?> dumpMenuItem(MenuItem item) => _menuItemToJson(item);
+
 // ===== 组件表查询与能力段 =====
 
 /// 按名字查组件元信息（忽略大小写；未找到返回 null）
+///
+/// 客户端块优先（它由客户端定义提供），其次是基础组件表。
 BlockMeta? findBlockMeta(String kind) {
   if (kind.isEmpty) {
     return null;
+  }
+  final ClientBlockMeta? client = installedClientDefinition?.metaOf(kind);
+  if (null != client) {
+    return BlockMeta(client.kind, BlockLevel.client, client.client, client.rule);
   }
   for (final BlockMeta meta in kBlockTable) {
     if (meta.kind.toLowerCase() == kind.toLowerCase()) {

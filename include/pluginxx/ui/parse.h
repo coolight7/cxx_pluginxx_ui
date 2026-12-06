@@ -69,6 +69,21 @@ PLUGINXX_UI_API utilxx_base::Json dumpBlocks(const std::vector<Item>& items);
 /// 动作 → JSON（空动作输出 null；用于往返测试与日志）
 PLUGINXX_UI_API utilxx_base::Json dumpAction(const Action& action);
 
+/// 文本取值 → JSON（客户端回写自己的块时用）
+PLUGINXX_UI_API utilxx_base::Json dumpTextValue(const TextValue& value);
+
+/// 尺寸 → JSON（同上）
+PLUGINXX_UI_API utilxx_base::Json dumpSizeValue(const SizeValue& value);
+
+/// 四边数值 → JSON（同上）
+PLUGINXX_UI_API utilxx_base::Json dumpEdges(const Edges& edges);
+
+/// 列表项 → JSON（同上）
+PLUGINXX_UI_API utilxx_base::Json dumpListItem(const ListItem& listItem);
+
+/// 菜单项 → JSON（同上）
+PLUGINXX_UI_API utilxx_base::Json dumpMenuItem(const MenuItem& menuItem);
+
 /// 按名字查组件元信息（忽略大小写；未找到返回 nullptr）
 PLUGINXX_UI_API const BlockMeta* findBlockMeta(std::string_view kind);
 

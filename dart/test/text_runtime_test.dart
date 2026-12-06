@@ -1,7 +1,10 @@
 import 'package:pluginxx_ui/pluginxx_ui.dart';
 import 'package:test/test.dart';
 
+import 'test_client.dart';
+
 void main() {
+  setUpAll(installDemoClient);
   group('文本取值', () {
     test('语言表优先，缺键用 fallback', () {
       final Map<String, String> table = <String, String>{'ui.play': '播放'};
@@ -25,10 +28,10 @@ void main() {
       final List<String> missing = <String>[];
       final String text = resolveTextValue(
         const TextValue(
-          fallback: '{musicxx.song.name} · {n} 首',
+          fallback: '{demo.song.name} · {n} 首',
           args: <String, Object?>{'n': <String, Object?>{'var': 'cnt'}},
         ),
-        values: <String, Object?>{'musicxx.song.name': '晴天', 'cnt': 3},
+        values: <String, Object?>{'demo.song.name': '晴天', 'cnt': 3},
         missing: missing,
       );
       expect(text, '晴天 · 3 首');
@@ -39,13 +42,13 @@ void main() {
       final List<String> missing = <String>[];
       expect(
         resolveTextValue(
-          const TextValue(fallback: '歌手：{musicxx.song.artist}'),
+          const TextValue(fallback: '歌手：{demo.song.artist}'),
           values: const <String, Object?>{},
           missing: missing,
         ),
         '歌手：',
       );
-      expect(missing, <String>['musicxx.song.artist']);
+      expect(missing, <String>['demo.song.artist']);
     });
 
     test('值表达式用回调求值；求值失败退回字面量', () {

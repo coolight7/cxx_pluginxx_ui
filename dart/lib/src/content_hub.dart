@@ -374,8 +374,12 @@ class SlotScope {
     return null;
   }
 
-  /// `scope:musicxx.slot.args`：外层内容传给这个嵌套槽位的上下文
-  static const String scopeSlotArgs = 'scope:musicxx.slot.args';
+  /// `scope:<宿主命名空间>.slot.args`：外层内容传给这个嵌套槽位的上下文
+  ///
+  /// 命名空间由 `installClientDefinition` 给出（musicxx 就是 `scope:musicxx.slot.args`，
+  /// 这个字符串是插件可见的约定，不随本次拆分变化）。
+  static String get scopeSlotArgs =>
+      'scope:${uiHostNamespace.isEmpty ? 'host' : uiHostNamespace}.slot.args';
 
   bool _disposed = false;
 

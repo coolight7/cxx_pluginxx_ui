@@ -283,8 +283,14 @@ class UiAction {
   bool get isEmpty => kind == ActionKind.none;
   bool get isNotEmpty => !isEmpty;
 
-  /// 这次调用的目标是不是应用的能力（`musicxx.*`）
-  bool get isHostCall => kind == ActionKind.call && name.startsWith('musicxx.');
+  /// 这次调用的目标是不是应用的能力（`<宿主命名空间>.*`）
+  ///
+  /// 命名空间由客户端在安装客户端定义时给出（见 `installClientDefinition`）；
+  /// 没安装时一律不算应用能力。
+  bool get isHostCall =>
+      kind == ActionKind.call &&
+      uiHostNamespace.isNotEmpty &&
+      name.startsWith('$uiHostNamespace.');
 
   /// 这次调用是不是指向别的插件（`plugin.<插件id>.` 且不是自己）
   bool callsOtherPlugin(String selfPluginId) =>
@@ -294,6 +300,12 @@ class UiAction {
 
   static const UiAction none = UiAction();
 }
+
+/// 宿主（客户端）命名空间：能力名 / 变量名 / 块名前缀
+///
+/// 由客户端在 `installClientDefinition` 时设置（`musicxx` / `agentxx` …）。
+/// 没有安装客户端定义时为空串：带命名空间的块按外来块忽略，`<名字>.` 也不再算应用能力。
+String uiHostNamespace = '';
 
 /// 控件候选项（`buttons` / `select`）
 class ControlOption {
@@ -501,6 +513,11 @@ class ItemData {
 
   /// 解析结果是否被识别（false = 未知组件 → 走 fallback）
   bool known = true;
+
+  /// 是不是别的客户端的块（`<其它客户端>.<名字>`）
+  ///
+  /// 这类内容是“不是给我的”，适配时整块丢弃（不走 fallback，也不展开子块）。
+  bool foreign = false;
 
   // ---- 文本与排版 ----
   TextValue text = TextValue.empty;
@@ -712,6 +729,90 @@ class ItemData {
   /// 主内容与第二栏的比例（0~1，默认 0.5）
   double rowBodyRatio = 0.5;
   double columnBodyRatio = 0.5;
+
+  // ---- 客户端专属块的字段容器 ----
+  ///
+  /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定：
+  /// - `text` → [TextValue]
+  /// - `string` / `color` / `enum:*` → `String`
+  /// - `bool` → `bool`，`int` / `float` → `num`
+  /// - `size` → [SizeValue]，`edges` → [Edges]，`action` → [UiAction]，`value` → [ValueField]
+  /// - `items` / `item` → `List<ItemData>`，`listItems` → `List<ListItem>`，
+  ///   `menuItems` → `List<MenuItem>`
+  /// - `json` → 原始 JSON
+  ///
+  /// 库只当通用容器携带：字段含义、渲染、回写都由客户端负责。取值用下面这组
+  /// `client*` 方法：类型不符时返回默认值（不抛错），与“未知不致命”的解析规则一致。
+  Map<String, Object?> client = <String, Object?>{};
+
+  /// 一组子块（`items` / `item` 类型）
+  List<ItemData> clientBlocks(String key) {
+    final Object? value = client[key];
+    return value is List<ItemData> ? value : const <ItemData>[];
+  }
+
+  /// 文本
+  TextValue clientText(String key) {
+    final Object? value = client[key];
+    return value is TextValue ? value : TextValue.empty;
+  }
+
+  /// 动作
+  UiAction? clientAction(String key) {
+    final Object? value = client[key];
+    return value is UiAction ? value : null;
+  }
+
+  /// 尺寸（没写或类型不符时为 null）
+  SizeValue? clientSize(String key) {
+    final Object? value = client[key];
+    return value is SizeValue ? value : null;
+  }
+
+  /// 四边数值（没写或类型不符时为 null）
+  Edges? clientEdges(String key) {
+    final Object? value = client[key];
+    return value is Edges ? value : null;
+  }
+
+  /// 值字段
+  ValueField clientValue(String key) {
+    final Object? value = client[key];
+    return value is ValueField ? value : ValueField.none;
+  }
+
+  /// 列表项
+  List<ListItem> clientListItems(String key) {
+    final Object? value = client[key];
+    return value is List<ListItem> ? value : const <ListItem>[];
+  }
+
+  /// 菜单项
+  List<MenuItem> clientMenuItems(String key) {
+    final Object? value = client[key];
+    return value is List<MenuItem> ? value : const <MenuItem>[];
+  }
+
+  /// 字符串
+  String clientString(String key, [String fallback = '']) {
+    final Object? value = client[key];
+    return value is String ? value : fallback;
+  }
+
+  /// 布尔
+  bool clientBool(String key, [bool fallback = false]) {
+    final Object? value = client[key];
+    return value is bool ? value : fallback;
+  }
+
+  /// 数值
+  double clientNumber(String key, [double fallback = 0]) {
+    final Object? value = client[key];
+    return value is num ? value.toDouble() : fallback;
+  }
+
+  /// 原始 JSON（`json` 类型的字段）
+  Object? clientJson(String key) => client[key];
 
   // ---- 公共字段 ----
   /// `visible`：布尔字面量或值表达式；求值为假时客户端不画这一块
@@ -939,6 +1040,7 @@ class ItemData {
   ItemData clone() => ItemData(kind: kind)
     ..id = id
     ..known = known
+    ..foreign = foreign
     ..text = text
     ..textType = textType
     ..color = color
@@ -1062,6 +1164,7 @@ class ItemData {
     ..rowSecondBody = rowSecondBody
     ..rowBodyRatio = rowBodyRatio
     ..columnBodyRatio = columnBodyRatio
+    ..client = Map<String, Object?>.of(client)
     ..visible = visible
     ..action = action
     ..behavior = behavior

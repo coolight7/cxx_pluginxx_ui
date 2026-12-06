@@ -1,0 +1,183 @@
+// 客户端专属块：字段表驱动的解析 / 回写 / 适配 / 纯文本 / 外来块
+//
+// 库不知道这些块的字段含义：字段表来自客户端的定义，解析与回写由库按表完成。
+// 这里用一个 `demo` 客户端把机制本身测一遍。
+#include "pluginxx/ui/client.h"
+
+#include "pluginxx/ui/adapt.h"
+#include "pluginxx/ui/parse.h"
+#include "pluginxx/ui/plain_text.h"
+
+#include "test_framework.h"
+
+#include <utilxx_base/json.h>
+
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+
+using pluginxx::ui::AdaptReport;
+using pluginxx::ui::Capabilities;
+using pluginxx::ui::ClientBlockMeta;
+using pluginxx::ui::ClientDefinition;
+using pluginxx::ui::ClientFieldMeta;
+using pluginxx::ui::ClientPlainTextKind;
+using pluginxx::ui::Item;
+using pluginxx::ui::ParseReport;
+using utilxx_base::Json;
+
+namespace {
+
+constexpr ClientFieldMeta kDemoFields[] = {
+    {"title", "text", "", ""},
+    {"body", "items", "", ""},
+    {"wide", "bool", "", "false"},
+    {"color", "color", "", "normal"},
+    {"items", "listItems", "", ""},
+};
+
+// 分栏块的字段：横屏与竖屏各是一组子块
+constexpr ClientFieldMeta kDemoSplitFields[] = {
+    {"wide", "items", "", ""},
+    {"narrow", "items", "", ""},
+};
+
+constexpr ClientBlockMeta kDemoBlocks[] = {
+    {"demo.Panel", "demo", pluginxx::ui::AdaptRule::PlainTextMono, "",
+     ClientPlainTextKind::Blocks, "body", "", kDemoFields, std::size(kDemoFields)},
+    {"demo.Split", "demo", pluginxx::ui::AdaptRule::Flatten, "wide",
+     ClientPlainTextKind::Fallback, "", "", kDemoSplitFields, std::size(kDemoSplitFields)},
+};
+
+void installDemo() {
+    ClientDefinition definition;
+    definition.host = "demo";
+    definition.blocks.assign(std::begin(kDemoBlocks), std::end(kDemoBlocks));
+    definition.enums["color"].push_back("role");
+    pluginxx::ui::installClientDefinition(std::move(definition));
+}
+
+Capabilities textOnly() {
+    Capabilities caps;
+    caps.blocks.emplace_back("Text");
+    return caps;
+}
+
+} // namespace
+
+PLUGINXX_UI_TEST(客户端块_按字段表解析与回写) {
+    installDemo();
+    ParseReport report;
+    const Json json = Json::parse(R"({
+        "kind": "demo.Panel",
+        "title": "面板",
+        "wide": true,
+        "color": "role",
+        "body": [{"kind": "Text", "text": "内容"}],
+        "items": [{"id": "a", "title": "第一项"}]
+    })");
+    const Item item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK(item.known, "客户端块被识别");
+    PLUGINXX_UI_CHECK_EQ(item.kind, std::string("demo.Panel"), "规范名");
+    PLUGINXX_UI_CHECK_EQ(item.clientText("title").fallback, std::string("面板"), "文本字段");
+    PLUGINXX_UI_CHECK(item.clientBool("wide"), "布尔字段");
+    PLUGINXX_UI_CHECK_EQ(item.clientString("color"), std::string_view("role"), "追加的枚举取值");
+    PLUGINXX_UI_CHECK_EQ(item.clientBlocks("body").size(), std::size_t(1), "子块");
+    PLUGINXX_UI_CHECK_EQ(item.clientListItems("items").size(), std::size_t(1), "列表项");
+
+    // 回写：写过的字段都输出
+    const Json out = pluginxx::ui::dumpItem(item);
+    PLUGINXX_UI_CHECK_EQ(out["kind"].get_string_view(), std::string_view("demo.Panel"), "kind");
+    PLUGINXX_UI_CHECK_EQ(out["title"].get_string_view(), std::string_view("面板"), "标题");
+    PLUGINXX_UI_CHECK(out["wide"].get<bool>(), "布尔值");
+    PLUGINXX_UI_CHECK_EQ(out["color"].get_string_view(), std::string_view("role"), "颜色");
+    PLUGINXX_UI_CHECK_EQ(out["body"].size(), std::size_t(1), "子块数量");
+
+    // 回写：没写的字段不出现在结果里
+    const Json bare = pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(
+        Json::parse(R"({"kind": "demo.Panel"})"), {}, &report));
+    PLUGINXX_UI_CHECK(!bare.contains("color"), "缺省颜色不输出");
+    PLUGINXX_UI_CHECK(!bare.contains("wide"), "缺省布尔不输出");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
+PLUGINXX_UI_TEST(客户端块_容器里的子块跟着降级) {
+    installDemo();
+    ParseReport report;
+    const Json json = Json::parse(R"({
+        "kind": "demo.Panel",
+        "body": [{"kind": "Sparkline", "data": [1, 2, 3]}]
+    })");
+    const Item item = pluginxx::ui::parseBlock(json, {}, &report);
+
+    Capabilities caps;
+    caps.blocks.emplace_back("Text");
+    caps.blocks.emplace_back("demo.Panel");
+    AdaptReport adapt;
+    const std::vector<Item> adapted = pluginxx::ui::adaptBlocks({item}, caps, &adapt);
+    PLUGINXX_UI_CHECK_EQ(adapted.size(), std::size_t(1), "面板保留");
+    PLUGINXX_UI_CHECK_EQ(adapted.front().clientBlocks("body").size(), std::size_t(1), "子块还在");
+    PLUGINXX_UI_CHECK_EQ(adapted.front().clientBlocks("body").front().kind, std::string("Text"),
+                         "不支持的子块降成文本");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
+PLUGINXX_UI_TEST(客户端块_flattenFrom_决定展开哪个字段) {
+    installDemo();
+    ParseReport report;
+    const Json json = Json::parse(R"({
+        "kind": "demo.Split",
+        "wide": [{"kind": "Text", "text": "横屏"}],
+        "narrow": [{"kind": "Text", "text": "竖屏"}]
+    })");
+    const Item item = pluginxx::ui::parseBlock(json, {}, &report);
+    AdaptReport adapt;
+    const std::vector<Item> adapted = pluginxx::ui::adaptBlocks({item}, textOnly(), &adapt);
+    PLUGINXX_UI_CHECK_EQ(adapted.size(), std::size_t(1), "展开成一块");
+    PLUGINXX_UI_CHECK_EQ(adapted.front().text.fallback, std::string("横屏"), "展开 wide 字段");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
+PLUGINXX_UI_TEST(客户端块_别的客户端的块整块忽略) {
+    installDemo();
+    ParseReport report;
+    const Json json = Json::parse(R"({
+        "kind": "other.Panel",
+        "fallback": "别的客户端的内容",
+        "body": [{"kind": "Text", "text": "不该画出来"}]
+    })");
+    const Item item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK(!item.known, "未识别");
+    PLUGINXX_UI_CHECK(item.foreign, "标成外来块");
+
+    AdaptReport adapt;
+    const std::vector<Item> adapted = pluginxx::ui::adaptBlocks({item}, textOnly(), &adapt);
+    PLUGINXX_UI_CHECK(adapted.empty(), "整块丢弃");
+    bool noted = false;
+    for (const std::string& note : adapt.notes) {
+        if (note.find("other.Panel") != std::string::npos) {
+            noted = true;
+        }
+    }
+    PLUGINXX_UI_CHECK(noted, "记了一条说明");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
+PLUGINXX_UI_TEST(客户端块_纯文本按配方取) {
+    installDemo();
+    ParseReport report;
+    const Json json = Json::parse(R"({
+        "kind": "demo.Panel",
+        "body": [{"kind": "Text", "text": "第一行"}, {"kind": "Text", "text": "第二行"}]
+    })");
+    const Item item = pluginxx::ui::parseBlock(json, {}, &report);
+    const std::string text = pluginxx::ui::plainTextItem(item);
+    PLUGINXX_UI_CHECK_EQ(text, std::string("第一行\n第二行"), "blocks 配方读指定字段");
+
+    pluginxx::ui::clearClientDefinition();
+}

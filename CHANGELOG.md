@@ -2,6 +2,12 @@
 
 ## 0.2.0（未发布）
 
+- 客户端专属块不再写进基础定义：新增「客户端定义」（C++ `client.h` / Dart `client.dart`）。
+  客户端安装一张 `ClientDefinition`（命名空间、块表、字段表、枚举），库按表解析、回写、
+  降级适配与纯文本降级；`Item` 用类型化的 `client` 容器携带字段值，库不认识字段含义。
+  - 别的命名空间的块（`<其它客户端>.<名字>`）整块忽略（`foreign`）：不走 fallback，也不展开子块。
+  - 变量名（`<host>.*`）与 `scope:<host>.slot.args` 的前缀跟着安装的命名空间走。
+  - 生成器新增 `--ext-ui <定义文件>`：单独生成客户端专属的块表与字段表（`<前缀>_ui_blocks.*`）。
 - 新增通用块 `GestureDetector` / `GestureListener` / `MouseRegion`（都是可选块、适配规则 `flatten`）：
   手势（单击 / 双击 / 左键长按 / 右键 / 中键 / 单向拖动 / 平移 / 缩放 / 压感及各自的
   down / start / update / end / cancel 过程）、原始指针事件

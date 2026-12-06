@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:pluginxx_ui/pluginxx_ui.dart';
 import 'package:test/test.dart';
 
+import 'test_client.dart';
+
 String readFixture(String name) => File('$fixturesDir/$name').readAsStringSync();
 
 /// 夹具目录：从测试工作目录（dart/）往上找仓库根的 fixtures/
@@ -20,6 +22,7 @@ String get fixturesDir {
 Object? readFixtureJson(String name) => jsonDecode(readFixture(name));
 
 void main() {
+  setUpAll(installDemoClient);
   test('样例夹具里的组件全部被识别', () {
     final ParseReport report = ParseReport();
     final UiDocument doc = parseDocument(readFixtureJson('schema_samples.json'), report: report);
@@ -97,12 +100,12 @@ void main() {
 
     final UiAction? call = actionOf(<String, Object?>{
       'kind': 'call',
-      'name': 'musicxx.player.play',
+      'name': 'demo.player.play',
       'args': <String, Object?>{'x': 1},
       'timeoutMs': 800,
     });
     expect(call?.kind, ActionKind.call);
-    expect(call?.name, 'musicxx.player.play');
+    expect(call?.name, 'demo.player.play');
     expect(call?.args, <String, Object?>{'x': 1});
     expect(call?.timeoutMs, 800);
     expect(call?.isHostCall, isTrue);

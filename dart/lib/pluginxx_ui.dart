@@ -26,6 +26,7 @@ library pluginxx_ui;
 export 'src/adapt.dart';
 export 'src/bind.dart';
 export 'src/capabilities.dart';
+export 'src/client.dart';
 export 'src/content_hub.dart';
 export 'src/gen/adapt_rules.g.dart';
 export 'src/gen/blocks.g.dart';

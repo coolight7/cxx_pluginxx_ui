@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:pluginxx_ui/pluginxx_ui.dart';
 import 'package:test/test.dart';
 
+import 'test_client.dart';
+
 class _FakeTransport implements ContentTransport {
   final StreamController<ContentChange> controller =
       StreamController<ContentChange>.broadcast();
@@ -67,6 +69,7 @@ Map<String, Object?> _doc(String text) => <String, Object?>{
 };
 
 void main() {
+  setUpAll(installDemoClient);
   group('内容运行时', () {
     late SlotCatalogue slots;
     late _FakeTransport transport;
@@ -171,22 +174,22 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['musicxx.song.name'],
+            deps: <String>['demo.song.name'],
           ),
         ),
       );
-      variables.set('musicxx.song.name', '第一首');
+      variables.set('demo.song.name', '第一首');
       final Completer<void> gate = Completer<void>();
       transport.gate = gate;
       final SlotScope scope = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       expect(transport.requests.length, 1);
-      expect(transport.requests.first.context['musicxx.song.name'], '第一首');
+      expect(transport.requests.first.context['demo.song.name'], '第一首');
 
       // 在途期间变三次
-      variables.set('musicxx.song.name', '第二首');
-      variables.set('musicxx.song.name', '第三首');
-      variables.set('musicxx.song.name', '第四首');
+      variables.set('demo.song.name', '第二首');
+      variables.set('demo.song.name', '第三首');
+      variables.set('demo.song.name', '第四首');
       await Future<void>.delayed(Duration.zero);
       expect(transport.requests.length, 1, reason: '在途时不再发新请求');
 
@@ -196,7 +199,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(transport.requests.length, 2);
-      expect(transport.requests.last.context['musicxx.song.name'], '第四首');
+      expect(transport.requests.last.context['demo.song.name'], '第四首');
       scope.dispose();
     });
 
@@ -416,13 +419,13 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['scope:musicxx.songlist.name', 'scope:musicxx.slot.args'],
+            deps: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
           ),
         ),
       );
       final SlotScope root = hub.activate(
         'slot.insert',
-        values: <String, Object?>{'scope:musicxx.songlist.name': '我的歌单'},
+        values: <String, Object?>{'scope:demo.songlist.name': '我的歌单'},
       );
       final SlotScope inner = hub.activate(
         'plugin.a.ui.inner',
@@ -436,16 +439,16 @@ void main() {
             itemId: 'plugin.b.extra',
             plugin: 'b',
             id: 'extra',
-            deps: <String>['scope:musicxx.songlist.name', 'scope:musicxx.slot.args'],
+            deps: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
           ),
         ),
       );
       await Future<void>.delayed(Duration.zero);
       final ContentRequest request = transport.requests.last;
       expect(request.itemId, 'plugin.b.extra');
-      expect(request.context['scope:musicxx.songlist.name'], '我的歌单');
+      expect(request.context['scope:demo.songlist.name'], '我的歌单');
       expect(
-        request.context['scope:musicxx.slot.args'],
+        request.context['scope:demo.slot.args'],
         <String, Object?>{'rowId': 'abc'},
       );
       root.dispose();
@@ -460,11 +463,11 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['musicxx.song.name'],
+            deps: <String>['demo.song.name'],
           ),
         ),
       );
-      variables.set('musicxx.song.name', '第一首');
+      variables.set('demo.song.name', '第一首');
       final SlotScope scope = hub.activate('slot.insert');
       await Future<void>.delayed(Duration.zero);
       transport.emit(
@@ -476,7 +479,7 @@ void main() {
             'blocks': <Object?>[
               <String, Object?>{
                 'kind': 'Text',
-                'text': '{musicxx.song.name}',
+                'text': '{demo.song.name}',
               },
             ],
           },
@@ -486,13 +489,13 @@ void main() {
       ContentEntry entry = hub.contentsOf('slot.insert').single;
       expect(hub.renderDocument(entry, scope)!.blocks.first.text.fallback, '第一首');
 
-      variables.set('musicxx.song.name', '第二首');
+      variables.set('demo.song.name', '第二首');
       await Future<void>.delayed(Duration.zero);
       entry = hub.contentsOf('slot.insert').single;
       expect(entry.rev, 1, reason: '变量变化不改 rev');
       expect(hub.renderDocument(entry, scope)!.blocks.first.text.fallback, '第二首');
       expect(transport.requests.length, 2, reason: '同时请求了一次新的结构');
-      expect(transport.requests.last.context['musicxx.song.name'], '第二首');
+      expect(transport.requests.last.context['demo.song.name'], '第二首');
       scope.dispose();
     });
 
@@ -730,7 +733,7 @@ void main() {
             itemId: 'plugin.a.row1',
             plugin: 'a',
             id: 'row1',
-            deps: <String>['musicxx.player.title'],
+            deps: <String>['demo.player.title'],
             seq: 1,
           ),
         ),
@@ -742,7 +745,7 @@ void main() {
             itemId: 'plugin.a.row2',
             plugin: 'a',
             id: 'row2',
-            deps: <String>['musicxx.player.artist'],
+            deps: <String>['demo.player.artist'],
             seq: 2,
           ),
         ),
@@ -764,11 +767,11 @@ void main() {
       expect(scope.onlyIds, <String>{'plugin.a.row2'});
 
       final int before = transport.requests.length;
-      variables.set('musicxx.player.title', '别的歌');
+      variables.set('demo.player.title', '别的歌');
       await Future<void>.delayed(Duration.zero);
       expect(transport.requests.length, before, reason: '没要的那一份的变量不订阅');
 
-      variables.set('musicxx.player.artist', '新歌手');
+      variables.set('demo.player.artist', '新歌手');
       await Future<void>.delayed(Duration.zero);
       expect(
         <String>[
@@ -915,7 +918,7 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['musicxx.player.title'],
+            deps: <String>['demo.player.title'],
           ),
         ),
       );
@@ -926,7 +929,7 @@ void main() {
             itemId: 'plugin.a.other',
             plugin: 'a',
             id: 'other',
-            deps: <String>['musicxx.player.title'],
+            deps: <String>['demo.player.title'],
           ),
         ),
       );
@@ -936,7 +939,7 @@ void main() {
 
       first.dispose();
       final int before = transport.requests.length;
-      variables.set('musicxx.player.title', '第一首');
+      variables.set('demo.player.title', '第一首');
       await Future<void>.delayed(Duration.zero);
       expect(
         <String>[
@@ -949,7 +952,7 @@ void main() {
 
       second.dispose();
       final int after = transport.requests.length;
-      variables.set('musicxx.player.title', '第二首');
+      variables.set('demo.player.title', '第二首');
       await Future<void>.delayed(Duration.zero);
       expect(transport.requests.length, after, reason: '都取消激活了，不再订阅变量');
     });

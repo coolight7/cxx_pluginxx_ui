@@ -2,7 +2,8 @@
 //
 // 绑定是**纯 JSON 变换**：在解析（parse）之前做一次，解析 / 适配 / 纯文本 / 检查
 // 都不需要认识变量。每帧才变的值不走这里，用值表达式（value_runtime.dart）。
-import 'model.dart' show TextValue, stringifyValue;
+import 'client.dart';
+import 'model.dart' show TextValue, stringifyValue, uiHostNamespace;
 import 'value_runtime.dart' show UiValueKinds;
 
 /// 绑定的结果
@@ -20,13 +21,21 @@ class BindResult {
 
 /// 是不是一个变量 id（三种前缀之一）
 ///
-/// - `musicxx.*`：主程序状态；
-/// - `scope:musicxx.*`：槽位作用域内的状态；
+/// - `<宿主命名空间>.*`：主程序状态；
+/// - `scope:<宿主命名空间>.*`：槽位作用域内的状态；
 /// - `plugin.<插件id>.*`：插件广播频道。
-bool isVariableName(String name) =>
-    name.startsWith('musicxx.') ||
-    name.startsWith('scope:musicxx.') ||
-    name.startsWith('plugin.');
+///
+/// 宿主命名空间由 `installClientDefinition` 给出；没安装时只有插件广播算变量名。
+bool isVariableName(String name) {
+  if (name.startsWith('plugin.')) {
+    return true;
+  }
+  final String host = uiHostNamespace;
+  if (host.isEmpty) {
+    return false;
+  }
+  return name.startsWith('$host.') || name.startsWith('scope:$host.');
+}
 
 /// 绑定值的来源
 class BindValues {
@@ -140,13 +149,17 @@ Object? _bind(
   if (kind is String && UiValueKinds.all.contains(kind)) {
     return raw;
   }
-  // 着色器参数：每帧求值，不参与构建期的变量替换
-  final bool keepShaderArgs = raw['kind'] == 'musicxx.Shader';
+  // 客户端块里“不参与变量绑定”的字段（例如每帧求值的参数）
+  final ClientBlockMeta? clientMeta = installedClientDefinition?.metaOf(
+    raw['kind'] is String ? raw['kind']! as String : '',
+  );
+  final List<String> noBindFields =
+      clientMeta?.noBindFields ?? const <String>[];
 
   final Map<String, Object?> out = <String, Object?>{};
   for (final MapEntry<Object?, Object?> entry in raw.entries) {
     final String key = '${entry.key}';
-    if (keepShaderArgs && key == 'args') {
+    if (noBindFields.contains(key)) {
       out[key] = entry.value;
       continue;
     }

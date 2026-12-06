@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 
 import 'gen/blocks.g.dart';
+import 'client.dart';
 import 'model.dart';
 
 const int _fallbackDividerWidth = 40;
@@ -153,6 +154,12 @@ String _alignTo(String text, int targetWidth, String align) {
 /// 单个组件 → 文本（返回 null 表示"没有内容可显示"）
 String? _itemText(ItemData item, _Ctx ctx) {
   String text(TextValue value) => ctx.text(value);
+
+  // 客户端专属块：按定义里的纯文本配方取（库不认字段含义）
+  final ClientBlockMeta? clientMeta = installedClientDefinition?.metaOf(item.kind);
+  if (null != clientMeta) {
+    return _clientBlockText(item, clientMeta, ctx);
+  }
 
   switch (item.kind) {
     case 'Text':
@@ -376,6 +383,29 @@ String _listItemLine(ListItem listItem, _Ctx ctx) {
 /// 列表块 → 纯文本：每项一行（[listItemLine]）
 ///
 /// 空列表输出 `emptyText`（没给就没有内容）；与 C++ 侧逐字节一致。
+/// 客户端专属块 → 文本：按定义里的配方取，库不认字段含义
+String? _clientBlockText(ItemData item, ClientBlockMeta meta, _Ctx ctx) {
+  switch (meta.plainText) {
+    case ClientPlainTextKind.none:
+      return null;
+    case ClientPlainTextKind.fallback:
+      return item.fallback.isEmpty ? null : item.fallback;
+    case ClientPlainTextKind.items:
+      final List<ListItem> items = item.clientListItems(meta.plainTextField);
+      if (items.isEmpty) {
+        return item.fallback.isEmpty ? null : item.fallback;
+      }
+      return <String>[for (final ListItem listItem in items) _listItemLine(listItem, ctx)]
+          .join('\n');
+    case ClientPlainTextKind.blocks:
+      final String text = _childrenText(item.clientBlocks(meta.plainTextField), ctx);
+      if (text.isNotEmpty) {
+        return text;
+      }
+      return item.fallback.isEmpty ? null : item.fallback;
+  }
+}
+
 String? _listText(ItemData item, _Ctx ctx) {
   if (item.items.isEmpty) {
     final String empty = ctx.text(item.emptyText);

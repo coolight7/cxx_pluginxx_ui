@@ -676,13 +676,137 @@ class KitDef {
   }
 }
 
+/// 客户端专属块定义（`--ext-ui`）
+///
+/// 与基础定义同一套写法，少了 `level`（统一当 `client`）；多三个本层专用的键：
+/// `adapt`（这个块不支持时的降级规则）、`flattenFrom`（`flatten` 时展开哪个字段）、
+/// `plainText`（纯文本配方）、`noBind`（不参与变量绑定的字段）。
+class ClientUiDef {
+  ClientUiDef(this.raw);
+
+  final Map<String, Object?> raw;
+
+  late final String client = _str(raw['client'], 'client');
+
+  late final List<Map<String, Object?>> blocks =
+      _list(raw['blocks'], 'blocks').map((Object? v) => _map(v, 'blocks[]')).toList();
+
+  /// 追加的枚举取值（枚举名 → 取值）
+  late final Map<String, List<String>> enums = <String, List<String>>{
+    for (final MapEntry<String, Object?> entry
+        in _map(raw['enums'] ?? <String, Object?>{}, 'enums').entries)
+      entry.key: _list(entry.value, 'enums.${entry.key}').cast<String>().toList(),
+  };
+
+  /// 组件片段（补上 `level` / `client`）
+  List<Map<String, Object?>> asBlocks() => <Map<String, Object?>>[
+    for (final Map<String, Object?> block in blocks)
+      <String, Object?>{...block, 'level': 'client', 'client': client},
+  ];
+
+  /// 适配规则片段
+  Map<String, Object?> adaptRules() => <String, Object?>{
+    for (final Map<String, Object?> block in blocks)
+      _str(block['kind'], 'blocks[].kind'): _str(block['adapt'], '${block['kind']}.adapt'),
+  };
+
+  /// 校验本层专用的键（组件/字段/枚举/样例由 [UiDef.validate] 在合并后的定义上校验）
+  void validate(UiDef merged) {
+    if (!RegExp(r'^[a-z][a-z0-9]*$').hasMatch(client)) {
+      _fail('client 只能是小写字母开头的字母数字：$client');
+    }
+    final Set<String> kinds = <String>{};
+    for (final Map<String, Object?> block in blocks) {
+      final String kind = _str(block['kind'], 'blocks[].kind');
+      if (!kinds.add(kind)) {
+        _fail('客户端组件 $kind 重复定义');
+      }
+      if (!kind.startsWith('$client.')) {
+        _fail('客户端组件 $kind 必须以 `$client.` 开头');
+      }
+      final String rule = _str(block['adapt'], '$kind.adapt');
+      if (!_adaptRuleDoc.containsKey(rule)) {
+        _fail('$kind 的适配规则 `$rule` 未定义');
+      }
+      final Map<String, String> fieldTypes = merged.blockFieldTypes[kind] ?? <String, String>{};
+      final String flattenFrom = (block['flattenFrom'] as String?) ?? '';
+      if (flattenFrom.isNotEmpty) {
+        final String? type = fieldTypes[flattenFrom];
+        if (type != 'items' && type != 'item') {
+          _fail('$kind.flattenFrom 必须是 items / item 类型的字段（现在是 `$flattenFrom`）');
+        }
+      }
+      final Object? plainText = block['plainText'];
+      if (null != plainText) {
+        final Map<String, Object?> recipe = _map(plainText, '$kind.plainText');
+        final String kind2 = _str(recipe['kind'], '$kind.plainText.kind');
+        if (!const <String>{'none', 'fallback', 'items', 'blocks'}.contains(kind2)) {
+          _fail('$kind.plainText.kind 只能是 none / fallback / items / blocks');
+        }
+        final String field = (recipe['field'] as String?) ?? '';
+        if (kind2 == 'items' && fieldTypes[field] != 'listItems') {
+          _fail('$kind.plainText.field 必须是 listItems 类型的字段（现在是 `$field`）');
+        }
+        if (kind2 == 'blocks' && fieldTypes[field] != 'items' && fieldTypes[field] != 'item') {
+          _fail('$kind.plainText.field 必须是 items / item 类型的字段（现在是 `$field`）');
+        }
+      }
+      for (final Object? name in _list(block['noBind'] ?? <Object?>[], '$kind.noBind')) {
+        if (name is! String || !fieldTypes.containsKey(name)) {
+          _fail('$kind.noBind 里的字段 `$name` 未声明');
+        }
+      }
+    }
+  }
+}
+
+/// 把客户端块定义合并进基础定义（供 [UiDef] 校验与 kit 模板校验使用）
+Map<String, Object?> _mergeClientIntoUi(
+  Map<String, Object?> base,
+  ClientUiDef client,
+) {
+  final Map<String, Object?> out = Map<String, Object?>.from(base);
+  out['blocks'] = <Object?>[
+    ...(base['blocks']! as List<Object?>),
+    ...client.asBlocks(),
+  ];
+  out['adapt'] = <String, Object?>{
+    ...(base['adapt']! as Map).cast<String, Object?>(),
+    ...client.adaptRules(),
+  };
+  final Map<String, Object?> enums = <String, Object?>{
+    for (final MapEntry<String, Object?> entry
+        in (base['enums']! as Map).cast<String, Object?>().entries)
+      entry.key: List<Object?>.from(entry.value! as List<Object?>),
+  };
+  for (final MapEntry<String, List<String>> entry in client.enums.entries) {
+    final List<Object?> values =
+        (enums[entry.key] as List<Object?>?) ?? <Object?>[];
+    for (final String value in entry.value) {
+      if (!values.contains(value)) {
+        values.add(value);
+      }
+    }
+    enums[entry.key] = values;
+  }
+  out['enums'] = enums;
+  return out;
+}
+
 /// 生成器
 class Generator {
-  Generator({required this.ui, this.extKit});
+  Generator({required this.ui, this.extKit, this.clientDef});
 
   final UiDef ui;
   final KitDef? extKit;
+
+  /// 客户端块定义（`--ext-ui`）
+  final ClientUiDef? clientDef;
+
   String namespace = 'pluginxx::ui::kit';
+
+  /// 客户端块表的 C++ 命名空间（`--blocks-namespace`）
+  String blocksNamespace = 'pluginxx::ui::gen';
   String prefix = '';
   Set<String> targets = _allTargets;
 
@@ -720,6 +844,7 @@ class Generator {
 
   void run({required bool check, bool extOnly = false, String? outDir}) {
     ui.validate();
+    clientDef?.validate(ui);
     baseKit.validate();
     extKit?.validate();
 
@@ -728,18 +853,30 @@ class Generator {
     final Map<String, String> files = <String, String>{};
     if (extOnly) {
       final String dir = outDir ?? '.';
-      // 扩展 kit 的生成物头部补上"由哪份定义产出"（`--source-note`）
-      if (targets.contains('cpp')) {
-        files['$dir/$base.g.h'] = _withSourceNote(_kitH(kit, mergedComponents(kit)));
+      if (null != clientDef) {
+        if (targets.contains('cpp')) {
+          files['$dir/$_clientBase.g.h'] = _clientBlocksH();
+        }
+        if (targets.contains('dart')) {
+          files['$dir/$_clientBase.g.dart'] = _clientBlocksDart();
+        }
+        files['$dir/$_clientBase.md'] = _clientBlocksDoc();
+        files['$dir/$_clientBase.samples.json'] = _clientSamples();
       }
-      if (targets.contains('dart')) {
-        files['$dir/$base.g.dart'] = _withSourceNote(_kitDart(kit, mergedComponents(kit)));
+      if (null != extKit) {
+        // 扩展 kit 的生成物头部补上"由哪份定义产出"（`--source-note`）
+        if (targets.contains('cpp')) {
+          files['$dir/$base.g.h'] = _withSourceNote(_kitH(kit, mergedComponents(kit)));
+        }
+        if (targets.contains('dart')) {
+          files['$dir/$base.g.dart'] = _withSourceNote(_kitDart(kit, mergedComponents(kit)));
+        }
+        if (targets.contains('js')) {
+          files['$dir/$base.js'] = _withSourceNote(_kitJs(kit, mergedComponents(kit)));
+        }
+        files['$dir/$base.md']
+            = _withSourceNote(_kitDoc(kit, mergedComponents(kit), '扩展 kit（$prefix）'));
       }
-      if (targets.contains('js')) {
-        files['$dir/$base.js'] = _withSourceNote(_kitJs(kit, mergedComponents(kit)));
-      }
-      files['$dir/$base.md']
-          = _withSourceNote(_kitDoc(kit, mergedComponents(kit), '扩展 kit（$prefix）'));
     } else {
       files['include/pluginxx/ui/gen/blocks.g.h'] = _blocksH();
       files['dart/lib/src/gen/blocks.g.dart'] = _blocksDart();
@@ -782,6 +919,251 @@ class Generator {
       file.writeAsStringSync(entry.value);
       stdout.writeln('写入 ${entry.key}');
     }
+  }
+
+  // ---------- 客户端专属块 ----------
+
+  String get _clientBase => prefix.isEmpty ? 'client_blocks' : '${prefix}_ui_blocks';
+
+  String get _clientHeader {
+    final String source = sourceNote.isEmpty
+        ? 'schema/ui.def.json + 客户端块定义'
+        : 'schema/ui.def.json + 客户端块定义（$sourceNote）';
+    return '// 本文件由 tools/gen_ui.dart 生成，请勿手工修改。\n'
+        '// 定义来源：$source\n';
+  }
+
+  String _clientPlainTextExpr(Map<String, Object?> block) {
+    final Object? recipe = block['plainText'];
+    if (null == recipe) {
+      return 'ClientPlainTextKind.fallback';
+    }
+    final Map<String, Object?> map = _map(recipe, 'plainText');
+    return 'ClientPlainTextKind.${map['kind']}';
+  }
+
+  String _clientPlainTextField(Map<String, Object?> block) {
+    final Object? recipe = block['plainText'];
+    if (null == recipe) {
+      return '';
+    }
+    return (_map(recipe, 'plainText')['field'] as String?) ?? '';
+  }
+
+  String _clientBlocksH() {
+    final StringBuffer out = StringBuffer()
+      ..writeln(_clientHeader)
+      ..writeln('#pragma once')
+      ..writeln()
+      ..writeln('// 客户端专属块：组件名、降级规则、展开哪个字段、纯文本配方。')
+      ..writeln('// 字段解析与回写由客户端自己注册（见 pluginxx/ui/client.h）。')
+      ..writeln()
+      ..writeln('#include <pluginxx/ui/client.h>')
+      ..writeln()
+      ..writeln('#include <cstddef>')
+      ..writeln('#include <string_view>')
+      ..writeln();
+    final List<String> parts = blocksNamespace.split('::');
+    for (final String part in parts) {
+      out.writeln('namespace $part {');
+    }
+    out
+      ..writeln()
+      ..writeln('/// 客户端命名空间（能力名 / 变量名 / 块名前缀）')
+      ..writeln('inline constexpr std::string_view kClientNamespace = "${clientDef!.client}";')
+      ..writeln()
+      ..writeln('/// 字段声明（解析与回写按它来）')
+      ..writeln('inline constexpr pluginxx::ui::ClientFieldMeta kClientFields[] = {');
+    for (final Map<String, Object?> block in clientDef!.blocks) {
+      out.writeln('    // ${block['kind']}');
+      for (final Object? field in _list(block['fields'] ?? <Object?>[], 'fields')) {
+        final Map<String, Object?> map = _map(field, 'field');
+        final String name = map['name']! as String;
+        final String type = map['type']! as String;
+        final String enumName = type.startsWith('enum:') ? type.substring(5) : '';
+        final String def = map.containsKey('default') ? '${map['default']}' : '';
+        out.writeln('    {"$name", "$type", "$enumName", "$def"},');
+      }
+    }
+    out
+      ..writeln('};')
+      ..writeln()
+      ..writeln('/// 客户端专属块（顺序与定义文件一致）')
+      ..writeln('inline constexpr pluginxx::ui::ClientBlockMeta kClientBlocks[] = {');
+    int offset = 0;
+    for (final Map<String, Object?> block in clientDef!.blocks) {
+      final String kind = block['kind']! as String;
+      final String rule = block['adapt']! as String;
+      final String flattenFrom = (block['flattenFrom'] as String?) ?? '';
+      final String plainText = _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
+      final String plainTextField = _clientPlainTextField(block);
+      final String noBind = ((block['noBind'] as List<Object?>?) ?? <Object?>[]).join(',');
+      final int count = _list(block['fields'] ?? <Object?>[], 'fields').length;
+      out.writeln(
+        '    {"$kind", "${clientDef!.client}", pluginxx::ui::AdaptRule::${_pascal(rule)}, '
+        '"$flattenFrom", pluginxx::ui::ClientPlainTextKind::${_pascal(plainText)}, '
+        '"$plainTextField", "$noBind", kClientFields + $offset, $count},',
+      );
+      offset += count;
+    }
+    out
+      ..writeln('};')
+      ..writeln('inline constexpr std::size_t kClientBlockCount =')
+      ..writeln('    sizeof(kClientBlocks) / sizeof(kClientBlocks[0]);');
+    if (clientDef!.enums.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('/// 追加的枚举取值（枚举名 / 取值）')
+        ..writeln('inline constexpr pluginxx::ui::ClientEnumValue kClientEnums[] = {');
+      for (final MapEntry<String, List<String>> entry in clientDef!.enums.entries) {
+        for (final String value in entry.value) {
+          out.writeln('    {"${entry.key}", "$value"},');
+        }
+      }
+      out
+        ..writeln('};')
+        ..writeln('inline constexpr std::size_t kClientEnumCount =')
+        ..writeln('    sizeof(kClientEnums) / sizeof(kClientEnums[0]);');
+    }
+    out.writeln();
+    for (int i = parts.length - 1; i >= 0; i--) {
+      out.writeln('} // namespace ${parts[i]}');
+    }
+    return out.toString();
+  }
+
+  String _clientBlocksDart() {
+    final StringBuffer out = StringBuffer()
+      ..writeln(_clientHeader)
+      ..writeln('// 客户端专属块：命名空间、组件表、追加的枚举取值。')
+      ..writeln()
+      ..writeln("import 'package:pluginxx_ui/pluginxx_ui.dart';")
+      ..writeln()
+      ..writeln('/// 客户端命名空间（能力名 / 变量名 / 块名前缀）')
+      ..writeln("const String kClientNamespace = '${clientDef!.client}';")
+      ..writeln()
+      ..writeln('/// 客户端专属块（顺序与定义文件一致）')
+      ..writeln('const List<ClientBlockMeta> kClientBlocks = <ClientBlockMeta>[');
+    for (final Map<String, Object?> block in clientDef!.blocks) {
+      final String kind = block['kind']! as String;
+      final String rule = block['adapt']! as String;
+      final String flattenFrom = (block['flattenFrom'] as String?) ?? '';
+      final String plainText = _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
+      final String plainTextField = _clientPlainTextField(block);
+      final List<Object?> noBind = (block['noBind'] as List<Object?>?) ?? <Object?>[];
+      out
+        ..writeln('  ClientBlockMeta(')
+        ..writeln("    kind: '$kind',")
+        ..writeln("    client: '${clientDef!.client}',")
+        ..writeln('    rule: AdaptRule.$rule,');
+      if (flattenFrom.isNotEmpty) {
+        out.writeln("    flattenFrom: '$flattenFrom',");
+      }
+      if (plainText != 'fallback') {
+        out.writeln('    plainText: ClientPlainTextKind.$plainText,');
+      }
+      if (plainTextField.isNotEmpty) {
+        out.writeln("    plainTextField: '$plainTextField',");
+      }
+      if (noBind.isNotEmpty) {
+        out.writeln(
+          '    noBindFields: <String>[${noBind.map((Object? v) => "'$v'").join(', ')}],',
+        );
+      }
+      final List<Object?> fields = _list(block['fields'] ?? <Object?>[], 'fields');
+      if (fields.isNotEmpty) {
+        out.writeln('    fields: <ClientFieldMeta>[');
+        for (final Object? field in fields) {
+          final Map<String, Object?> map = _map(field, 'field');
+          final String name = map['name']! as String;
+          final String type = map['type']! as String;
+          final String enumName = type.startsWith('enum:') ? type.substring(5) : '';
+          final String def = map.containsKey('default') ? '${map['default']}' : '';
+          out.write("      ClientFieldMeta(name: '$name', type: '$type'");
+          if (enumName.isNotEmpty) {
+            out.write(", enumName: '$enumName'");
+          }
+          if (def.isNotEmpty) {
+            out.write(", def: '$def'");
+          }
+          out.writeln('),');
+        }
+        out.writeln('    ],');
+      }
+      out.writeln('  ),');
+    }
+    out.writeln('];');
+    if (clientDef!.enums.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('/// 追加的枚举取值（枚举名 → 取值）')
+        ..writeln('const Map<String, List<String>> kClientEnums = <String, List<String>>{');
+      for (final MapEntry<String, List<String>> entry in clientDef!.enums.entries) {
+        final String values = entry.value.map((String v) => "'$v'").join(', ');
+        out.writeln("  '${entry.key}': <String>[$values],");
+      }
+      out.writeln('};');
+    }
+    return out.toString();
+  }
+
+  String _clientBlocksDoc() {
+    final String note = sourceNote.isEmpty ? '' : '\n> 定义来源：`$sourceNote`';
+    final StringBuffer out = StringBuffer()
+      ..writeln('# ${clientDef!.client} 客户端专属块')
+      ..writeln()
+      ..writeln('> 本文件由 `tools/gen_ui.dart` 生成，请勿手工修改。$note')
+      ..writeln()
+      ..writeln('这些块只属于 `${clientDef!.client}`：其它客户端遇到它们会整块忽略（不是“不支持”，'
+          '而是不属于自己）。字段解析与回写由客户端的代码提供，本表只说明词汇与降级方式。')
+      ..writeln()
+      ..writeln('| 块 | 不支持时的降级 | 展开字段 | 纯文本配方 |')
+      ..writeln('|---|---|---|---|');
+    for (final Map<String, Object?> block in clientDef!.blocks) {
+      final String kind = block['kind']! as String;
+      final String rule = block['adapt']! as String;
+      final String flattenFrom = (block['flattenFrom'] as String?) ?? '—';
+      final String plainText = _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
+      final String plainTextField = _clientPlainTextField(block);
+      final String recipe = plainTextField.isEmpty ? plainText : '$plainText（$plainTextField）';
+      out.writeln('| `$kind` | $rule | $flattenFrom | $recipe |');
+    }
+    for (final Map<String, Object?> block in clientDef!.blocks) {
+      final String kind = block['kind']! as String;
+      final String doc = (block['doc'] as String?) ?? '';
+      out
+        ..writeln()
+        ..writeln('## `$kind`')
+        ..writeln();
+      if (doc.isNotEmpty) {
+        out
+          ..writeln(doc)
+          ..writeln();
+      }
+      out
+        ..writeln('| 字段 | 类型 | 必填 | 默认值 |')
+        ..writeln('|---|---|---|---|');
+      for (final Object? field in _list(block['fields'] ?? <Object?>[], '$kind.fields')) {
+        final Map<String, Object?> map = _map(field, '$kind.field');
+        final String name = map['name']! as String;
+        final String type = map['type']! as String;
+        final bool required = map['required'] == true;
+        final String def = map.containsKey('default') ? '${map['default']}' : '—';
+        out.writeln('| `$name` | $type | ${required ? '是' : '否'} | $def |');
+      }
+    }
+    return out.toString();
+  }
+
+  String _clientSamples() {
+    final List<Object?> samples = <Object?>[
+      for (final Map<String, Object?> block in clientDef!.blocks)
+        if (null != block['sample']) block['sample']!,
+    ];
+    return jsonEncode(<String, Object?>{
+      'title': '${clientDef!.client} blocks',
+      'blocks': samples,
+    });
   }
 
   // ---------- C++ ----------
@@ -1622,9 +2004,11 @@ const String _jsExpander = r'''
 void main(List<String> args) {
   bool check = false;
   String? extKitPath;
+  String? extUiPath;
   String prefix = '';
   String? outDir;
   String namespace = 'pluginxx::ui::kit';
+  String blocksNamespace = 'pluginxx::ui::gen';
   String sourceNote = '';
   Set<String> targets = _allTargets;
   for (int i = 0; i < args.length; i++) {
@@ -1633,6 +2017,10 @@ void main(List<String> args) {
         check = true;
       case '--ext-kit':
         extKitPath = args[++i];
+      case '--ext-ui':
+        extUiPath = args[++i];
+      case '--blocks-namespace':
+        blocksNamespace = args[++i];
       case '--source-note':
         sourceNote = args[++i];
       case '--prefix':
@@ -1661,18 +2049,29 @@ void main(List<String> args) {
     }
   }
   try {
-    final UiDef ui = UiDef(_readJson('schema/ui.def.json'));
+    final Map<String, Object?> baseRaw = _readJson('schema/ui.def.json');
+    final ClientUiDef? client =
+        extUiPath == null ? null : ClientUiDef(_readJson(extUiPath));
+    final UiDef ui =
+        UiDef(null == client ? baseRaw : _mergeClientIntoUi(baseRaw, client));
     final KitDef? ext = extKitPath == null ? null : KitDef(_readJson(extKitPath), ui);
     // 没给 --source-note 时退回定义文件名（不带目录，避免把本机绝对路径写进生成物）
     final String note = sourceNote.isNotEmpty
         ? sourceNote
-        : (extKitPath == null ? '' : Uri.file(extKitPath).pathSegments.last);
-    Generator(ui: ui, extKit: ext)
+        : (extKitPath != null
+              ? Uri.file(extKitPath).pathSegments.last
+              : (extUiPath == null ? '' : Uri.file(extUiPath).pathSegments.last));
+    Generator(ui: ui, extKit: ext, clientDef: client)
       ..namespace = namespace
+      ..blocksNamespace = blocksNamespace
       ..prefix = prefix
       ..targets = targets
       ..sourceNote = note
-      ..run(check: check, extOnly: null != ext, outDir: outDir);
+      ..run(
+        check: check,
+        extOnly: null != ext || null != client,
+        outDir: outDir,
+      );
   } on DefProblem catch (error) {
     stderr.writeln(error.message);
     exitCode = 1;

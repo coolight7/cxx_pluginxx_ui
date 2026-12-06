@@ -4,6 +4,7 @@
 // 不使用任何语言相关文案，数值一律走 detail::formatNumber。
 #include "pluginxx/ui/plain_text.h"
 
+#include "pluginxx/ui/client.h"
 #include "pluginxx/ui/display_width.h"
 #include "pluginxx/ui/parse.h"
 
@@ -264,10 +265,62 @@ std::string controlValueText(const Item& item, const Ctx& ctx) {
     return raw;
 }
 
+/// 客户端专属块 → 文本：按定义里的配方取，库不认字段含义
+bool clientBlockText(const Item& item, const ClientBlockMeta& meta, const Ctx& ctx,
+                     std::string& out) {
+    switch (meta.plainText) {
+        case ClientPlainTextKind::None:
+            return false;
+        case ClientPlainTextKind::Fallback:
+            if (item.fallback.empty()) {
+                return false;
+            }
+            out = item.fallback;
+            return true;
+        case ClientPlainTextKind::Items: {
+            const std::vector<ListItem>& listItems = item.clientListItems(meta.plainTextField);
+            if (listItems.empty()) {
+                if (item.fallback.empty()) {
+                    return false;
+                }
+                out = item.fallback;
+                return true;
+            }
+            std::string body;
+            for (const ListItem& listItem : listItems) {
+                if (!body.empty()) {
+                    body.push_back('\n');
+                }
+                body.append(listItemLine(listItem, ctx));
+            }
+            out = std::move(body);
+            return true;
+        }
+        case ClientPlainTextKind::Blocks: {
+            std::string body = childrenText(item.clientBlocks(meta.plainTextField), ctx);
+            if (body.empty()) {
+                if (item.fallback.empty()) {
+                    return false;
+                }
+                out = item.fallback;
+                return true;
+            }
+            out = std::move(body);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
     const auto text = [&](const TextValue& value) {
         return ctx.text(value);
     };
+
+    // 客户端专属块：按定义里的纯文本配方取（库不认字段含义）
+    if (const ClientBlockMeta* meta = clientDefinition().metaOf(item.kind); meta != nullptr) {
+        return clientBlockText(item, *meta, ctx, out);
+    }
 
     if (item.kind == "ListViewBase" || item.kind == "ListView") {
         if (item.items.empty()) {

@@ -1,6 +1,7 @@
 // 组件描述解析与序列化（JSON ↔ 规范模型）
 #include "pluginxx/ui/parse.h"
 
+#include "pluginxx/ui/client.h"
 #include "pluginxx/ui/gen/blocks.g.h"
 
 #include <utilxx_base/json.h>
@@ -91,6 +92,11 @@ std::string jsonText(const Json& value) {
 void ParseReport::warn(std::string message) {
     warnings.push_back(std::move(message));
 }
+
+// 客户端块字段的解析与回写（定义在序列化部分之后，那里能用到全部工具）
+void parseClientFields(const ClientBlockMeta& meta, const Json& json, Item& item,
+                       const Limits& limits, ParseReport* report, int depth);
+void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out);
 
 namespace {
 
@@ -676,10 +682,16 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         return item;
     }
 
-    const std::string_view canonical = canonicalKind(fieldString(json, "kind"));
+    const std::string rawKind(fieldString(json, "kind"));
+    const ClientDefinition& client = clientDefinition();
+    const ClientBlockMeta* clientMeta = client.metaOf(rawKind);
+    const std::string_view canonical =
+        clientMeta != nullptr ? clientMeta->kind : canonicalKind(rawKind);
     if (canonical.empty()) {
-        item.kind     = "Text";
+        item.kind     = rawKind.empty() ? "Text" : rawKind;
         item.known    = false;
+        // 别的客户端的块：整块忽略（不是“本客户端不支持”），不参与降级
+        item.foreign  = client.isForeign(rawKind);
         item.fallback = fieldString(json, "fallback");
         return item;
     }
@@ -703,6 +715,12 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         item.text.fallback.size() > ctx.limits->maxTextBytes) {
         item.text.fallback = clampTextBytes(item.text.fallback, ctx.limits->maxTextBytes);
         ctx.truncate("文本超过长度上限，已截断");
+    }
+
+    // 客户端专属块：公共字段已经写好，其余字段按定义里的字段表解析
+    if (clientMeta != nullptr) {
+        parseClientFields(*clientMeta, json, item, *ctx.limits, ctx.report, depth);
+        return item;
     }
 
     if (canonical == "Text") {
@@ -1151,6 +1169,13 @@ bool isKnownBlock(const std::string_view kind) {
 }
 
 std::string_view canonicalKind(const std::string_view kind) {
+    if (kind.empty()) {
+        return {};
+    }
+    // 客户端块优先（它由客户端定义提供）
+    if (const ClientBlockMeta* client = clientDefinition().metaOf(kind); client != nullptr) {
+        return client->kind;
+    }
     const BlockMeta* meta = findBlockMeta(kind);
     return meta != nullptr ? meta->kind : std::string_view{};
 }
@@ -1422,7 +1447,10 @@ Json dumpBlockImpl(const Item& item) {
         }
     };
 
-    if (item.kind == "Text") {
+    // 客户端专属块：字段按定义里的字段表回写
+    if (const ClientBlockMeta* meta = clientDefinition().metaOf(item.kind); meta != nullptr) {
+        dumpClientFields(*meta, item, out);
+    } else if (item.kind == "Text") {
         putText(item.text);
         out["type"] = item.textType;
         out["color"] = item.color;
@@ -2000,6 +2028,173 @@ Json dumpBlockImpl(const Item& item) {
 
 } // namespace
 
+// ===== 客户端块字段（按定义里的字段表） =====
+
+namespace {
+
+/// 枚举取值（vector 形态的 `fieldEnum`）
+std::string enumOfValues(const Json& json, const std::string_view key,
+                         const std::vector<std::string>& values,
+                         const std::string_view fallback) {
+    std::vector<std::string_view> views;
+    views.reserve(values.size());
+    for (const std::string& value : values) {
+        views.push_back(value);
+    }
+    return fieldEnum(json, key, views.data(), views.size(), fallback);
+}
+
+} // namespace
+
+void parseClientFields(const ClientBlockMeta& meta, const Json& json, Item& item,
+                       const Limits& limits, ParseReport* report, const int depth) {
+    const Ctx ctx{&limits, report};
+    const ClientDefinition& client = clientDefinition();
+    for (std::size_t i = 0; i < meta.fieldCount; ++i) {
+        const ClientFieldMeta& field = meta.fields[i];
+        const std::string name(field.name);
+        const std::string what = std::string(meta.kind) + "." + name;
+        const std::string_view type = field.type;
+        ClientField out;
+        if (type == "text") {
+            out.type = ClientFieldType::Text;
+            out.text = textValueOf(json[field.name]);
+        } else if (type == "string") {
+            out.type = ClientFieldType::String;
+            out.str  = fieldString(json, field.name);
+        } else if (type == "color") {
+            out.type = ClientFieldType::String;
+            out.str  = enumOfValues(json, field.name,
+                                    client.enumValues("color", baseEnumValues("color")),
+                                    field.def.empty() ? "normal" : field.def);
+        } else if (type.rfind("enum:", 0) == 0) {
+            const std::string enumName(type.substr(5));
+            out.type = ClientFieldType::String;
+            out.str  = enumOfValues(json, field.name,
+                                    client.enumValues(enumName, baseEnumValues(enumName)),
+                                    field.def);
+        } else if (type == "bool") {
+            out.type = ClientFieldType::Bool;
+            out.flag = fieldBool(json, field.name, field.def == "true");
+        } else if (type == "int" || type == "float") {
+            out.type   = ClientFieldType::Number;
+            out.number = fieldNumber(json, field.name,
+                                     std::strtod(std::string(field.def).c_str(), nullptr));
+        } else if (type == "size") {
+            if (!json.contains(field.name)) {
+                continue;
+            }
+            out.type = ClientFieldType::Size;
+            out.size = sizeValueOf(json[field.name], ctx.report, what);
+        } else if (type == "edges") {
+            if (!json.contains(field.name)) {
+                continue;
+            }
+            out.type  = ClientFieldType::Edges;
+            out.edges = edgesOf(json[field.name], ctx.report, what);
+        } else if (type == "action") {
+            out.type   = ClientFieldType::Action;
+            out.action = actionOf(json[field.name]);
+        } else if (type == "value" || type == "json") {
+            if (!json.contains(field.name)) {
+                continue;
+            }
+            out.type = type == "value" ? ClientFieldType::Value : ClientFieldType::Json;
+            out.str  = jsonText(json[field.name]);
+        } else if (type == "items") {
+            out.type   = ClientFieldType::Blocks;
+            out.blocks = parseChildren(json[field.name], ctx, depth, what);
+        } else if (type == "item") {
+            out.type   = ClientFieldType::Blocks;
+            out.blocks = parseSingleChildAt(json, ctx, depth, name, what);
+        } else if (type == "listItems") {
+            out.type      = ClientFieldType::ListItems;
+            out.listItems = listItemsOf(json[field.name], ctx, what);
+        } else if (type == "menuItems") {
+            out.type      = ClientFieldType::MenuItems;
+            out.menuItems = menuItemsOf(json[field.name], ctx, what);
+        } else {
+            ctx.warn("客户端块 " + what + " 的字段类型 `" + std::string(type) +
+                     "` 不认识，已忽略");
+            continue;
+        }
+        item.client[name] = std::move(out);
+    }
+}
+
+void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out) {
+    for (std::size_t i = 0; i < meta.fieldCount; ++i) {
+        const ClientFieldMeta& field = meta.fields[i];
+        const std::string name(field.name);
+        const std::string_view type = field.type;
+        const auto it = item.client.find(field.name);
+        if (it == item.client.end()) {
+            continue;
+        }
+        const ClientField& value = it->second;
+        if (type == "text") {
+            if (!value.text.empty()) {
+                out[name] = textValueToJson(value.text);
+            }
+        } else if (type == "string" || type == "color" || type.rfind("enum:", 0) == 0) {
+            if (!value.str.empty() && value.str != field.def) {
+                out[name] = value.str;
+            }
+        } else if (type == "bool") {
+            const bool def = field.def == "true";
+            if (value.flag != def) {
+                out[name] = value.flag;
+            }
+        } else if (type == "int" || type == "float") {
+            const double def = std::strtod(std::string(field.def).c_str(), nullptr);
+            if (value.number != def) {
+                out[name] = value.number;
+            }
+        } else if (type == "size") {
+            if (!value.size.isAuto()) {
+                out[name] = sizeValueToJson(value.size);
+            }
+        } else if (type == "edges") {
+            out[name] = edgesToJson(value.edges);
+        } else if (type == "action") {
+            if (!value.action.empty()) {
+                out[name] = actionToJson(value.action);
+            }
+        } else if (type == "value" || type == "json") {
+            if (!value.str.empty()) {
+                try {
+                    out[name] = Json::parse(value.str);
+                } catch (...) {
+                }
+            }
+        } else if (type == "items") {
+            if (!value.blocks.empty()) {
+                out[name] = dumpBlocks(value.blocks);
+            }
+        } else if (type == "item") {
+            if (!value.blocks.empty()) {
+                out[name] = dumpBlockImpl(value.blocks.front());
+            }
+        } else if (type == "listItems") {
+            if (!value.listItems.empty()) {
+                Json array = Json::array();
+                for (const ListItem& listItem : value.listItems) {
+                    array.push_back(dumpListItemImpl(listItem));
+                }
+                out[name] = std::move(array);
+            }
+        } else if (type == "menuItems") {
+            if (!value.menuItems.empty()) {
+                Json array = Json::array();
+                for (const MenuItem& menuItem : value.menuItems) {
+                    array.push_back(dumpMenuItemImpl(menuItem));
+                }
+                out[name] = std::move(array);
+            }
+        }
+    }
+}
+
 Json dumpItem(const Item& item) {
     return dumpBlockImpl(item);
 }
@@ -2191,6 +2386,28 @@ Action parseAction(const utilxx_base::Json& json) {
 /// 动作 → JSON（空动作输出 null）
 utilxx_base::Json dumpAction(const Action& action) {
     return actionToJson(action);
+}
+
+// ===== 值 → JSON（客户端回写自己的块时用） =====
+
+utilxx_base::Json dumpTextValue(const TextValue& value) {
+    return textValueToJson(value);
+}
+
+utilxx_base::Json dumpSizeValue(const SizeValue& value) {
+    return sizeValueToJson(value);
+}
+
+utilxx_base::Json dumpEdges(const Edges& edges) {
+    return edgesToJson(edges);
+}
+
+utilxx_base::Json dumpListItem(const ListItem& listItem) {
+    return dumpListItemImpl(listItem);
+}
+
+utilxx_base::Json dumpMenuItem(const MenuItem& menuItem) {
+    return dumpMenuItemImpl(menuItem);
 }
 
 } // namespace ui

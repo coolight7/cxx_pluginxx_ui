@@ -3,6 +3,7 @@
 // 规则表来自生成的 adapt_rules.g.dart（源：schema/ui.def.json 的 adapt 段）；
 // 保证适配结果只包含客户端声明支持的组件，最多降到 Text。
 import 'capabilities.dart';
+import 'client.dart';
 import 'gen/adapt_rules.g.dart';
 import 'model.dart';
 import 'plain_text.dart';
@@ -75,8 +76,16 @@ ItemData _degradeToText(ItemData source, String text,
 ///
 /// 容器的子块一般放在 [ItemData.children]；`musicxx.AdaptLayout` 是例外，它把两套内容放在
 /// `columnBody` / `rowBody` 里，描述约定“不支持它的客户端用横屏那一套”，所以展开 `rowBody`。
-List<ItemData> _flattenChildrenOf(ItemData item) =>
-    'musicxx.AdaptLayout' == item.kind ? item.rowBody : item.children;
+List<ItemData> _flattenChildrenOf(ItemData item) {
+  final ClientBlockMeta? meta = installedClientDefinition?.metaOf(item.kind);
+  if (null != meta && meta.flattenFrom.isNotEmpty) {
+    return item.clientBlocks(meta.flattenFrom);
+  }
+  if ('musicxx.AdaptLayout' == item.kind) {
+    return item.rowBody;
+  }
+  return item.children;
+}
 
 /// 除了 `children` 之外还装着块的地方：`musicxx.AdaptLayout` 的四套 body 与列表项的 `custom`
 ///
@@ -96,6 +105,15 @@ void _adaptNestedBlocks(
     node.rowBody = adaptAll(node.rowBody);
     node.columnSecondBody = adaptAll(node.columnSecondBody);
     node.rowSecondBody = adaptAll(node.rowSecondBody);
+  }
+  // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
+  if (node.client.isNotEmpty) {
+    for (final String key in node.client.keys.toList()) {
+      final Object? value = node.client[key];
+      if (value is List<ItemData> && value.isNotEmpty) {
+        node.client[key] = adaptAll(value);
+      }
+    }
   }
   if (node.items.isNotEmpty) {
     node.items = <ListItem>[
@@ -143,6 +161,12 @@ List<ItemData> _adaptItem(
   final List<ItemData> out = <ItemData>[];
   if (depth > _maxAdaptDepth) {
     report?.note('降级层数超过上限，`${item.kind}` 被丢弃');
+    return out;
+  }
+
+  // 别的客户端的块：不是“本客户端不支持”，整块忽略（不画、不留提示）
+  if (item.foreign) {
+    report?.note('忽略其它客户端的块 `${item.kind}`');
     return out;
   }
 
@@ -203,7 +227,8 @@ List<ItemData> _adaptItem(
     return out;
   }
 
-  switch (kAdaptRules[item.kind] ?? AdaptRule.terminal) {
+  final AdaptRule? clientRule = installedClientDefinition?.metaOf(item.kind)?.rule;
+  switch (clientRule ?? kAdaptRules[item.kind] ?? AdaptRule.terminal) {
     case AdaptRule.terminal:
       // 收敛终点：即使能力表里没写也保留
       out.add(item);

@@ -76,6 +76,7 @@ find_package(cxx_utilxx_base REQUIRED)
 
 set(_CXX_PLUGINXX_UI_SOURCES
   src/adapt.cpp
+  src/client.cpp
   src/expr.cpp
   src/item.cpp
   src/kit_runtime.cpp
@@ -138,6 +139,7 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
   add_executable(cxx_pluginxx_ui_tests
     tests/test_main.cpp
     tests/test_parse.cpp
+    tests/test_client.cpp
     tests/test_adapt.cpp
     tests/test_plain_text.cpp
     tests/test_kit.cpp
@@ -153,6 +155,12 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
     PLUGINXX_UI_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
   )
   target_link_libraries(cxx_pluginxx_ui_tests PRIVATE cxx_pluginxx_ui_static cxx_utilxx_base_static fmt::fmt)
+  if (XX_IS_MSVC_D)
+    # Windows 的默认线程栈是 1 MB（Linux/macOS 是 8 MB），而解析是递归的：
+    # 每个层级要在栈上放一个 Item（约 14 KB），Debug 下每层约 68 KB。
+    # 用例里有 20 层嵌套，1 MB 栈在 Windows 上会直接栈溢出，这里与其它平台取齐。
+    target_link_options(cxx_pluginxx_ui_tests PRIVATE /STACK:8388608)
+  endif ()
   if (NOT XX_IS_MSVC_D)
     set_target_properties(cxx_pluginxx_ui_tests PROPERTIES INSTALL_RPATH "\$ORIGIN")
   endif ()

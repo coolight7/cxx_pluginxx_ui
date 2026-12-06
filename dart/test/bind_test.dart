@@ -1,15 +1,18 @@
 import 'package:pluginxx_ui/pluginxx_ui.dart';
 import 'package:test/test.dart';
 
+import 'test_client.dart';
+
 void main() {
+  setUpAll(installDemoClient);
   group('绑定', () {
     test('对象形态的变量绑定', () {
       final BindResult result = bindVariables(<String, Object?>{
-        'name': <String, Object?>{'var': 'musicxx.song.name'},
-        'volume': <String, Object?>{'var': 'musicxx.player.volume'},
+        'name': <String, Object?>{'var': 'demo.song.name'},
+        'volume': <String, Object?>{'var': 'demo.player.volume'},
       }, <String, Object?>{
-        'musicxx.song.name': '晴天',
-        'musicxx.player.volume': 72,
+        'demo.song.name': '晴天',
+        'demo.player.volume': 72,
       });
       expect(result.value, <String, Object?>{
         'name': '晴天',
@@ -20,12 +23,12 @@ void main() {
 
     test('取不到值时用 default；没有 default 就删掉这个键', () {
       final BindResult result = bindVariables(<String, Object?>{
-        'a': <String, Object?>{'var': 'musicxx.song.name', 'default': '未知'},
-        'b': <String, Object?>{'var': 'musicxx.song.artist'},
+        'a': <String, Object?>{'var': 'demo.song.name', 'default': '未知'},
+        'b': <String, Object?>{'var': 'demo.song.artist'},
         'c': 1,
       }, <String, Object?>{});
       expect(result.value, <String, Object?>{'a': '未知', 'c': 1});
-      expect(result.missing, <String>['musicxx.song.artist']);
+      expect(result.missing, <String>['demo.song.artist']);
     });
 
     test('unit: percent 换成 {"percent": n}', () {
@@ -39,16 +42,16 @@ void main() {
 
     test('字符串插值、转义与含 args 的占位', () {
       final BindResult result = bindVariables(<String, Object?>{
-        'text': '正在播放 {musicxx.song.name}',
-        'escaped': r'字面量 \{musicxx.song.name} 与反斜杠 \\',
+        'text': '正在播放 {demo.song.name}',
+        'escaped': r'字面量 \{demo.song.name} 与反斜杠 \\',
         'args': '{n} 首歌',
         'unknown': 'a {foo} b',
       }, <String, Object?>{
-        'musicxx.song.name': '晴天',
+        'demo.song.name': '晴天',
       }, args: <String, Object?>{'n': 3});
       expect(result.value, <String, Object?>{
         'text': '正在播放 晴天',
-        'escaped': '字面量 {musicxx.song.name} 与反斜杠 \\',
+        'escaped': '字面量 {demo.song.name} 与反斜杠 \\',
         'args': '3 首歌',
         'unknown': 'a  b',
       });
@@ -58,19 +61,19 @@ void main() {
     test('值表达式节点原样保留，着色器参数不绑定', () {
       final Map<String, Object?> node = <String, Object?>{
         'kind': 'smooth',
-        'of': <String, Object?>{'kind': 'source', 'name': 'musicxx.spectrum.level'},
+        'of': <String, Object?>{'kind': 'source', 'name': 'demo.spectrum.level'},
       };
       final BindResult result = bindVariables(<String, Object?>{
-        'kind': 'musicxx.Shader',
-        'args': <String, Object?>{'uName': <String, Object?>{'var': 'musicxx.song.name'}},
+        'kind': 'demo.Shader',
+        'args': <String, Object?>{'uName': <String, Object?>{'var': 'demo.song.name'}},
         'values': node,
-        'visible': <String, Object?>{'var': 'musicxx.player.playing'},
-      }, <String, Object?>{'musicxx.player.playing': true});
+        'visible': <String, Object?>{'var': 'demo.player.playing'},
+      }, <String, Object?>{'demo.player.playing': true});
       final Map<String, Object?> out = result.value! as Map<String, Object?>;
       expect(out['values'], same(node));
       expect(
         (out['args']! as Map<String, Object?>)['uName'],
-        <String, Object?>{'var': 'musicxx.song.name'},
+        <String, Object?>{'var': 'demo.song.name'},
       );
       expect(out['visible'], isTrue);
     });
@@ -89,10 +92,10 @@ void main() {
       final TextValue value = bindTextValue(
         const TextValue(
           key: '',
-          fallback: '共 {n} 首：{musicxx.song.name}',
+          fallback: '共 {n} 首：{demo.song.name}',
           args: <String, Object?>{'n': 3},
         ),
-        <String, Object?>{'musicxx.song.name': '晴天'},
+        <String, Object?>{'demo.song.name': '晴天'},
       );
       expect(value.resolve(), '共 3 首：晴天');
     });

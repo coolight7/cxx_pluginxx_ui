@@ -2,6 +2,7 @@
 #include "pluginxx/ui/adapt.h"
 
 #include "pluginxx/ui/gen/adapt_rules.g.h"
+#include "pluginxx/ui/client.h"
 #include "pluginxx/ui/plain_text.h"
 
 #include <cstddef>
@@ -78,13 +79,20 @@ Item degradeToText(const Item& item, const std::string& text, const bool mono,
 
 /// `flatten` 要展开的子块
 ///
-/// 容器的子块一般在 `children`；`musicxx.AdaptLayout` 把两套内容放在 `columnBody` / `rowBody`，
-/// 描述约定“不支持它的客户端用横屏那一套”，所以展开 `rowBody`。
+/// 容器的子块一般在 `children`；客户端块可以声明 `flattenFrom`（例如把两套内容放在
+/// 不同字段里的块，降级时展开其中一套）。
 const std::vector<Item>& flattenChildrenOf(const Item& item) {
+    if (const ClientBlockMeta* meta = clientDefinition().metaOf(item.kind); meta != nullptr) {
+        if (!meta->flattenFrom.empty()) {
+            return item.clientBlocks(meta->flattenFrom);
+        }
+    }
+    // 基础表里的 `musicxx.AdaptLayout` 还没搬到客户端定义：描述约定“不支持它的客户端
+    // 用横屏那一套”，所以展开 `rowBody`
     return item.kind == "musicxx.AdaptLayout" ? item.rowBody : item.children;
 }
 
-/// 除了 `children` 之外还装着块的地方：`musicxx.AdaptLayout` 的四套 body 与列表项的 `custom`
+/// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
 ///
 /// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
 /// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
@@ -94,6 +102,13 @@ void adaptNestedBlocks(Item& node, const Capabilities& caps, AdaptReport* report
             blocks = adaptList(blocks, caps, report, depth);
         }
     };
+    // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
+    for (auto& entry : node.client) {
+        if (entry.second.type == ClientFieldType::Blocks) {
+            adaptAll(entry.second.blocks);
+        }
+    }
+    // 基础表里的 `musicxx.AdaptLayout` 还没搬到客户端定义
     if (node.kind == "musicxx.AdaptLayout") {
         adaptAll(node.columnBody);
         adaptAll(node.rowBody);
@@ -111,6 +126,14 @@ std::vector<Item> adaptItemImpl(const Item& item, const Capabilities& caps, Adap
     if (depth > kMaxAdaptDepth) {
         if (report) {
             report->note("降级层数超过上限，`" + item.kind + "` 被丢弃");
+        }
+        return out;
+    }
+
+    // 别的客户端的块：不是“本客户端不支持”，整块忽略（不画、不留提示）
+    if (item.foreign) {
+        if (report) {
+            report->note("忽略其它客户端的块 `" + item.kind + "`");
         }
         return out;
     }
@@ -278,6 +301,10 @@ void AdaptReport::note(std::string message) {
 }
 
 AdaptRule adaptRuleOf(const std::string_view kind) {
+    // 客户端块优先（规则由客户端定义提供）
+    if (const ClientBlockMeta* meta = clientDefinition().metaOf(kind); meta != nullptr) {
+        return meta->rule;
+    }
     for (const gen::AdaptRuleEntry& entry : gen::kAdaptRules) {
         if (detail::iequals(entry.kind, kind)) {
             return entry.rule;

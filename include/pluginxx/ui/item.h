@@ -307,10 +307,49 @@ struct AttrBind {
     std::string fallbackJson;
 };
 
+/// 客户端块字段的类型标签（与定义文件里字段的 `type` 对应）
+enum class ClientFieldType {
+    None,      ///< 没给
+    Text,      ///< `text`
+    String,    ///< `string` / `color` / `enum:*`
+    Bool,      ///< `bool`
+    Number,    ///< `int` / `float`
+    Size,      ///< `size`
+    Edges,     ///< `edges`
+    Action,    ///< `action`
+    Value,     ///< `value`（紧凑 JSON 文本）
+    Blocks,    ///< `items` / `item`
+    ListItems, ///< `listItems`
+    MenuItems, ///< `menuItems`
+    Json,      ///< `json`（紧凑 JSON 文本）
+};
+
+/// 客户端专属块的一个字段值
+///
+/// 库只当通用容器携带：字段含义、渲染、回写都由客户端负责。只使用 [type] 对应
+/// 的那一个成员；其它成员保持缺省值。
+struct ClientField {
+    ClientFieldType type = ClientFieldType::None;
+
+    TextValue                 text;      ///< [ClientFieldType::Text]
+    std::string               str;       ///< String / Value / Json（后两者是紧凑 JSON 文本）
+    bool                      flag = false; ///< Bool
+    double                    number = 0.0; ///< Number
+    SizeValue                 size;      ///< Size
+    Edges                     edges;     ///< Edges
+    Action                    action;    ///< Action
+    std::vector<Item>         blocks;    ///< Blocks
+    std::vector<ListItem>     listItems; ///< ListItems
+    std::vector<MenuItem>     menuItems; ///< MenuItems
+};
+
 /// 一个组件项
 ///
 /// 各组件只使用与自己相关的字段（用不到的字段保持缺省值）；字段含义见生成的
 /// docs/ui-schema.md。JSON 片段（`argsJson` / `valueJson`）保存紧凑 JSON 文本。
+///
+/// 客户端专属块（`<客户端>.<名字>`）的字段放在 [client] 里：库只当通用容器携带，
+/// 字段含义、渲染与回写都由客户端负责。
 struct Item {
     /// 组件类型（规范名，如 `Text`；解析时忽略大小写）
     std::string kind;
@@ -318,6 +357,9 @@ struct Item {
     std::string id;
     /// 解析结果是否被识别（false = 未知 kind / 解析失败 → 走 `fallback`）
     bool known = true;
+
+    /// 是不是别的客户端的块（`<其它客户端>.<名字>`）：适配时整块丢弃
+    bool foreign = false;
 
     // ---- 文本与排版 ----
     TextValue   text;               ///< Text.text
@@ -664,6 +706,116 @@ struct Item {
     /// 是否列表块（交互在项上，不算整块可点）
     bool isListKind() const {
         return kind == "ListViewBase" || kind == "ListView";
+    }
+
+    // ---- 客户端专属块的字段容器 ----
+    //
+    // 键 = JSON 字段名；类型由客户端定义里该字段的 `type` 决定。取值用下面这组
+    // `client*` 方法：类型不符时返回缺省值（不抛错），与“未知不致命”的解析规则一致。
+    std::map<std::string, ClientField, std::less<>> client;
+
+    /// 一组子块（`items` / `item` 类型）
+    const std::vector<Item>& clientBlocks(std::string_view key) const {
+        static const std::vector<Item> empty;
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Blocks) {
+            return empty;
+        }
+        return it->second.blocks;
+    }
+
+    /// 文本
+    const TextValue& clientText(std::string_view key) const {
+        static const TextValue empty;
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Text) {
+            return empty;
+        }
+        return it->second.text;
+    }
+
+    /// 动作（没给返回 nullptr）
+    const Action* clientAction(std::string_view key) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Action) {
+            return nullptr;
+        }
+        return &it->second.action;
+    }
+
+    /// 尺寸（没给返回 nullptr）
+    const SizeValue* clientSize(std::string_view key) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Size) {
+            return nullptr;
+        }
+        return &it->second.size;
+    }
+
+    /// 四边数值（没给返回 nullptr）
+    const Edges* clientEdges(std::string_view key) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Edges) {
+            return nullptr;
+        }
+        return &it->second.edges;
+    }
+
+    /// 列表项
+    const std::vector<ListItem>& clientListItems(std::string_view key) const {
+        static const std::vector<ListItem> empty;
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::ListItems) {
+            return empty;
+        }
+        return it->second.listItems;
+    }
+
+    /// 菜单项
+    const std::vector<MenuItem>& clientMenuItems(std::string_view key) const {
+        static const std::vector<MenuItem> empty;
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::MenuItems) {
+            return empty;
+        }
+        return it->second.menuItems;
+    }
+
+    /// 字符串
+    std::string_view clientString(std::string_view key) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::String) {
+            return {};
+        }
+        return it->second.str;
+    }
+
+    /// 布尔
+    bool clientBool(std::string_view key, const bool fallback = false) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Bool) {
+            return fallback;
+        }
+        return it->second.flag;
+    }
+
+    /// 数值
+    double clientNumber(std::string_view key, const double fallback = 0.0) const {
+        const auto it = client.find(key);
+        if (it == client.end() || it->second.type != ClientFieldType::Number) {
+            return fallback;
+        }
+        return it->second.number;
+    }
+
+    /// 原始 JSON（`json` / `value` 类型；紧凑 JSON 文本，没给返回空串）
+    std::string_view clientJson(std::string_view key) const {
+        const auto it = client.find(key);
+        if (it == client.end() || (it->second.type != ClientFieldType::Json &&
+                                   it->second.type != ClientFieldType::Value)) {
+            return {};
+        }
+        return it->second.str;
     }
 };
 
