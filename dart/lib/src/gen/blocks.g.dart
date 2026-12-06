@@ -119,11 +119,6 @@ const List<String> kEnumColor = <String>[
   'error',
   'warning',
   'success',
-  'tool',
-  'thinking',
-  'user',
-  'assistant',
-  'system',
 ];
 
 /// 枚举 alignH 的取值

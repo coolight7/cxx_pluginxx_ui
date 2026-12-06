@@ -157,11 +157,6 @@ inline constexpr std::string_view kEnumColor[] = {
     "error",
     "warning",
     "success",
-    "tool",
-    "thinking",
-    "user",
-    "assistant",
-    "system",
 };
 inline constexpr std::string_view kEnumAlignH[] = {
     "start",

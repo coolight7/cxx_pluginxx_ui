@@ -961,7 +961,7 @@ class Generator {
       ..writeln(_clientHeader)
       ..writeln('#pragma once')
       ..writeln()
-      ..writeln('// 客户端专属块：组件名、降级规则、展开哪个字段、纯文本配方。')
+      ..writeln('// 客户端专属块与追加的枚举取值：组件名、降级规则、展开字段、纯文本配方。')
       ..writeln('// 字段解析与回写按下面的字段表完成（见 pluginxx/ui/client.h）。')
       ..writeln()
       ..writeln('#include <pluginxx/ui/client.h>')
@@ -978,10 +978,14 @@ class Generator {
     out
       ..writeln()
       ..writeln('/// 客户端命名空间（能力名 / 变量名 / 块名前缀）')
-      ..writeln('inline constexpr std::string_view kClientNamespace = "${clientDef!.client}";')
-      ..writeln()
-      ..writeln('/// 字段声明（解析与回写按它来）')
-      ..writeln('inline constexpr pluginxx::ui::ClientFieldMeta kClientFields[] = {');
+      ..writeln('inline constexpr std::string_view kClientNamespace = "${clientDef!.client}";');
+    // 没声明块时（只追加枚举取值）不生成块表：空数组是零长度的，标准化不了
+    if (clientDef!.blocks.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('/// 字段声明（解析与回写按它来）')
+        ..writeln('inline constexpr pluginxx::ui::ClientFieldMeta kClientFields[] = {');
+    }
     for (final Map<String, Object?> block in clientDef!.blocks) {
       out.writeln('    // ${block['kind']}');
       for (final Object? field in _list(block['fields'] ?? <Object?>[], 'fields')) {
@@ -993,31 +997,34 @@ class Generator {
         out.writeln('    {"$name", "$type", "$enumName", "$def"},');
       }
     }
-    out
-      ..writeln('};')
-      ..writeln()
-      ..writeln('/// 客户端专属块（顺序与定义文件一致）')
-      ..writeln('inline constexpr pluginxx::ui::ClientBlockMeta kClientBlocks[] = {');
-    int offset = 0;
-    for (final Map<String, Object?> block in clientDef!.blocks) {
-      final String kind = block['kind']! as String;
-      final String rule = block['adapt']! as String;
-      final String flattenFrom = (block['flattenFrom'] as String?) ?? '';
-      final String plainText = _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
-      final String plainTextField = _clientPlainTextField(block);
-      final String noBind = ((block['noBind'] as List<Object?>?) ?? <Object?>[]).join(',');
-      final int count = _list(block['fields'] ?? <Object?>[], 'fields').length;
-      out.writeln(
-        '    {"$kind", "${clientDef!.client}", pluginxx::ui::AdaptRule::${_pascal(rule)}, '
-        '"$flattenFrom", pluginxx::ui::ClientPlainTextKind::${_pascal(plainText)}, '
-        '"$plainTextField", "$noBind", kClientFields + $offset, $count},',
-      );
-      offset += count;
+    if (clientDef!.blocks.isNotEmpty) {
+      out
+        ..writeln('};')
+        ..writeln()
+        ..writeln('/// 客户端专属块（顺序与定义文件一致）')
+        ..writeln('inline constexpr pluginxx::ui::ClientBlockMeta kClientBlocks[] = {');
+      int offset = 0;
+      for (final Map<String, Object?> block in clientDef!.blocks) {
+        final String kind = block['kind']! as String;
+        final String rule = block['adapt']! as String;
+        final String flattenFrom = (block['flattenFrom'] as String?) ?? '';
+        final String plainText =
+            _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
+        final String plainTextField = _clientPlainTextField(block);
+        final String noBind = ((block['noBind'] as List<Object?>?) ?? <Object?>[]).join(',');
+        final int count = _list(block['fields'] ?? <Object?>[], 'fields').length;
+        out.writeln(
+          '    {"$kind", "${clientDef!.client}", pluginxx::ui::AdaptRule::${_pascal(rule)}, '
+          '"$flattenFrom", pluginxx::ui::ClientPlainTextKind::${_pascal(plainText)}, '
+          '"$plainTextField", "$noBind", kClientFields + $offset, $count},',
+        );
+        offset += count;
+      }
+      out
+        ..writeln('};')
+        ..writeln('inline constexpr std::size_t kClientBlockCount =')
+        ..writeln('    sizeof(kClientBlocks) / sizeof(kClientBlocks[0]);');
     }
-    out
-      ..writeln('};')
-      ..writeln('inline constexpr std::size_t kClientBlockCount =')
-      ..writeln('    sizeof(kClientBlocks) / sizeof(kClientBlocks[0]);');
     if (clientDef!.enums.isNotEmpty) {
       out
         ..writeln()
@@ -1041,8 +1048,12 @@ class Generator {
       ..writeln('/// `parseBlock`，所以要在用到之前装好（下面自动装一次）。')
       ..writeln('inline void installClientBlocks() {')
       ..writeln('    pluginxx::ui::ClientDefinition definition;')
-      ..writeln('    definition.host.assign(kClientNamespace);')
-      ..writeln('    definition.blocks.assign(kClientBlocks, kClientBlocks + kClientBlockCount);');
+      ..writeln('    definition.host.assign(kClientNamespace);');
+    if (clientDef!.blocks.isNotEmpty) {
+      out.writeln(
+        '    definition.blocks.assign(kClientBlocks, kClientBlocks + kClientBlockCount);',
+      );
+    }
     if (clientDef!.enums.isNotEmpty) {
       out
         ..writeln('    for (const pluginxx::ui::ClientEnumValue& entry : kClientEnums) {')
@@ -1152,20 +1163,40 @@ class Generator {
       ..writeln('# ${clientDef!.client} 客户端专属块')
       ..writeln()
       ..writeln('> 本文件由 `tools/gen_ui.dart` 生成，请勿手工修改。$note')
-      ..writeln()
-      ..writeln('这些块只属于 `${clientDef!.client}`：其它客户端遇到它们会整块忽略（不是“不支持”，'
-          '而是不属于自己）。字段解析与回写按定义里的字段表完成。')
-      ..writeln()
-      ..writeln('| 块 | 不支持时的降级 | 展开字段 | 纯文本配方 |')
-      ..writeln('|---|---|---|---|');
-    for (final Map<String, Object?> block in clientDef!.blocks) {
-      final String kind = block['kind']! as String;
-      final String rule = block['adapt']! as String;
-      final String flattenFrom = (block['flattenFrom'] as String?) ?? '—';
-      final String plainText = _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
-      final String plainTextField = _clientPlainTextField(block);
-      final String recipe = plainTextField.isEmpty ? plainText : '$plainText（$plainTextField）';
-      out.writeln('| `$kind` | $rule | $flattenFrom | $recipe |');
+      ..writeln();
+    if (clientDef!.blocks.isEmpty) {
+      out.writeln('这份定义没有声明专属块，只追加了文末的枚举取值（词表上的扩展）。');
+    } else {
+      out
+        ..writeln('这些块只属于 `${clientDef!.client}`：其它客户端遇到它们会整块忽略（不是“不支持”，'
+            '而是不属于自己）。字段解析与回写按定义里的字段表完成。')
+        ..writeln()
+        ..writeln('| 块 | 不支持时的降级 | 展开字段 | 纯文本配方 |')
+        ..writeln('|---|---|---|---|');
+      for (final Map<String, Object?> block in clientDef!.blocks) {
+        final String kind = block['kind']! as String;
+        final String rule = block['adapt']! as String;
+        final String flattenFrom = (block['flattenFrom'] as String?) ?? '—';
+        final String plainText =
+            _clientPlainTextExpr(block).substring('ClientPlainTextKind.'.length);
+        final String plainTextField = _clientPlainTextField(block);
+        final String recipe = plainTextField.isEmpty ? plainText : '$plainText（$plainTextField）';
+        out.writeln('| `$kind` | $rule | $flattenFrom | $recipe |');
+      }
+    }
+    if (clientDef!.enums.isNotEmpty) {
+      out
+        ..writeln()
+        ..writeln('## 追加的枚举取值')
+        ..writeln()
+        ..writeln('这些取值只在 `${clientDef!.client}` 里有效（基础取值仍然可用）。')
+        ..writeln()
+        ..writeln('| 枚举 | 追加取值 |')
+        ..writeln('|---|---|');
+      for (final MapEntry<String, List<String>> entry in clientDef!.enums.entries) {
+        final String values = entry.value.map((String v) => '`$v`').join(' / ');
+        out.writeln('| `${entry.key}` | $values |');
+      }
     }
     for (final Map<String, Object?> block in clientDef!.blocks) {
       final String kind = block['kind']! as String;

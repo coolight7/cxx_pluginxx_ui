@@ -31,12 +31,7 @@
       "title",
       "error",
       "warning",
-      "success",
-      "tool",
-      "thinking",
-      "user",
-      "assistant",
-      "system"
+      "success"
     ],
     "alignH": [
       "start",
