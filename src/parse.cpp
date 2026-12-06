@@ -1777,6 +1777,22 @@ Json dumpBlockImpl(const Item& item) {
     if (!item.action.empty()) {
         out["action"] = actionToJson(item.action);
     }
+    // 属性绑定原样回写（客户端拿到 JSON 后仍需自己求值）
+    for (const AttrBind& bind : item.binds) {
+        Json spec = Json::object();
+        spec["expr"] = bind.expr;
+        if (!bind.src.empty()) {
+            spec["src"] = bind.src;
+        }
+        if (!bind.fallbackJson.empty()) {
+            try {
+                spec["fallback"] = Json::parse(bind.fallbackJson);
+            } catch (...) {
+                // fallback 不是合法 JSON: 丢掉它（表达式才是主路，没有 fallback 也能用）
+            }
+        }
+        out[bind.attr] = Json::object({{"$bind", std::move(spec)}});
+    }
     return out;
 }
 
