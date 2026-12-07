@@ -461,6 +461,44 @@ void main() {
     expect(plain.value.number, 72);
   });
 
+  test('Spinner 与 Collapse.loading 解析与往返', () {
+    // Spinner：在不在转、转速、颜色
+    final ItemData spinner = parseBlock(<String, Object?>{
+      'kind': 'Spinner',
+      'active': false,
+      'intervalMs': 120,
+      'color': 'hint',
+    });
+    expect(spinner.active, isFalse);
+    expect(spinner.intervalMs, 120);
+    expect(spinner.color, 'hint');
+    final Map<String, Object?> dumped = dumpItem(spinner);
+    expect(dumped['active'], isFalse);
+    expect(dumped['intervalMs'], 120);
+    expect(dumped['color'], 'hint');
+
+    // 缺省：在转、用客户端默认帧间隔
+    final ItemData plain = parseBlock(<String, Object?>{'kind': 'Spinner'});
+    expect(plain.active, isTrue);
+    expect(plain.intervalMs, 0);
+
+    // Collapse.loading：真才回写
+    final ItemData collapse = parseBlock(<String, Object?>{
+      'kind': 'Collapse',
+      'id': 'detail',
+      'title': '详细信息',
+      'loading': true,
+      'child': <String, Object?>{'kind': 'Text', 'text': '内容'},
+    });
+    expect(collapse.loading, isTrue);
+    expect(dumpItem(collapse)['loading'], isTrue);
+    expect(
+      dumpItem(parseBlock(<String, Object?>{'kind': 'Collapse', 'id': 'a'})),
+      isNot(contains('loading')),
+      reason: '不写 loading 时不输出',
+    );
+  });
+
   test('手势与鼠标块：回调动作解析与往返', () {
     final ItemData detector = parseBlock(<String, Object?>{
       'kind': 'GestureDetector',

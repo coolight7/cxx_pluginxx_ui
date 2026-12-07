@@ -575,9 +575,18 @@ class ItemData {
   /// `Button.highlight`：选中态（默认否）
   bool highlight = false;
 
-  // ---- 内容块 / 折叠 ----
+  // ---- 内容块 / 折叠 / 加载动画 ----
   TextValue title = TextValue.empty;
   bool expanded = true;
+
+  /// `Collapse.loading`：真 = 前导位置画客户端自己的加载动画（仍可点击展开）
+  bool loading = false;
+
+  /// `Spinner.active`：假 = 不画（不占位）
+  bool active = true;
+
+  /// `Spinner.intervalMs`：插件要求的帧间隔（0 = 客户端默认）
+  int intervalMs = 0;
 
   // ---- 键值 / 表格 / 树 ----
   List<KeyValuePair> pairs = <KeyValuePair>[];
@@ -1019,6 +1028,9 @@ class ItemData {
     ..highlight = highlight
     ..title = title
     ..expanded = expanded
+    ..loading = loading
+    ..active = active
+    ..intervalMs = intervalMs
     ..pairs = pairs
     ..sep = sep
     ..header = header

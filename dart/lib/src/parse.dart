@@ -568,7 +568,14 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
     case 'Collapse':
       item.title = _textValue(json['title']);
       item.expanded = _bool(json, 'expanded', true);
+      item.loading = _bool(json, 'loading', false);
       item.children = singleChild('child', 'Collapse.child');
+      return item;
+    case 'Spinner':
+      // 加载动画的一帧：帧由客户端推进，本端只带“在不在转”与转速
+      item.active = _bool(json, 'active', true);
+      item.intervalMs = _num(json, 'intervalMs', 0).toInt();
+      item.color = _color(json, 'color');
       return item;
     case 'ThemeScope':
       // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
@@ -1390,6 +1397,9 @@ Map<String, Object?> dumpItem(ItemData item) {
         out['title'] = _textValueToJson(item.title);
       }
       out['expanded'] = item.expanded;
+      if (item.loading) {
+        out['loading'] = true;
+      }
       putChild();
       break;
     case 'ThemeScope':
@@ -1485,6 +1495,13 @@ Map<String, Object?> dumpItem(ItemData item) {
       if (!item.width.isAuto) {
         out['width'] = _sizeValueToJson(item.width);
       }
+      break;
+    case 'Spinner':
+      out['active'] = item.active;
+      if (item.intervalMs != 0) {
+        out['intervalMs'] = item.intervalMs;
+      }
+      out['color'] = item.color;
       break;
     case 'Badge':
       if (item.text.isNotEmpty) {
