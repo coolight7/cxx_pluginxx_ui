@@ -108,7 +108,7 @@ PLUGINXX_UI_TEST(自定义内容与客户端块里的子块也会降级) {
     pluginxx::ui::clearClientDefinition();
 }
 
-PLUGINXX_UI_TEST(最小能力全部收敛到文本) {
+PLUGINXX_UI_TEST(最小能力全部降级到文本) {
     const std::vector<Item> items = parseFixture("core.json");
     AdaptReport             report;
     const auto out = pluginxx::ui::adaptBlocks(items, Capabilities::minimal(), &report);

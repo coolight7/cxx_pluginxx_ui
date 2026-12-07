@@ -1,4 +1,4 @@
-// item.h 的小工具实现（文本占位替换、枚举归一化、数值格式化）
+// item.h 的小工具实现（文本占位替换、枚举规范化、数值格式化）
 #include "pluginxx/ui/item.h"
 
 #include <utilxx_base/json.h>

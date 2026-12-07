@@ -34,7 +34,7 @@ namespace detail {
 /// 命名占位替换：把 `{n}` 换成 argsJson 里 `n` 对应的值（字符串形态）
 PLUGINXX_UI_API std::string applyTextArgs(std::string_view text, std::string_view argsJson);
 
-/// 枚举取值归一化：在表里忽略大小写查找，命中返回表里的规范写法，未命中返回空串
+/// 枚举取值规范化：在表里忽略大小写查找，命中返回表里的规范写法，未命中返回空串
 PLUGINXX_UI_API std::string_view
     enumNormalize(const std::string_view* values, std::size_t count, std::string_view v);
 

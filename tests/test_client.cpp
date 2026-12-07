@@ -218,7 +218,7 @@ PLUGINXX_UI_TEST(客户端定义_追加的语义色对基础组件生效) {
         Json::parse(R"({"kind":"Text","text":"角色色","color":"role"})"), {}, &report);
     PLUGINXX_UI_CHECK_EQ(role.color, std::string("role"), "追加的语义色保留");
 
-    // 写法大小写按定义里的归一
+    // 写法大小写按定义里的写法统一
     const Item upper = pluginxx::ui::parseBlock(
         Json::parse(R"({"kind":"Text","text":"大写","color":"ROLE"})"), {}, &report);
     PLUGINXX_UI_CHECK_EQ(upper.color, std::string("role"), "忽略大小写");

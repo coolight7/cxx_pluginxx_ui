@@ -207,7 +207,7 @@ PLUGINXX_UI_TEST(控件形态包含密码) {
     const Item item = pluginxx::ui::parseBlock(Json::parse(
         R"JSON({ "kind": "Control", "control": "PASSWORD", "id": "token", "value": "abc" })JSON"
     ));
-    PLUGINXX_UI_CHECK_EQ(item.control, std::string("password"), "形态归一化");
+    PLUGINXX_UI_CHECK_EQ(item.control, std::string("password"), "形态规范化");
 }
 
 PLUGINXX_UI_TEST(不再按数量上限截断) {
@@ -317,7 +317,7 @@ PLUGINXX_UI_TEST(手势与鼠标块解析与往返) {
         "onHover":"hover",
         "child":{"kind":"Text","text":"悬停"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(region.cursor, std::string("click"), "枚举取值归一化（忽略大小写）");
+    PLUGINXX_UI_CHECK_EQ(region.cursor, std::string("click"), "枚举取值规范化（忽略大小写）");
     PLUGINXX_UI_CHECK(!region.opaque, "opaque 读得到");
     PLUGINXX_UI_CHECK_EQ(region.onHover.name, std::string("hover"), "悬停回调");
     const Json regionDump = pluginxx::ui::dumpItem(region);

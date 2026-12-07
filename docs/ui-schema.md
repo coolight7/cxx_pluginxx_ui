@@ -133,7 +133,7 @@
 
 | kind | 规则 | 含义 |
 |---|---|---|
-| `Text` | `terminal` | 收敛终点（Text）：任何客户端都必须支持 |
+| `Text` | `terminal` | 最终降级目标（Text）：任何客户端都必须支持 |
 | `Divider` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Gap` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Button` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
@@ -166,7 +166,7 @@
 | `ListView` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `UISlot` | `skip` | 跳过（无降级形态） |
 
-适配保证收敛：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。
+适配保证可降级：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。
 
 ## 能力段（客户端如实上报）
 
