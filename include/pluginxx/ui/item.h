@@ -797,24 +797,24 @@ struct Item {
     // ---- 客户端专属块的字段写入（拼内容时用；字段名与类型按客户端定义） ----
 
     /// 字符串字段
-    void setClientString(std::string_view key, std::string value) {
+    void setClientString(std::string_view key, std::string text) {
         ClientField& field = client[std::string(key)];
         field.type         = ClientFieldType::String;
-        field.str          = std::move(value);
+        field.str          = std::move(text);
     }
 
     /// 布尔字段
-    void setClientBool(std::string_view key, const bool value) {
+    void setClientBool(std::string_view key, const bool flag) {
         ClientField& field = client[std::string(key)];
         field.type         = ClientFieldType::Bool;
-        field.flag         = value;
+        field.flag         = flag;
     }
 
     /// 数值字段
-    void setClientNumber(std::string_view key, const double value) {
+    void setClientNumber(std::string_view key, const double number) {
         ClientField& field = client[std::string(key)];
         field.type         = ClientFieldType::Number;
-        field.number       = value;
+        field.number       = number;
     }
 };
 
