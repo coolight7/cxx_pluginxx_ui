@@ -103,6 +103,23 @@ PLUGINXX_UI_TEST(客户端块_按字段表解析与回写) {
     pluginxx::ui::clearClientDefinition();
 }
 
+PLUGINXX_UI_TEST(客户端块_拼内容时的字段写入方法) {
+    installDemo();
+    // 生产侧（拼界面的一方）用 setClient* 写字段：写进去的值与解析出来的走同一条回写路径
+    Item item;
+    item.kind = "demo.Panel";
+    item.setClientString("color", "role");
+    item.setClientBool("wide", true);
+    PLUGINXX_UI_CHECK_EQ(item.clientString("color"), std::string_view("role"), "字符串字段");
+    PLUGINXX_UI_CHECK(item.clientBool("wide"), "布尔字段");
+
+    const Json out = pluginxx::ui::dumpItem(item);
+    PLUGINXX_UI_CHECK_EQ(out["color"].get_string_view(), std::string_view("role"), "回写颜色");
+    PLUGINXX_UI_CHECK(out["wide"].get<bool>(), "回写布尔");
+
+    pluginxx::ui::clearClientDefinition();
+}
+
 PLUGINXX_UI_TEST(客户端块_容器里的子块跟着降级) {
     installDemo();
     ParseReport report;
