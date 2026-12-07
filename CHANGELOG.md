@@ -2,6 +2,18 @@
 
 ## 0.2.0（未发布）
 
+- **破坏性**：`Diff` / `Diagram` 不再是基础块（以前是可选块）。差异对比图与状态图是某个客户端的
+  界面形态，现在由需要的客户端在自己的客户端定义里声明；定义里没有它们的客户端拿到这两种块就
+  当未知块处理（唯一例外：其它命名空间的块整块忽略）。
+- 公共字段 `visible` 在 C++ 侧补上（`Item::visible`）：字面量直接生效，写成 `{"$bind": …}` 时
+  解析记进 `binds`、求值后写回（`applyItemAttr` 认这个属名）；Dart 侧原本就用 `ValueField` 携带。
+- `Collapse` 的说明改为：前导标记与 `loading` 的加载动画由客户端决定，形态可能随版本变化；
+  库只约定“展开状态按 id 维护”与“loading 为真时在前导位置画自己的加载动画”这些语义。
+- 文档与代码注释不再写具体客户端名：接入位置、能力段通道、图标来源、变量前缀这些由各客户端
+  在自己的仓库里写；库里统一用 `<client>` 这类占位写法。
+- 测试补 `tests/test_resolve.cpp`（公共字段 `visible` 的字面量与绑定、`Progress.value` 的绑定与
+  fallback、认不出的属性名只记提示）。
+
 - 客户端专属块不再写进基础定义：新增「客户端定义」（C++ `client.h` / Dart `client.dart`）。
   客户端安装一张 `ClientDefinition`（命名空间、块表、字段表、枚举），库按表解析、回写、
   降级适配与纯文本降级；`Item` 用类型化的 `client` 容器携带字段值，库不认识字段含义。
@@ -23,7 +35,7 @@
 - 新增通用块 `UISlot`（`slot` / `args` / `fallback`）：在界面里嵌一个插槽，可以嵌应用预留的，
   也可以是插件自己声明、由别的插件填内容的位置；适配规则是 `skip`，纯文本降级画 `fallback`。
 - 动作合并成 `call` / `route` / `none`：字符串短写等于 `call`；`call` 的能力名按前缀决定交给谁
-  （短名回自己、`plugin.<插件 id>.<名字>` 找那个插件、`musicxx.*` 找应用）；`call` 可以带 `timeoutMs`。
+  （短名回自己、`plugin.<插件 id>.<名字>` 找那个插件、`<client>.*` 找应用）；`call` 可以带 `timeoutMs`。
 - 值位置扩展为四种写法（字面量 / 变量绑定 / 字符串插值 / 值表达式），新增 Dart 运行时：
   `bind.dart`、`value_runtime.dart`、`text_runtime.dart`、`size_runtime.dart`。
 - 新增插槽与内容运行时：`slot.dart`（`SlotSpec` / `SlotCatalogue` / `SlotChoice`）与

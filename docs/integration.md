@@ -37,7 +37,7 @@ dependencies:
     path: <本库>/dart
 ```
 
-客户端包建议再写一个**转发出口**（musicxx 的 `package_extend/musicxx_extern_plugin/lib/pluginxx_ui.dart`）：
+客户端包建议再写一个**转发出口**（一个只做 re-export 的 `lib/pluginxx_ui.dart`）：
 应用层只从转发出口导入，就不必在自己的 `pubspec.yaml` 里再声明一次路径依赖。
 
 导入后可直接用（与 C++ 绑定同名同义）：
@@ -67,8 +67,7 @@ scripts: [pluginxx_ui_kit.js, <client>_ui_kit.js, plugin.js]
 
 ### 1.4 子模块与生成物
 
-- 库通过 git submodule 接入（agentxx：`agent/third_party/cxx_pluginxx_ui`；
-  musicxx：`package_extend/musicxx_extern_plugin/src/third_party/cxx_pluginxx_ui`）；
+- 库通常以 git submodule 接入，子模块路径由各项目自己定（写在各自项目的构建文档里）；
 - `gen/*`、`dart/lib/src/gen/*`、`js/pluginxx_ui_kit.js`、生成的文档与 fixture **都提交入库**，
   日常开发不跑生成器；只有改 `schema/` 时才跑：
 
@@ -93,11 +92,11 @@ dart run tools/gen_ui.dart --check    # 提交前检查：生成物与定义不�
 | `controls` | 真正实现了的控件形态（`buttons` / `select` / `checkbox` / `switch` / `text` / `number`） |
 | `cell` | 只有格子模型的客户端才有：每个字符格相当于多少 u（默认 `{8, 20}`）；GUI 省略 = 1u 就是 1 逻辑像素 |
 | `gap` | 本客户端的默认行距（`Gap.size` 缺省时用它，默认 12） |
-| `icons` | 可选：认识的图标名清单 —— **只有"客户端自己有一套固定图标"时才写**；客户端没有这套东西（图标由插件自带资源提供，如 musicxx 的 `resource/svg/`）就不要写这一项，`Icon.name` 的含义由客户端在自己的文档里约定 |
+| `icons` | 可选：认识的图标名清单 —— **只有"客户端自己有一套固定图标"时才写**；客户端没有这套东西（图标由插件自带资源提供）就不要写这一项，`Icon.name` 的含义由客户端在自己的文档里约定 |
 | `percent` / `aspect` | 是否支持这两种尺寸形态（支持就照实写，不支持由 `adapt` 换掉） |
 | `limits` | 解析与渲染上限（层级/数量/文本长度/表格行列…）；不填取库默认值 |
 
-C++ 侧最省事的写法（musicxx 与 agentxx 都是这么做的）：
+C++ 侧最省事的写法：
 
 ```cpp
 pluginxx::ui::Capabilities caps = pluginxx::ui::fullCapabilities();  // 先取全集
@@ -113,7 +112,7 @@ final PluginCapabilities caps = PluginCapabilities(
   kind: 'gui',
   blocks: ExternPluginUiCaps_c.blocks,
   controls: ExternPluginUiCaps_c.controls,
-  // 没有图标清单：musicxx 的图标由插件自带（resource/svg/），客户端不发布 icons
+  // 没有图标清单：图标由插件自带资源，客户端不发布 icons
 );
 ```
 
@@ -122,12 +121,8 @@ final PluginCapabilities caps = PluginCapabilities(
 
 ### 2.2 发布能力段
 
-内容由库生成（`capabilitiesToJson(caps)`），通道沿用各客户端既有机制：
-
-| 客户端 | 通道 | 插件侧读法 |
-|---|---|---|
-| agentxx（TUI） | 客户端状态快照 `get_client_state()` 的 `ui` 段：由 `PluginUiAdapter::uiCapabilitiesJson()` 提供（TUI 适配器直接返回 `capabilitiesToJson(tuiUiCapabilities())`，与渲染前 `adaptItems` 用的是同一份能力，不会出现差异） | `ClientPluginBase::uiCapabilities()` / `supportsBlock()` |
-| musicxx（Flutter） | ① 主程序配置 `MusicxxPluginRuntimeConfig.uiCapabilities` → `musicxx.host.info().ui`；② 调用插件能力取页面时作为参数传（`{"view":"…","ui":{…}}`）；③ 管理页「调试」分页展示 | JS `musicxx.host.info().ui` / `musicxx.ui.support(name)`；原生 `host.get_info` |
+内容由库生成（`capabilitiesToJson(caps)`），通道由客户端自己定（主程序配置、客户端状态快照、取内容时的参数……
+要求见 §8.4 的三处一致）；插件侧通过自己的框架读这份能力（`host.info().ui` / `supportsBlock(name)` 这类）。
 
 能力段在客户端生命周期内不变，插件侧按实例缓存解析结果即可。
 
@@ -151,7 +146,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 - 纯函数：同一输入 + 同一能力 → 同一输出；
 - **保证降级到底**：结果只包含 `caps.blocks` 里声明的组件，最多降到 `Text`（`Icon` → `glyph` 文本、
-  `Image` → `alt` 文本、`Stack` → 最后一个子节点、`Sparkline`/`Diff`/`Diagram`/`Markdown` 不支持时
+  `Image` → `alt` 文本、`Stack` → 最后一个子节点、`Sparkline`/`Markdown` 不支持时
   降成等宽文本、尺寸形态不支持时换内容尺寸…）；
 - 规则表在 `schema/ui.def.json` 的 `adapt` 段，由生成器产出（`gen/adapt_rules.g.h` /
   `gen/adapt_rules.g.dart`）。
@@ -179,7 +174,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 **列表项的 `data`**：列表项是数据，项目自己的附加信息（例如“这一项对应的业务对象”）放
 `data`（任意 JSON）。库只当原文携带，解析与序列化原样往返，**不校验也不解释里面的键**；语义
-由客户端自己定义并在自己的文档里写清楚（musicxx：`data.song` = 这一项是一首歌）。
+由客户端自己定义并在自己的文档里写清楚（例如某个客户端约定 `data.song` = 这一项是一首歌）。
 不要让客户端自己的对象模型反向长进库里（见 §6.1）。
 
 **终端额外注意**：`aspect` 只能按字符格的宽高比近似（`rows = ceil(cols × cell.width / (aspect × cell.height))`），
@@ -202,9 +197,8 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 | 校验 | 客户端做能立刻判断的校验（`number` 的 `min`/`max`/`step`、`select` 无候选项），失败在控件附近提示；插件自己仍要回退 |
 | 未知 `control` 形态 | 退化成只读展示（`label` + 当前值），不影响页面其余部分 |
 
-需要"一组值一起提交"时，**由客户端域内实现**（收自己维护的控件状态 + 自定义提交动作 id），
-不要指望描述层有提交语义。agentxx 的中断确认就是这么做的（`kInterruptSubmitActionId` = `"__submit"`，
-客户端侧 `kFormSubmitActionId` 与之同源）。
+需要"一组值一起提交"时，**由客户端域内实现**（收自己维护的控件状态 + 自定义提交动作 id，
+例如约定一个 `__submit` 动作），不要指望描述层有提交语义。
 
 ### 2.7 排障与降级输出
 
@@ -225,9 +219,9 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 1. **插槽表**：`SlotCatalogue` 里放客户端预留的插槽（`SlotSpec(id, kind, variables)`）。
    运行期插件声明的插槽（`plugin.<插件 id>.ui.*`）也从传输层收到后 `put` 进去。
 2. **变量**：实现 `VariableReader`：
-   - 全局变量（`musicxx.*`）与插件广播（`plugin.*`）由客户端读（Store / 广播当前值）；
+   - 全局变量（客户端的域前缀，如 `<client>.*`）与插件广播（`plugin.*`）由客户端读（Store / 广播当前值）；
    - 作用域变量（`scope:*`）直接 `scope?.read(id)`（`SlotScope` 会沿作用域链找，
-     `scope:musicxx.slot.args` 就是外层传的 `args`）。
+     `scope:<client>.slot.args` 就是外层传的 `args`）。
    - `watch` / `unwatch` 按变量 id 订阅（引用计数由 hub 自己管）。
 3. **传输**：实现 `ContentTransport`：
    - `changes`：把插件框架的"内容注册快照 / 生成结果 / 插槽声明 / 插件停用"翻译成
@@ -252,7 +246,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 补充（2026-11）：
 
 - **注册带 `routes`**：普通页面背景在注册时就给适用的页面路由（内容还没生成，客户端得先按路由挑"这一页用哪一份"）。
-  取舍规则由客户端定（musicxx 是"显式路由优先 → 注册顺序最靠后"），库只保存 `ContentRegistration.routes` 并在重新注册时更新；
+  取舍规则由客户端定（例如"显式路由优先 → 注册顺序最靠后"），库只保存 `ContentRegistration.routes` 并在重新注册时更新；
   重新注册不带 `routes` = 回到"所有页面"。
 - **只请求自己要的那份**：页面 / 浮层一个插槽上挂很多份、每次只用一份时，用 `hub.activate(slot, values, ids: [itemId])`；
   变量订阅与变量变化引起的刷新也只限这几份。`ids` 与 `hub.entryOf(slot, itemId)` 都只认**内容全名**
@@ -294,8 +288,7 @@ items.push_back(build::button("刷新", Action::dispatch("refresh")));
 
 - 构建器（`pluginxx::ui::build`）：`title` / `text` / `button` / `card` / `row` / `column` / `kv` /
   `progress` / `table` / `tree` / `control` …（见 `docs/kit.md` 与头文件）；
-- 客户端扩展 kit：`<client>::ui::kit`（如 musicxx 的 `musicxx::ui::kit`、agentxx 的
-  `agentxx::ui::kit`），提供本客户端常用组合与更贴合的默认留白；扩展 kit 是**自包含**的
+- 客户端扩展 kit：`<client>::ui::kit`（命名空间由客户端自己定），提供本客户端常用组合与更贴合的默认留白；扩展 kit 是**自包含**的
   （合并了基础 kit 的全部组件），可以只包含它。
 
 ### 4.2 JS
@@ -343,10 +336,10 @@ dart run tools/gen_ui.dart --ext-kit <客户端 kit 定义> \
 |---|---|
 | `--ext-kit` | 扩展 kit 定义文件（`extends` 指向库的 `schema/kit.def.json`；同名组件覆盖基础 kit） |
 | `--prefix` | 产物文件名前缀（`<前缀>_ui_kit.g.h` / `<前缀>_ui_kit.js` / `<前缀>_ui_kit.md`） |
-| `--namespace` | C++ 命名空间（如 `musicxx::ui::kit`），只影响 C++；JS 统一写全局 `pluginxx.ui.kit` |
+| `--namespace` | C++ 命名空间（`<client>::ui::kit` 这类），只影响 C++；JS 统一写全局 `pluginxx.ui.kit` |
 | `--targets` | `cpp,js`（Dart 侧由基础包提供 `KitRuntime` 与模板，不单独生成客户端 kit） |
 | `--out` | 输出目录（生成器只往一个目录写，多目录时用脚本搬运，见两个项目的 `tools/gen_ui_kit.ps1`） |
-| `--source-note` | 可选：写进生成物头部的"扩展 kit 定义"注释。用**仓库内相对路径**（如 `schema/musicxx-ui-kit.def.json`），不要用绝对路径，否则换台机器重新生成就是整文件 diff；缺省取定义文件名 |
+| `--source-note` | 可选：写进生成物头部的"扩展 kit 定义"注释。用**仓库内相对路径**（如 `schema/<client>-ui-kit.def.json`），不要用绝对路径，否则换台机器重新生成就是整文件 diff；缺省取定义文件名 |
 
 三条纪律：**只写数值 u**（取 8 / 12 / 20 这类贴近格整数倍的值）、**不引用客户端专属块以外的库外概念**、
 **只加载不含逻辑**。需要"目标不支持时的替代形态"就写变体：
@@ -361,8 +354,8 @@ dart run tools/gen_ui.dart --ext-kit <客户端 kit 定义> \
 生成器会校验：枚举取值齐全、recipe 只引用已声明的组件与字段、尺寸取值非负、每个组件都有
 无条件的回退分支。**改 kit 后重新生成并把生成物一起提交**（kit 版本随插件冻结）。
 
-JS 插件目录要带 kit 文件：有的项目用脚本同步（musicxx 的 `tools/sync_ui_kit.ps1` 把基础 + 扩展
-kit 复制进示例插件目录）。
+JS 插件目录要带 kit 文件：多数项目用脚本同步（把基础 kit 与扩展 kit 复制进示例插件目录），
+因为插件框架不预置 kit。
 
 ---
 
@@ -380,15 +373,15 @@ kit 复制进示例插件目录）。
 
 ### 6.1 依赖库的边界（只放通用内容）
 
-本库是**多个项目共用的依赖**（musicxx、agentxx 客户端，以及主程序里的插件框架库），所以：
+本库是**多个客户端共用的依赖**（渲染器 + 只转发不渲染的插件框架库），所以：
 
 - 模型与解析**只认描述层概念**（块、列表项、动作、文本、尺寸、控件、能力段与上限）：不为
-  某一个项目加结构体、字段或解析分支。反例：`ListItem.song` —— 音源类型 / 歌名 / 歌手是 musicxx
-  的概念，曾经被做成了通用列表项上的字段，现在已改成通用数据字段 `data`；
-- 项目自己的对象用通用数据字段传（列表项的 `data`、动作的 `args`），由那个项目的仓库解析与使用
-  （musicxx 的 `ExternPluginUiItemSong_c` 就是 `data.song` 的解释器）；
-- 客户端专属块（`level: client`）只声明“界面上有什么”，不要让它携带项目自己的对象结构；
-- 项目常用的组合与自己的间距规则放**那个项目的扩展 kit**，不进基础 kit、不进 `schema/`。
+  某一个客户端加结构体、字段或解析分支。反例：曾经把某个客户端的业务对象（音源类型 / 歌名 /
+  歌手）做成了通用列表项上的字段，现在已改成通用数据字段 `data`；
+- 客户端自己的对象用通用数据字段传（列表项的 `data`、动作的 `args`），由那个客户端自己解析与
+  使用（`data.song` 的解释器在客户端仓库里）；
+- 客户端专属块（`level: client`，命名 `<client>.<名字>`）只声明“界面上有什么”，不要让它携带客户端自己的对象结构；
+- 客户端常用的组合与自己的间距规则放在**那个客户端的扩展 kit**，不进基础 kit、不进 `schema/`。
 
 改动前先问一句：这段代码换到另一个客户端还成立吗？不成立就留在那个客户端的仓库里。
 
@@ -432,7 +425,8 @@ kit 复制进示例插件目录）。
 - `Expanded` / `Spacer`：按 `flex` 分剩余空间（不能只按比例分整宽，否则与固定尺寸冲突）；
 - `SizedBox`：`width`/`height` 是 `SizeValue`；`{percent:n}` 按直接父容器算；`aspect` 优先于单轴；
 - `Padding` / `Block.padding` / `Block.margin`：`Edges` 的三种写法都要支持；
-- `Collapse`：按 `id` 维护展开状态（客户端状态，不是描述的一部分）；
+- `Collapse`：按 `id` 维护展开状态（客户端状态，不是描述的一部分）；`loading` 为真时在前导位置
+  画自己的加载动画，标记与动画形态由客户端决定（可能随版本变化，描述层只约定语义）；
 - `KV`：`keyWidth` 省略 / `auto` = 按最长键自适应，数值 = 固定，`{percent:n}` = 父宽比例；
 - `Table`：列宽三态（省略/`auto` 自动分配、数值固定、`percent` 比例），超出可用宽度按比例压缩；
 - `Progress`：`value`/`total`/`unit`/`showValue`/`thresholds`（按 `at` 抢 `color`）；
@@ -440,19 +434,19 @@ kit 复制进示例插件目录）。
 
 ### 8.2 可选组件（不实现就靠 `adapt` 降级，**不要声明进能力段**）
 
-`Icon`（GUI 用 `name`：含义由客户端约定 —— musicxx 里是插件自带的 svg 名，没有就退回 `glyph`；
+`Icon`（GUI 用 `name`：含义由客户端约定 —— 有图标资源就按名字取，没有就退回 `glyph`；
 终端用 `glyph`；两边都没有就跳过）、`Image`（取不到源用 `alt`）、
-`Stack`、`Diff`、`Sparkline`、`Diagram`、`GestureDetector` / `GestureListener` / `MouseRegion`
-（手势、指针与鼠标悬停；不实现就只展开子块，内容照常显示），以及各客户端的专属块（如 `musicxx.Shader`）。
+`Stack`、`Sparkline`、`GestureDetector` / `GestureListener` / `MouseRegion`
+（手势、指针与鼠标悬停；不实现就只展开子块，内容照常显示），以及各客户端的专属块（`<client>.<名字>`）。
 
 ### 8.3 动作与控件通道
 
-- `call` → 调一个能力：短名回自己、`plugin.<插件 id>.<名字>` 找那个插件、`musicxx.*` 找客户端；
+- `call` → 调一个能力：短名回自己、`plugin.<插件 id>.<名字>` 找那个插件、`<client>.*` 找客户端；
   客户端把 `{id, value}` 合并进参数；
 - `route` → 跳转（可跳范围由客户端自己定，例如只允许跳到本客户端的外壳页或插件的自绘页）；
 - `none` → 不响应。
 
-动作**不返回界面**：要换画面就让插件重新生成内容（`musicxx.ui.slot.update` / `push`）。
+动作**不返回界面**：要换画面就让插件重新生成内容（客户端的插槽更新动作，如 `<client>.ui.slot.update` / `push`）。
 
 ### 8.4 能力上报三处一致
 

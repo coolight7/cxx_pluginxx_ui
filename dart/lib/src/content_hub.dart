@@ -1307,7 +1307,7 @@ class ContentHub {
     }
   }
 
-  /// 释放（客户端关掉『拟声++』或退出时调用）
+  /// 释放（客户端关掉插件功能或退出时调用）
   void dispose() {
     _disposed = true;
     _subscription?.cancel();

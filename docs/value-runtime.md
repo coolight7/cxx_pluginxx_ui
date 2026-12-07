@@ -23,7 +23,7 @@ final Map<String, UiValue> values = parsed.table.evaluate(ctx);
 
 | kind | 参数 | 说明 |
 |---|---|---|
-| `source` | `name`*、`scope`、`fallback`、`fallbackNight`、`convert` | 读一个具名来源：先按变量表（`musicxx.*` / `scope:*` / `plugin.*`），再回落到客户端提供的派生来源（主题色 / 封面色 / 频谱 / 环境量） |
+| `source` | `name`*、`scope`、`fallback`、`fallbackNight`、`convert` | 读一个具名来源：先按变量表（客户端的域前缀 `<client>.*` / `scope:*` / `plugin.*`），再回落到客户端提供的派生来源（主题色 / 封面色 / 频谱 / 环境量） |
 | `const` | `value`*、`night`、`unit` | 常量（颜色串、数字、数组、文本）；`night` 是夜间模式下的替值；`unit: "percent"` 表示尺寸位置按父容器比例 |
 | `tween` | `from`、`to`、`durationMs`、`delayMs`、`ease`、`repeat`、`phase` | 按时间在 from→to 之间插值（`ease` = `linear` / `inQuad` / `outQuad` / `inOutQuad` / `inCubic` / `outCubic` / `inOutCubic` / `inSine` / `outSine` / `inOutSine` / `outBack` / `outElastic`；`repeat` = `once` / `loop` / `pingpong`） |
 | `lfo` | `shape`、`periodMs`、`from`、`to`、`phase` | 周期振荡（`shape` = `sine` / `triangle` / `saw` / `square`） |
@@ -60,15 +60,16 @@ class UiValueCtx {
 
 ## 局部通道
 
-`musicxx.AnimatedBuilder.values` 用名字定义通道，子树里的 `source` 先在这些名字里找
-（内层覆盖外层），找不到才去问客户端：
+客户端可以给绑定环境加一层“局部通道”：某个容器块在自己的子树上定义若干名字，子树里的 `source`
+先在这些名字里找（内层覆盖外层），找不到才去问客户端。容器块本身由客户端定义，下面用
+`<client>.AnimatedBuilder` 举例：
 
 ```jsonc
 {
-  "kind": "musicxx.AnimatedBuilder",
+  "kind": "<client>.AnimatedBuilder",
   "values": {
     "h": { "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 },
-    "level": { "kind": "smooth", "of": { "kind": "source", "name": "musicxx.spectrum.level" } }
+    "level": { "kind": "smooth", "of": { "kind": "source", "name": "<client>.spectrum.level" } }
   },
   "child": { "kind": "Text", "text": "高度" }
 }
