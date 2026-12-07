@@ -166,8 +166,7 @@ void main() {
   });
 
   test('不支持的可选块退成纯文本', () {
-    final PluginCapabilities caps =
-        capsWithout(<String>['Sparkline', 'Diff', 'Diagram', 'Markdown']);
+    final PluginCapabilities caps = capsWithout(<String>['Sparkline', 'Markdown']);
     final List<ItemData> items = parseBlocks(<Object?>[
       <String, Object?>{'kind': 'Sparkline', 'data': <double>[1, 2, 3], 'showLast': true},
       <String, Object?>{'kind': 'Markdown', 'text': '# 标题'},

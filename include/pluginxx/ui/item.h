@@ -396,6 +396,9 @@ struct Item {
 
     std::vector<Item> children; ///< 子块（单块容器的 `child` 也存在这里，最多一项）
 
+    /// 是否画出这一块（`visible` 的字面量；写成绑定时为真，求值后由 [applyBindings] 写回）
+    bool visible = true;
+
     /// 属性绑定（属性名 → 表达式）
     ///
     /// 声明里写成 `{"$bind": ...}` 的属性在解析时记进这里，对应字段保持声明的默认值；
@@ -454,12 +457,8 @@ struct Item {
     bool   hasStep  = false;
     double step     = 0.0;
 
-    // ---- Markdown / Diff / Diagram ----
+    // ---- Markdown ----
     std::string markdown; ///< Markdown.text（markdown 源码）
-    std::string path;     ///< Diff.path
-    std::string oldStr;   ///< Diff.oldStr
-    std::string newStr;   ///< Diff.newStr
-    std::string mermaid;  ///< Diagram.mermaid
 
     // ---- 图片 ----
     std::string source; ///< Image.source（惯例 cover/file/asset/url，不做限制）

@@ -1768,7 +1768,8 @@ class Generator {
       ..writeln()
       ..writeln('`value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）'
           '**或值表达式**（`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；')
-      ..writeln('`visible` 求值为假时这一块**不渲染**（表达式每帧现算，配 `AnimatedBuilder` 就能做显隐动画）。')
+      ..writeln('`visible` 求值为假时这一块**不渲染**（表达式由客户端现算：客户端按自己的刷新节奏求值，'
+          '就能做显隐动画）。')
       ..writeln()
       ..writeln('## 组件全集')
       ..writeln()

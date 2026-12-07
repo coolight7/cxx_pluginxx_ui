@@ -186,9 +186,7 @@
     "Icon": "glyphText",
     "Stack": "lastChild",
     "Image": "altText",
-    "Diff": "plainTextMono",
     "Sparkline": "plainTextMono",
-    "Diagram": "plainTextMono",
     "ListViewBase": "plainTextMono",
     "ListView": "plainTextMono",
     "UISlot": "skip"
@@ -578,7 +576,7 @@
     {
       "kind": "Collapse",
       "level": "core",
-      "doc": "折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠",
+      "doc": "折叠分组（展开状态由客户端按 id 维护）；前导标记与 loading 的加载动画由客户端决定，形态可能随版本变化；loading 为真时仍可点击展开/折叠",
       "fields": [
         {
           "name": "id",
@@ -1459,31 +1457,6 @@
       }
     },
     {
-      "kind": "Diff",
-      "level": "optional",
-      "doc": "差异对比（未实现时适配为等宽文本）",
-      "fields": [
-        {
-          "name": "path",
-          "type": "string"
-        },
-        {
-          "name": "oldStr",
-          "type": "string"
-        },
-        {
-          "name": "newStr",
-          "type": "string"
-        }
-      ],
-      "sample": {
-        "kind": "Diff",
-        "path": "app.json",
-        "oldStr": "a\nb",
-        "newStr": "a\nc"
-      }
-    },
-    {
       "kind": "Sparkline",
       "level": "optional",
       "doc": "迷你趋势图（未实现时适配为末值文本）",
@@ -1538,22 +1511,6 @@
         "height": 1,
         "glyphStyle": "block",
         "showLast": true
-      }
-    },
-    {
-      "kind": "Diagram",
-      "level": "optional",
-      "doc": "状态图（未实现时适配为等宽文本）",
-      "fields": [
-        {
-          "name": "mermaid",
-          "type": "string",
-          "required": true
-        }
-      ],
-      "sample": {
-        "kind": "Diagram",
-        "mermaid": "stateDiagram-v2\n  a --> b"
       }
     },
     {

@@ -84,7 +84,7 @@
 | `visible` | `value` | 是否渲染（字面量布尔或值表达式；求值为假时不画这一块） |
 | `action` | `action` | 整块可点（写法见「动作」一节） |
 `value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）**或值表达式**（`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；
-`visible` 求值为假时这一块**不渲染**（表达式每帧现算，配 `AnimatedBuilder` 就能做显隐动画）。
+`visible` 求值为假时这一块**不渲染**（表达式由客户端现算：客户端按自己的刷新节奏求值，就能做显隐动画）。
 
 ## 组件全集
 
@@ -105,7 +105,7 @@
 | `SizedBox` | core | — | `width` `height` `aspect` `child` | 固定尺寸/占位 |
 | `Padding` | core | — | `padding`* `child` | 内边距 |
 | `Align` | core | — | `align` `vertical` `child` | 对齐（终端垂直分量尽力而为） |
-| `Collapse` | core | — | `id`* `title`* `expanded` `loading` `child` | 折叠分组（展开状态由客户端按 id 维护）；loading 为真时前导标记换成加载动画，仍可点击展开/折叠 |
+| `Collapse` | core | — | `id`* `title`* `expanded` `loading` `child` | 折叠分组（展开状态由客户端按 id 维护）；前导标记与 loading 的加载动画由客户端决定，形态可能随版本变化；loading 为真时仍可点击展开/折叠 |
 | `Spinner` | optional | — | `active` `intervalMs` `color` | 加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位） |
 | `ThemeScope` | optional | — | `data` `child` | 子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示） |
 | `GestureDetector` | optional | — | `behavior` `onTapDown` `onTapUp` `onTapCancel` `onTap` `onDoubleTapDown` `onDoubleTapCancel` `onDoubleTap` `onLongPressDown` `onLongPressCancel` `onLongPressStart` `onLongPressMoveUpdate` `onLongPressUp` `onLongPressEnd` `onLongPress` `onSecondaryTapDown` `onSecondaryTapUp` `onSecondaryTapCancel` `onSecondaryTap` `onTapMove` `onTertiaryTapDown` `onTertiaryTapUp` `onTertiaryTapCancel` `onSecondaryLongPressDown` `onSecondaryLongPressCancel` `onSecondaryLongPressStart` `onSecondaryLongPressMoveUpdate` `onSecondaryLongPressUp` `onSecondaryLongPressEnd` `onSecondaryLongPress` `onTertiaryLongPressDown` `onTertiaryLongPressCancel` `onTertiaryLongPressStart` `onTertiaryLongPressMoveUpdate` `onTertiaryLongPressUp` `onTertiaryLongPressEnd` `onTertiaryLongPress` `onVerticalDragDown` `onVerticalDragStart` `onVerticalDragUpdate` `onVerticalDragEnd` `onVerticalDragCancel` `onHorizontalDragDown` `onHorizontalDragStart` `onHorizontalDragUpdate` `onHorizontalDragEnd` `onHorizontalDragCancel` `onPanDown` `onPanStart` `onPanUpdate` `onPanEnd` `onPanCancel` `onScaleStart` `onScaleUpdate` `onScaleEnd` `onForcePressStart` `onForcePressPeak` `onForcePressUpdate` `onForcePressEnd` `child` | 手势容器（对应 GestureDetector）：单击、双击、长按、右键、中键、拖动（垂直 / 水平 / 平移）、缩放、压感各自可接动作，另带按下、抬起、移动、取消这些过程回调；没写任何回调时只是个透明容器。行为默认 opaque（整块接收，与 Flutter 的 deferToChild 不同：透明子块也能点到）；同时写单击与双击时，单击要等双击判定超时（约 300 毫秒）。缩放、平移、单向拖动三组不能同时生效（与 Flutter 相同），同时写了按「缩放 > 平移 > 单向拖动」只接一组，其余忽略并记一条警告。回调动作会带上指针位置（参数里的 pointer 对象） |
@@ -121,9 +121,7 @@
 | `Icon` | optional | — | `name` `glyph` `size` `color` `alt` | 图标：GUI 用 name，终端用 glyph（都没有就跳过） |
 | `Stack` | optional | — | `align` `vertical` `children` | 叠放（终端适配为取最后一个子节点） |
 | `Image` | optional | — | `source` `src` `width` `height` `aspect` `radius` `blur` `opacity` `fit` `alt` | 图片：source 不做限制（惯例 cover/file/asset/url），取不到用 alt 替代；支持圆角、模糊与不透明度 |
-| `Diff` | optional | — | `path` `oldStr` `newStr` | 差异对比（未实现时适配为等宽文本） |
 | `Sparkline` | optional | — | `data`* `height` `glyphStyle` `min` `max` `color` `colors` `showLast` | 迷你趋势图（未实现时适配为末值文本） |
-| `Diagram` | optional | — | `mermaid`* | 状态图（未实现时适配为等宽文本） |
 | `ListViewBase` | optional | — | `id` `items`* `layout` `variant` `height` `padding` `header` `footer` `emptyText` `itemAction` | 按应用的列表组件显示多条数据（只显示，没有工具条与编辑）。列表项除了 title/subtitle/trailing/image/icon/color/selected/action，还可写 custom（任意块，写了就整项内容由它画，行内自动插入的编辑/多选/拖拽按钮不受影响）、path（路径/身份）、isDir（目录项）与 data（附加数据，任意 JSON：本库只当原文携带，由客户端自己解释） |
 | `ListView` | optional | — | `id` `items`* `layout` `variant` `height` `padding` `header` `footer` `emptyText` `itemAction` `toolbar` `menu` `itemMenu` `editAction` `saveAction` `addAction` `removeAction` `removeCheckedAction` `removeTipTitle` `positionAction` `refreshAction` `loadMoreAction` `enableCheck` `enableDrop` `showCount` | 带工具条的列表（编辑 / 多选 / 加删 / 定位 / 菜单 / 下拉刷新 / 加载更多）。列表项除 title/subtitle/trailing/image/icon/color/selected/action 外还可写 custom（任意块，整项内容由它画；行内自动插入的编辑/多选/拖拽按钮保留）、path、isDir、data |
 | `UISlot` | optional | — | `slot`* `args` `fallback` | 在那位置渲染另一个插槽的内容：可以是应用预留的插槽，也可以是插件自己声明（`<客户端>.ui.slot.define`）的插槽。作用域变量继续有效，并额外提供 scope:<客户端>.slot.args（块上的 args）；没有注册内容、内容解析不出来、插槽被撤销或嵌套循环时画 fallback，没有 fallback 就不占位。只接受 insert / replace 两种插槽，嵌套深度最多 4 层 |
@@ -163,9 +161,7 @@
 | `Icon` | `glyphText` | Text(glyph)（无 glyph 则跳过） |
 | `Stack` | `lastChild` | 保留最后一个子节点 |
 | `Image` | `altText` | Text(alt)（无 alt 则跳过） |
-| `Diff` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Sparkline` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
-| `Diagram` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `ListViewBase` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `ListView` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `UISlot` | `skip` | 跳过（无降级形态） |

@@ -176,7 +176,7 @@ PLUGINXX_UI_TEST(单块容器给两块时只画第一块) {
 }
 
 PLUGINXX_UI_TEST(不支持的可选块退成纯文本) {
-    const Capabilities caps = capsWithout({"Sparkline", "Diff", "Diagram", "Markdown"});
+    const Capabilities caps = capsWithout({"Sparkline", "Markdown"});
     const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Sparkline","data":[1,2,3],"showLast":true},
         {"kind":"Markdown","text":"# 标题"}

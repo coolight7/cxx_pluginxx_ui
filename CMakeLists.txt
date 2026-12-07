@@ -139,6 +139,7 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
   add_executable(cxx_pluginxx_ui_tests
     tests/test_main.cpp
     tests/test_parse.cpp
+    tests/test_resolve.cpp
     tests/test_client.cpp
     tests/test_adapt.cpp
     tests/test_plain_text.cpp

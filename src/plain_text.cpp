@@ -624,34 +624,6 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = alt;
         return true;
     }
-    if (item.kind == "Diff") {
-        std::string body;
-        if (!item.path.empty()) {
-            body.append("@@ ").append(item.path);
-        }
-        const auto addLines = [&body](const std::string& text, const char* prefix) {
-            std::size_t start = 0;
-            while (start <= text.size()) {
-                const std::size_t end = text.find('\n', start);
-                const std::string line =
-                    text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-                if (!line.empty()) {
-                    if (!body.empty()) {
-                        body.push_back('\n');
-                    }
-                    body.append(prefix).append(line);
-                }
-                if (end == std::string::npos) {
-                    break;
-                }
-                start = end + 1;
-            }
-        };
-        addLines(item.oldStr, "- ");
-        addLines(item.newStr, "+ ");
-        out = body;
-        return !out.empty();
-    }
     if (item.kind == "Sparkline") {
         if (item.data.empty()) {
             return false;
@@ -689,13 +661,6 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
             art.append(detail::formatNumber(item.data.back()));
         }
         out = art;
-        return true;
-    }
-    if (item.kind == "Diagram") {
-        if (item.mermaid.empty()) {
-            return false;
-        }
-        out = linesOf(item.mermaid, ctx);
         return true;
     }
     // 未知组件：有 fallback 就用它

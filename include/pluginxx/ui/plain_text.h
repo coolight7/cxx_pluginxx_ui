@@ -30,8 +30,7 @@
 /// | `Icon` | `glyph`，没有则 `name`，都没有则空 |
 /// | `Image` | `alt`（没有则空） |
 /// | `Stack` | 最后一个子块 |
-/// | `Markdown` / `Diagram` | 源码 |
-/// | `Diff` | `@@ 路径` + `- 旧行` + `+ 新行` |
+/// | `Markdown` | 源码 |
 /// | 客户端专属块 | 按定义里的配方（`none` / `fallback` / 列表项 / 指定字段的子块） |
 #include "pluginxx/ui/display_width.h"
 #include "pluginxx/ui/item.h"

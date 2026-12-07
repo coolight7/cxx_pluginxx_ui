@@ -290,22 +290,6 @@ String? _itemText(ItemData item, _Ctx ctx) {
     case 'Image':
       final String alt = text(item.alt);
       return alt.isEmpty ? null : alt;
-    case 'Diff':
-      final List<String> lines = <String>[];
-      if (item.path.isNotEmpty) {
-        lines.add('@@ ${item.path}');
-      }
-      for (final String line in item.oldStr.split('\n')) {
-        if (line.isNotEmpty) {
-          lines.add('- $line');
-        }
-      }
-      for (final String line in item.newStr.split('\n')) {
-        if (line.isNotEmpty) {
-          lines.add('+ $line');
-        }
-      }
-      return lines.isEmpty ? null : lines.join('\n');
     case 'Sparkline':
       return _sparklineText(item);
     case 'ListViewBase':
@@ -315,8 +299,6 @@ String? _itemText(ItemData item, _Ctx ctx) {
       // 纯文本降级：看不到别的槽位里的内容，只能画 fallback（没写就不占位）
       final ItemData? slotFallback = item.slotFallback;
       return null == slotFallback ? null : _itemText(slotFallback, ctx);
-    case 'Diagram':
-      return item.mermaid.isEmpty ? null : _linesOf(item.mermaid, ctx);
     default:
       return item.fallback.isEmpty ? null : item.fallback;
   }

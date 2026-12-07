@@ -753,11 +753,6 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
         item.height = _sizeValue(json['height'], ctx.report, 'Image.height');
       }
       return item;
-    case 'Diff':
-      item.path = _clampBytes(_str(json, 'path'), ctx.limits.maxTextBytes);
-      item.oldStr = _clampBytes(_str(json, 'oldStr'), ctx.limits.maxTextBytes);
-      item.newStr = _clampBytes(_str(json, 'newStr'), ctx.limits.maxTextBytes);
-      return item;
     case 'Sparkline':
       item.data = _numbers(json['data'], ctx, 'Sparkline.data');
       item.glyphHeight = _num(json, 'height', 1).toInt();
@@ -773,9 +768,6 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
         item.hasMax = true;
         item.maxValue = _num(json, 'max', 0);
       }
-      return item;
-    case 'Diagram':
-      item.mermaid = _clampBytes(_str(json, 'mermaid'), ctx.limits.maxTextBytes);
       return item;
     case 'ListViewBase':
     case 'ListView':
@@ -1586,13 +1578,6 @@ Map<String, Object?> dumpItem(ItemData item) {
         out['alt'] = _textValueToJson(item.alt);
       }
       break;
-    case 'Diff':
-      if (item.path.isNotEmpty) {
-        out['path'] = item.path;
-      }
-      out['oldStr'] = item.oldStr;
-      out['newStr'] = item.newStr;
-      break;
     case 'Sparkline':
       out['data'] = item.data;
       out['height'] = item.glyphHeight;
@@ -1608,9 +1593,6 @@ Map<String, Object?> dumpItem(ItemData item) {
       if (item.colors.isNotEmpty) {
         out['colors'] = item.colors;
       }
-      break;
-    case 'Diagram':
-      out['mermaid'] = item.mermaid;
       break;
     case 'ListViewBase':
     case 'ListView':

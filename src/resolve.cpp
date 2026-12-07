@@ -76,6 +76,10 @@ bool applyNumber(Item& item, const std::string_view attr, const double number) {
 
 /// 布尔属性
 bool applyBool(Item& item, const std::string_view attr, const bool value) {
+    if (attr == "visible") {
+        item.visible = value;
+        return true;
+    }
     if (attr == "loading") {
         item.loading = value;
         return true;

@@ -615,12 +615,8 @@ class ItemData {
   bool hasStep = false;
   double step = 0;
 
-  // ---- Markdown / Diff / Diagram ----
+  // ---- Markdown ----
   String markdown = '';
-  String path = '';
-  String oldStr = '';
-  String newStr = '';
-  String mermaid = '';
 
   // ---- 列表块（ListViewBase / ListView）----
   /// 列表项（`items`）
@@ -1053,10 +1049,6 @@ class ItemData {
     ..hasStep = hasStep
     ..step = step
     ..markdown = markdown
-    ..path = path
-    ..oldStr = oldStr
-    ..newStr = newStr
-    ..mermaid = mermaid
     ..items = items
     ..emptyText = emptyText
     ..headerBlocks = headerBlocks

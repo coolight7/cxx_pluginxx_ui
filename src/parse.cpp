@@ -733,6 +733,9 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     item.id       = fieldString(json, "id");
     item.fallback = fieldString(json, "fallback");
     item.action   = actionOf(json["action"]);
+    // 公共字段 `visible`：只取字面量；写成绑定（{"$bind": …}）时由 collectBindings 记下，
+    // 字段保持默认值，客户端求值后写回
+    item.visible = fieldBool(json, "visible", true);
     // 属性绑定与 kind 无关：凡是值写成 {"$bind": …} 的键都记下来，字段保持默认值
     collectBindings(json, item, ctx.report);
 
@@ -1062,12 +1065,6 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         }
         return item;
     }
-    if (canonical == "Diff") {
-        item.path   = clampTextBytes(fieldString(json, "path"), ctx.limits->maxTextBytes);
-        item.oldStr = clampTextBytes(fieldString(json, "oldStr"), ctx.limits->maxTextBytes);
-        item.newStr = clampTextBytes(fieldString(json, "newStr"), ctx.limits->maxTextBytes);
-        return item;
-    }
     if (canonical == "Sparkline") {
         item.data       = numbersOf(json["data"], ctx, "Sparkline.data");
         item.glyphHeight = static_cast<int>(fieldNumber(json, "height", 1.0));
@@ -1084,10 +1081,6 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
             item.hasMax   = true;
             item.maxValue = fieldNumber(json, "max", 0.0);
         }
-        return item;
-    }
-    if (canonical == "Diagram") {
-        item.mermaid = clampTextBytes(fieldString(json, "mermaid"), ctx.limits->maxTextBytes);
         return item;
     }
     if (canonical == "ListViewBase" || canonical == "ListView") {
@@ -1423,6 +1416,10 @@ Json dumpBlockImpl(const Item& item) {
     }
     if (!item.id.empty()) {
         out["id"] = item.id;
+    }
+    // 公共字段 `visible`：只在为假时输出（绑定的写法由 binds 原样回写）
+    if (!item.visible) {
+        out["visible"] = false;
     }
 
     const auto putText = [&out](const TextValue& value) {
@@ -1821,12 +1818,6 @@ Json dumpBlockImpl(const Item& item) {
         if (!item.alt.empty()) {
             out["alt"] = textValueToJson(item.alt);
         }
-    } else if (item.kind == "Diff") {
-        if (!item.path.empty()) {
-            out["path"] = item.path;
-        }
-        out["oldStr"] = item.oldStr;
-        out["newStr"] = item.newStr;
     } else if (item.kind == "Sparkline") {
         Json data = Json::array();
         for (const double v : item.data) {
@@ -1850,8 +1841,6 @@ Json dumpBlockImpl(const Item& item) {
             }
             out["colors"] = colors;
         }
-    } else if (item.kind == "Diagram") {
-        out["mermaid"] = item.mermaid;
     } else if (item.kind == "ListViewBase" || item.kind == "ListView") {
         Json items = Json::array();
         for (const ListItem& listItem : item.items) {
