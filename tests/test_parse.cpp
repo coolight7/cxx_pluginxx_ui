@@ -365,6 +365,132 @@ PLUGINXX_UI_TEST(手势块拖动缩放与压感解析与往返) {
     PLUGINXX_UI_CHECK(dumped["onScaleStart"].is_null(), "空动作不写");
 }
 
+PLUGINXX_UI_TEST(广播表解析与往返) {
+    const Document doc = pluginxx::ui::parseDocument(Json::parse(R"JSON({
+        "broadcasts": { "vol": "plugin.demo.volume", "play": "plugin.demo.state" },
+        "blocks": [ { "kind": "Text", "text": { "$bind": "vol.value" } } ]
+    })JSON"));
+    PLUGINXX_UI_CHECK_EQ(doc.broadcasts.size(), static_cast<std::size_t>(2), "表里两项");
+    PLUGINXX_UI_CHECK_EQ(doc.broadcasts.at("vol"), std::string("plugin.demo.volume"), "名字 → 广播 id");
+
+    const Json dumped = pluginxx::ui::dumpDocument(doc);
+    PLUGINXX_UI_CHECK(dumped.contains("broadcasts"), "序列化写出 broadcasts");
+    PLUGINXX_UI_CHECK_EQ(
+        dumped["broadcasts"]["vol"].get<std::string>(),
+        std::string("plugin.demo.volume"),
+        "序列化保留广播 id"
+    );
+    const Document again = pluginxx::ui::parseDocument(dumped);
+    PLUGINXX_UI_CHECK_EQ(again.broadcasts.size(), doc.broadcasts.size(), "往返：表项数");
+    PLUGINXX_UI_CHECK_EQ(again.broadcasts.at("play"), doc.broadcasts.at("play"), "往返：名字与 id");
+    PLUGINXX_UI_CHECK_EQ(
+        pluginxx::ui::dumpDocument(again).dump(),
+        dumped.dump(),
+        "dump(parse(dump(x))) 稳定"
+    );
+
+    // 没写广播表时不输出该字段
+    const Document plain = pluginxx::ui::parseDocument(Json::parse(R"JSON({ "blocks": [] })JSON"));
+    PLUGINXX_UI_CHECK(!pluginxx::ui::dumpDocument(plain).contains("broadcasts"), "空表不写");
+}
+
+PLUGINXX_UI_TEST(旧键vars仍能解析但会告警) {
+    ParseReport report;
+    const Document doc = pluginxx::ui::parseDocument(
+        Json::parse(R"JSON({ "vars": { "vol": "plugin.demo.volume" }, "blocks": [] })JSON"),
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK_EQ(doc.broadcasts.size(), static_cast<std::size_t>(1), "旧键按新表解析");
+    PLUGINXX_UI_CHECK_EQ(doc.broadcasts.at("vol"), std::string("plugin.demo.volume"), "id");
+    PLUGINXX_UI_CHECK(!report.warnings.empty(), "记了一条旧键提示");
+
+    // 新键优先：同时写两份时只看 broadcasts
+    const Document both = pluginxx::ui::parseDocument(Json::parse(R"JSON({
+        "broadcasts": { "a": "plugin.demo.new" },
+        "vars": { "b": "plugin.demo.old" },
+        "blocks": []
+    })JSON"));
+    PLUGINXX_UI_CHECK_EQ(both.broadcasts.size(), static_cast<std::size_t>(1), "只读新键");
+    PLUGINXX_UI_CHECK_EQ(both.broadcasts.at("a"), std::string("plugin.demo.new"), "新键生效");
+}
+
+PLUGINXX_UI_TEST(广播表的保留名与非法项被忽略) {
+    ParseReport report;
+    const Document doc = pluginxx::ui::parseDocument(Json::parse(R"JSON({
+        "broadcasts": { "local": "plugin.demo.x", "": "plugin.demo.y", "bad": 3, "ok": "plugin.demo.z" },
+        "blocks": []
+    })JSON"), {}, &report);
+    PLUGINXX_UI_CHECK_EQ(doc.broadcasts.size(), static_cast<std::size_t>(1), "只留合法项");
+    PLUGINXX_UI_CHECK(doc.broadcasts.contains("ok"), "合法项保留");
+    PLUGINXX_UI_CHECK(!doc.broadcasts.contains("local"), "local 是保留名");
+    PLUGINXX_UI_CHECK_EQ(report.warnings.size(), static_cast<std::size_t>(3), "三条提示");
+}
+
+PLUGINXX_UI_TEST(绑定follow解析与往返) {
+    const Item shortForm = pluginxx::ui::parseBlock(
+        Json::parse(R"JSON({ "kind": "Text", "text": { "$bind": "vol.value" } })JSON")
+    );
+    PLUGINXX_UI_CHECK_EQ(shortForm.binds.size(), static_cast<std::size_t>(1), "一条绑定");
+    PLUGINXX_UI_CHECK(shortForm.binds.front().follow, "默认跟随");
+
+    const Item frozen = pluginxx::ui::parseBlock(Json::parse(R"JSON({
+        "kind": "Text",
+        "text": { "$bind": { "expr": "vol.name", "fallback": "-", "follow": false } }
+    })JSON"));
+    PLUGINXX_UI_CHECK(!frozen.binds.front().follow, "follow: false 解析生效");
+    PLUGINXX_UI_CHECK_EQ(frozen.binds.front().fallbackJson, std::string("\"-\""), "fallback 原文本");
+    const Json dumped = pluginxx::ui::dumpItem(frozen);
+    PLUGINXX_UI_CHECK(dumped["text"]["$bind"].contains("follow"), "序列化写出 follow");
+    PLUGINXX_UI_CHECK(!dumped["text"]["$bind"]["follow"].get<bool>(), "值是 false");
+    PLUGINXX_UI_CHECK(!pluginxx::ui::dumpItem(shortForm)["text"]["$bind"].contains("follow"),
+                      "默认真不写");
+    const Item again = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(again).dump(), dumped.dump(), "往返稳定");
+
+    // follow 不是布尔值：记提示，按 true 处理
+    ParseReport report;
+    const Item  wrong = pluginxx::ui::parseBlock(
+        Json::parse(R"JSON({ "kind": "Text", "text": { "$bind": { "expr": "a", "follow": "no" } } })JSON"),
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK(wrong.binds.front().follow, "按 true 处理");
+    PLUGINXX_UI_CHECK(!report.warnings.empty(), "记了一条提示");
+}
+
+PLUGINXX_UI_TEST(非块结构的值绑定往返) {
+    const std::string text = R"JSON({
+        "kind": "ListView",
+        "items": [
+            { "id": "a", "title": { "$bind": "vol.name" } },
+            { "id": "b", "title": "字面", "selected": { "$bind": "vol.on" } }
+        ],
+        "menu": [ { "title": { "$bind": "vol.name" } } ],
+        "toolbar": [ { "kind": "Table",
+            "columns": [ { "title": { "$bind": "vol.col" }, "width": { "$bind": "vol.w" } } ],
+            "rows": [ [ { "text": { "$bind": "vol.cell" } } ] ] } ]
+    })JSON";
+    const Item list = pluginxx::ui::parseBlock(Json::parse(text));
+    PLUGINXX_UI_CHECK_EQ(list.items.size(), static_cast<std::size_t>(2), "两项");
+    PLUGINXX_UI_CHECK_EQ(list.items[0].binds.size(), static_cast<std::size_t>(1), "项标题绑定");
+    PLUGINXX_UI_CHECK_EQ(list.items[0].binds.front().attr, std::string("title"), "属性名");
+    PLUGINXX_UI_CHECK(list.items[0].title.empty(), "字段保持默认值");
+    PLUGINXX_UI_CHECK_EQ(list.items[1].binds.front().attr, std::string("selected"), "勾选态绑定");
+    PLUGINXX_UI_CHECK_EQ(list.menu[0].binds.size(), static_cast<std::size_t>(1), "菜单项绑定");
+    const Item table = list.toolbar.front();
+    PLUGINXX_UI_CHECK_EQ(table.columns[0].binds.size(), static_cast<std::size_t>(2), "列的标题与宽度");
+    PLUGINXX_UI_CHECK_EQ(table.rows[0][0].binds.size(), static_cast<std::size_t>(1), "单元格绑定");
+    PLUGINXX_UI_CHECK(table.rows[0][0].binds.front().follow, "默认跟随");
+
+    // 写了绑定的单元格必须写成对象，否则绑定在往返里丢掉
+    const Json dumped = pluginxx::ui::dumpItem(list);
+    PLUGINXX_UI_CHECK(dumped["items"][0].contains("title"), "序列化保留项标题");
+    PLUGINXX_UI_CHECK(dumped["items"][0]["title"]["$bind"].is_object(), "项标题写成绑定");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
+                         "往返稳定");
+}
+
 PLUGINXX_UI_TEST(能力段往返) {
 
     const pluginxx::ui::Capabilities full = pluginxx::ui::fullCapabilities();

@@ -130,6 +130,72 @@ void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out);
 
 namespace {
 
+/// 解析一个属性绑定：值写成 `{"$bind": "<表达式>"}` 或
+/// `{"$bind": {"expr": …, "fallback": …, "follow": …, "src": …}}`
+///
+/// - `src` 是旧写法（内联广播 id，已废弃），仍能解析；
+/// - `follow` 不是布尔值时记一条提示并按 `true`（默认跟随）处理。
+///
+/// 返回 false = 这个值不是绑定（按普通字面量解析）。
+bool bindingOf(const Json& value, AttrBind& out, ParseReport* report, const std::string& what) {
+    if (!value.is_object() || !value.contains("$bind")) {
+        return false;
+    }
+    const Json& bind = value["$bind"];
+    if (bind.is_string()) {
+        out.expr = std::string{bind.get_string_view()};
+        return true;
+    }
+    if (bind.is_object()) {
+        if (bind.contains("expr") && bind["expr"].is_string()) {
+            out.expr = std::string{bind["expr"].get_string_view()};
+        }
+        if (bind.contains("src") && bind["src"].is_string()) {
+            out.src = std::string{bind["src"].get_string_view()};
+        }
+        if (bind.contains("fallback")) {
+            out.fallbackJson = bind["fallback"].dump();
+        }
+        if (bind.contains("follow")) {
+            if (bind["follow"].is_boolean()) {
+                out.follow = bind["follow"].get<bool>();
+            } else if (report != nullptr) {
+                report->warn(what + " 的 follow 只能是布尔值，按 true 处理");
+            }
+        }
+        if (out.expr.empty()) {
+            if (report != nullptr) {
+                report->warn(what + " 的绑定没有 expr，已忽略");
+            }
+            return false;
+        }
+        return true;
+    }
+    if (report != nullptr) {
+        report->warn(what + " 的 $bind 只能是表达式字符串或对象，已忽略");
+    }
+    return false;
+}
+
+/// 收集一个非块结构（列表项 / 表格 / 键值对 / 菜单 / 树节点）上的属性绑定
+///
+/// 这些结构不是块，但值位置同样可以写 `{"$bind": …}`；属性名就是结构体字段名。
+void collectStructBindings(
+    const Json&            json,
+    std::vector<AttrBind>& out,
+    ParseReport*           report,
+    const std::string&     what
+) {
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        AttrBind bind;
+        if (!bindingOf(it.value(), bind, report, what + "." + it.key())) {
+            continue;
+        }
+        bind.attr = it.key();
+        out.push_back(std::move(bind));
+    }
+}
+
 /// 文本取值：字符串 → 字面文本；对象 → {key, fallback, args}
 TextValue textValueOf(const Json& value) {
     TextValue out;
@@ -415,6 +481,9 @@ std::vector<ListItem> listItemsOf(const Json& value, const Ctx& ctx, const std::
         listItem.selected = fieldBool(node, "selected", false);
         listItem.path     = fieldString(node, "path");
         listItem.isDir    = fieldBool(node, "isDir", false);
+        // 属性绑定：写成 { "$bind": … } 的字段不取值，留给客户端求值
+        collectStructBindings(node, listItem.binds, ctx.report,
+                              what + "[" + std::to_string(i) + "]");
         // 附加数据按原文携带（客户端自己解释），与 shader 的 argsJson 同一套写法
         if (fieldHas(node, "data")) {
             listItem.dataJson = jsonText(node["data"]);
@@ -449,6 +518,8 @@ std::vector<MenuItem> menuItemsOf(const Json& value, const Ctx& ctx, const std::
         menuItem.title  = textValueOf(node["title"]);
         menuItem.icon   = fieldString(node, "icon");
         menuItem.action = actionOf(node["action"]);
+        collectStructBindings(node, menuItem.binds, ctx.report,
+                              what + "[" + std::to_string(i) + "]");
         out.push_back(std::move(menuItem));
     }
     return out;
@@ -536,6 +607,8 @@ std::vector<KeyValuePair> pairsOf(const Json& value, const Ctx& ctx, const std::
         pair.value = textValueOf(node["v"]);
         pair.kColor = fieldColor(node, "kColor", "");
         pair.vColor = fieldColor(node, "vColor", "");
+        collectStructBindings(node, pair.binds, ctx.report,
+                              what + "[" + std::to_string(i) + "]");
         out.push_back(std::move(pair));
     }
     return out;
@@ -563,6 +636,8 @@ std::vector<TableColumn> columnsOf(const Json& value, const Ctx& ctx, const std:
                                                                     std::to_string(i) + "].width");
             }
             column.color = fieldColor(node, "color", "");
+            collectStructBindings(node, column.binds, ctx.report,
+                                  what + "[" + std::to_string(i) + "]");
         } else {
             column.title = textValueOf(node);
         }
@@ -598,6 +673,12 @@ std::vector<std::vector<TableCell>> rowsOf(const Json& value, const Ctx& ctx,
                     cell.text   = textValueOf(node["text"]);
                     cell.color   = fieldColor(node, "color", "");
                     cell.action = actionOf(node["action"]);
+                    collectStructBindings(
+                        node,
+                        cell.binds,
+                        ctx.report,
+                        what + "[" + std::to_string(i) + "][" + std::to_string(c) + "]"
+                    );
                 } else {
                     cell.text = textValueOf(node);
                 }
@@ -619,6 +700,7 @@ TreeNode parseTreeNode(const Json& node, const Ctx& ctx, const int depth,
     out.label    = textValueOf(node["label"]);
     out.color     = fieldColor(node, "color", "");
     out.action   = actionOf(node["action"]);
+    collectStructBindings(node, out.binds, ctx.report, "树节点");
     if (node.contains("children") && node["children"].is_array() &&
         (ctx.limits->maxDepth <= 0 || depth < ctx.limits->maxDepth)) {
         const std::size_t count =
@@ -654,43 +736,6 @@ std::vector<TreeNode> nodesOf(const Json& value, const Ctx& ctx, const std::stri
                      "，已截断");
     }
     return out;
-}
-
-/// 解析一个属性绑定：值写成 `{"$bind": "<表达式>"}` 或
-/// `{"$bind": {"expr": …, "src": …, "fallback": …}}`
-///
-/// 返回 false = 这个值不是绑定（按普通字面量解析）。
-bool bindingOf(const Json& value, AttrBind& out, ParseReport* report, const std::string& what) {
-    if (!value.is_object() || !value.contains("$bind")) {
-        return false;
-    }
-    const Json& bind = value["$bind"];
-    if (bind.is_string()) {
-        out.expr = std::string{bind.get_string_view()};
-        return true;
-    }
-    if (bind.is_object()) {
-        if (bind.contains("expr") && bind["expr"].is_string()) {
-            out.expr = std::string{bind["expr"].get_string_view()};
-        }
-        if (bind.contains("src") && bind["src"].is_string()) {
-            out.src = std::string{bind["src"].get_string_view()};
-        }
-        if (bind.contains("fallback")) {
-            out.fallbackJson = bind["fallback"].dump();
-        }
-        if (out.expr.empty()) {
-            if (report != nullptr) {
-                report->warn(what + " 的绑定没有 expr，已忽略");
-            }
-            return false;
-        }
-        return true;
-    }
-    if (report != nullptr) {
-        report->warn(what + " 的 $bind 只能是表达式字符串或对象，已忽略");
-    }
-    return false;
 }
 
 /// 收集一个块上的属性绑定（任意 kind 都可写，与字段名一致）
@@ -1197,13 +1242,39 @@ Document parseDocument(const Json& json, const Limits& limits, ParseReport* repo
     }
     doc.title    = textValueOf(json["title"]);
     doc.subtitle = textValueOf(json["subtitle"]);
-    // 广播变量表：名字 → 频道全名（绑定表达式里直接用这些名字）
-    if (json.contains("vars") && json["vars"].is_object()) {
-        for (auto it = json["vars"].begin(); it != json["vars"].end(); ++it) {
-            if (it.value().is_string()) {
-                doc.vars[it.key()] = std::string{it.value().get_string_view()};
+    // 广播表：名字 → 广播 id（绑定表达式里直接用这些名字）
+    // - `broadcasts` 是新写法；`vars` 是旧键，仍能解析但记一条提示
+    // - `local` 是保留名（主程序填的这份界面的信息），写了忽略
+    const char* broadcastKey = nullptr;
+    if (json.contains("broadcasts")) {
+        broadcastKey = "broadcasts";
+    } else if (json.contains("vars")) {
+        broadcastKey = "vars";
+        if (report != nullptr) {
+            report->warn("界面顶层用了旧键 `vars`，已按 `broadcasts` 解析");
+        }
+    }
+    if (broadcastKey != nullptr && json[broadcastKey].is_object()) {
+        for (auto it = json[broadcastKey].begin(); it != json[broadcastKey].end(); ++it) {
+            if (it.key() == "local") {
+                if (report != nullptr) {
+                    report->warn("broadcasts.local 是保留名（主程序填的界面信息），已忽略");
+                }
+                continue;
+            }
+            if (it.key().empty()) {
+                if (report != nullptr) {
+                    report->warn("broadcasts 里有空名字，已忽略");
+                }
+                continue;
+            }
+            if (it.value().is_string() && !it.value().get_string_view().empty()) {
+                doc.broadcasts[it.key()] = std::string{it.value().get_string_view()};
             } else if (report != nullptr) {
-                report->warn("vars." + it.key() + " 应是广播频道名（字符串），已忽略");
+                report->warn(
+                    std::string{broadcastKey} + "." + it.key() +
+                    " 应是广播 id（非空字符串），已忽略"
+                );
             }
         }
     }
@@ -1289,6 +1360,31 @@ Json actionToJson(const Action& action) {
 
 Json dumpBlockImpl(const Item& item);
 
+/// 属性绑定回写：属性名 → `{"$bind": {expr, fallback?, follow?, src?}}`
+///
+/// 块与列表项 / 表格 / 键值对这些非块结构共用同一种写法（客户端拿到 JSON 后仍需
+/// 自己求值）。`follow` 为真、`src` 为空时不写，保持输出紧凑。
+void dumpBindsInto(Json& out, const std::vector<AttrBind>& binds) {
+    for (const AttrBind& bind : binds) {
+        Json spec    = Json::object();
+        spec["expr"] = bind.expr;
+        if (!bind.src.empty()) {
+            spec["src"] = bind.src;
+        }
+        if (!bind.fallbackJson.empty()) {
+            try {
+                spec["fallback"] = Json::parse(bind.fallbackJson);
+            } catch (...) {
+                // fallback 不是合法 JSON: 丢掉它（表达式才是主路，没有 fallback 也能用）
+            }
+        }
+        if (!bind.follow) {
+            spec["follow"] = false;
+        }
+        out[bind.attr] = Json::object({{"$bind", std::move(spec)}});
+    }
+}
+
 /// 列表项 → JSON（没给的可选字段不输出）
 Json dumpListItemImpl(const ListItem& listItem) {
     Json out     = Json::object();
@@ -1337,6 +1433,7 @@ Json dumpListItemImpl(const ListItem& listItem) {
     if (!listItem.action.empty()) {
         out["action"] = actionToJson(listItem.action);
     }
+    dumpBindsInto(out, listItem.binds);
     return out;
 }
 
@@ -1350,6 +1447,7 @@ Json dumpMenuItemImpl(const MenuItem& menuItem) {
     if (!menuItem.action.empty()) {
         out["action"] = actionToJson(menuItem.action);
     }
+    dumpBindsInto(out, menuItem.binds);
     return out;
 }
 
@@ -1370,6 +1468,7 @@ Json dumpTreeNodeImpl(const TreeNode& node) {
         }
         out["children"] = children;
     }
+    dumpBindsInto(out, node.binds);
     return out;
 }
 
@@ -1652,6 +1751,7 @@ Json dumpBlockImpl(const Item& item) {
             if (!pair.vColor.empty()) {
                 node["vColor"] = pair.vColor;
             }
+            dumpBindsInto(node, pair.binds);
             pairs.push_back(node);
         }
         out["pairs"]    = pairs;
@@ -1672,6 +1772,7 @@ Json dumpBlockImpl(const Item& item) {
             if (!column.color.empty()) {
                 node["color"] = column.color;
             }
+            dumpBindsInto(node, column.binds);
             columns.push_back(node);
         }
         out["columns"] = columns;
@@ -1679,7 +1780,7 @@ Json dumpBlockImpl(const Item& item) {
         for (const std::vector<TableCell>& row : item.rows) {
             Json cells = Json::array();
             for (const TableCell& cell : row) {
-                if (cell.color.empty() && cell.action.empty()) {
+                if (cell.color.empty() && cell.action.empty() && cell.binds.empty()) {
                     cells.push_back(textValueToJson(cell.text));
                 } else {
                     Json node = Json::object();
@@ -1690,6 +1791,7 @@ Json dumpBlockImpl(const Item& item) {
                     if (!cell.action.empty()) {
                         node["action"] = actionToJson(cell.action);
                     }
+                    dumpBindsInto(node, cell.binds);
                     cells.push_back(node);
                 }
             }
@@ -1922,21 +2024,7 @@ Json dumpBlockImpl(const Item& item) {
         out["action"] = actionToJson(item.action);
     }
     // 属性绑定原样回写（客户端拿到 JSON 后仍需自己求值）
-    for (const AttrBind& bind : item.binds) {
-        Json spec = Json::object();
-        spec["expr"] = bind.expr;
-        if (!bind.src.empty()) {
-            spec["src"] = bind.src;
-        }
-        if (!bind.fallbackJson.empty()) {
-            try {
-                spec["fallback"] = Json::parse(bind.fallbackJson);
-            } catch (...) {
-                // fallback 不是合法 JSON: 丢掉它（表达式才是主路，没有 fallback 也能用）
-            }
-        }
-        out[bind.attr] = Json::object({{"$bind", std::move(spec)}});
-    }
+    dumpBindsInto(out, item.binds);
     return out;
 }
 
@@ -2128,6 +2216,13 @@ Json dumpDocument(const Document& doc) {
     }
     if (!doc.subtitle.empty()) {
         out["subtitle"] = textValueToJson(doc.subtitle);
+    }
+    if (!doc.broadcasts.empty()) {
+        Json table = Json::object();
+        for (const auto& [name, id] : doc.broadcasts) {
+            table[name] = id;
+        }
+        out["broadcasts"] = std::move(table);
     }
     out["blocks"] = dumpBlocks(doc.blocks);
     return out;

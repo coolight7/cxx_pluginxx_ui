@@ -183,6 +183,24 @@ struct Threshold {
     std::string color;
 };
 
+// ===== 属性绑定 =====
+
+/// 一个属性绑定
+///
+/// - `expr`：表达式（见 expr.h），作用域里能用的是文档的 `broadcasts` 名字与 `local`；
+/// - `src`：内联的广播 id（旧写法，已废弃；表达式里叫 `payload`。新写法先在
+///   `broadcasts` 里起个名字）；
+/// - `fallbackJson`：求值失败或客户端不支持绑定时使用的字面量（空 = 用字段默认值）；
+/// - `follow`：这条绑定引用的广播要不要触发重算（默认触发）。为假只表示"这条广播
+///   变化时不必因为我重算"，不冻结取值：同一份界面因为别的广播重算时照样读当前值。
+struct AttrBind {
+    std::string attr;
+    std::string expr;
+    std::string src;
+    std::string fallbackJson;
+    bool        follow = true;
+};
+
 // ===== 结构化数据 =====
 
 /// 表格列
@@ -191,6 +209,8 @@ struct TableColumn {
     std::string align = "start"; ///< start / center / end
     SizeValue   width;           ///< 缺省 = 自动分配（按内容比例分剩余空间）
     std::string color;
+    /// 属性绑定（`title` / `width` / `color`）
+    std::vector<AttrBind> binds;
 };
 
 /// 表格单元格
@@ -198,6 +218,8 @@ struct TableCell {
     TextValue   text;
     std::string color;
     Action      action;
+    /// 属性绑定（`text` / `color`）
+    std::vector<AttrBind> binds;
 };
 
 /// 键值对
@@ -206,6 +228,8 @@ struct KeyValuePair {
     TextValue   value;
     std::string kColor;
     std::string vColor;
+    /// 属性绑定（JSON 字段名：`k` / `v` / `kColor` / `vColor`；`key` / `value` 也接受）
+    std::vector<AttrBind> binds;
 };
 
 /// 树节点
@@ -214,6 +238,8 @@ struct TreeNode {
     std::string           color;
     Action                action;
     std::vector<TreeNode> children;
+    /// 属性绑定（`label` / `color`）
+    std::vector<AttrBind> binds;
 
     /// 展开后的节点总数（含自身）
     std::size_t count() const {
@@ -255,6 +281,9 @@ struct ListItem {
     std::vector<Item> custom; ///< 自定义内容（非空 = 整项内容由它画）
 
     Action action; ///< 点这一项派发的动作
+
+    /// 属性绑定（`title` / `subtitle` / `trailing` / `color` / `selected`）
+    std::vector<AttrBind> binds;
 };
 
 /// 菜单项（`ListView.menu` / `ListView.itemMenu` 的元素）
@@ -262,6 +291,9 @@ struct MenuItem {
     TextValue   title;
     std::string icon;
     Action      action;
+
+    /// 属性绑定（`title` / `icon`）
+    std::vector<AttrBind> binds;
 };
 
 // ===== 组件元信息（由 schema 生成，见 gen/blocks.g.h） =====
@@ -294,18 +326,6 @@ struct BlockMeta {
 };
 
 // ===== 组件项 =====
-
-/// 一个属性绑定
-///
-/// - `expr`：表达式（见 expr.h）；
-/// - `src`：内联的广播频道全名（空 = 用内容声明的 `vars`，表达式里叫 `payload`）；
-/// - `fallbackJson`：求值失败或客户端不支持绑定时使用的字面量（空 = 用字段默认值）。
-struct AttrBind {
-    std::string attr;
-    std::string expr;
-    std::string src;
-    std::string fallbackJson;
-};
 
 /// 客户端块字段的类型标签（与定义文件里字段的 `type` 对应）
 enum class ClientFieldType {
@@ -818,14 +838,22 @@ struct Item {
     }
 };
 
+/// 广播表：表达式里的名字 → 广播 id
+///
+/// 一份界面读哪些广播就在这张表里起名字；表达式、求值与依赖收集都只认这里的名字
+/// （另有一个保留名 `local`，由主程序填这份界面的信息，不进这张表）。
+using BroadcastTable = std::map<std::string, std::string, std::less<>>;
+
 /// 一份界面内容：可选包装 + 块数组
 struct Document {
     TextValue         title;
     TextValue         subtitle;
     std::vector<Item> blocks;
 
-    /// 广播变量表（名字 → 广播频道全名）；绑定表达式里可直接用这些名字
-    std::map<std::string, std::string> vars;
+    /// 广播表（名字 → 广播 id）；绑定表达式里可直接用这些名字
+    ///
+    /// JSON 里叫 `broadcasts`；旧键 `vars` 仍能解析（已废弃）。
+    BroadcastTable broadcasts;
 
     bool empty() const {
         return blocks.empty() && title.empty() && subtitle.empty();

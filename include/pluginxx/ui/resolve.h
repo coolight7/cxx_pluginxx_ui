@@ -28,10 +28,10 @@ struct BindEnv {
     /// 是否执行表达式（false = 只用 fallback）
     bool enabled = true;
 
-    /// 表达式里可用的变量（内容 `vars` 里声明的广播 + 内联 `src` 的 `payload`）
+    /// 表达式里可用的名字 → 值（文档 `broadcasts` 里声明的广播当前值，加 `local`）
     std::vector<std::pair<std::string, ExprValue>> vars;
 
-    /// 广播频道名 → 当前值（内联 `src` 用它）
+    /// 广播 id → 当前值（内联 `src` 的旧写法用它；`src` 已废弃）
     std::vector<std::pair<std::string, ExprValue>> topics;
 
     /// 取一个变量；没有给 null
@@ -68,6 +68,29 @@ bool applyItemAttr(Item& item, std::string_view attr, const ExprValue& value);
 
 /// 一个值的真值（供渲染层判断 `loading` / `active`）
 bool truthyOf(const ExprValue& value);
+
+// ===== 依赖收集 =====
+
+/// 一份界面绑定引用的广播
+struct BindTopics {
+    /// 求值要用的全部广播 id（含表里没被任何绑定引用的，字典序去重）
+    std::vector<std::string> all;
+    /// 广播变化时触发重算的 id（`follow: true` 的绑定引用的，字典序去重）
+    std::vector<std::string> live;
+};
+
+/// 合并两张广播表：同名以 `own` 为准；`local` 是保留名，跳过
+BroadcastTable mergeBroadcasts(const BroadcastTable& inherited, const BroadcastTable& own);
+
+/// 一份文档的绑定依赖
+///
+/// - `inherited` 先放，`doc.broadcasts` 覆盖同名项（内容注册表是生成输入，文档表补充绑定名字）；
+/// - 每条绑定用 `Expr::rootNames()` 与合并后的表求交得到广播 id；
+/// - 旧写法 `src` 直接就是广播 id，也算进依赖。
+BindTopics collectBindTopics(const Document& doc, const BroadcastTable& inherited = {});
+
+/// 一组块的绑定依赖（块的广播表另行给出）
+BindTopics collectBindTopics(const std::vector<Item>& blocks, const BroadcastTable& broadcasts);
 
 } // namespace ui
 } // namespace pluginxx

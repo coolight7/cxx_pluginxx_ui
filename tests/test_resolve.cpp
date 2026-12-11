@@ -6,9 +6,13 @@
 
 #include <utilxx_base/json.h>
 
+#include <algorithm>
 #include <string>
 
 using pluginxx::ui::BindEnv;
+using pluginxx::ui::BindTopics;
+using pluginxx::ui::BroadcastTable;
+using pluginxx::ui::Document;
 using pluginxx::ui::ExprValue;
 using pluginxx::ui::Item;
 using pluginxx::ui::ResolveReport;
@@ -19,6 +23,11 @@ namespace {
 /// 解析一个块（不关心提示）
 Item parseOne(const char* json) {
     return pluginxx::ui::parseBlock(Json::parse(json));
+}
+
+/// 解析一份文档（不关心提示）
+Document parseDoc(const char* json) {
+    return pluginxx::ui::parseDocument(Json::parse(json));
 }
 
 } // namespace
@@ -70,4 +79,166 @@ PLUGINXX_UI_TEST(认不出的绑定属性只记提示) {
     const Item resolved = pluginxx::ui::resolveItem(item, env, &report);
     PLUGINXX_UI_CHECK_EQ(resolved.text.fallback, std::string("x"), "其它字段不受影响");
     PLUGINXX_UI_CHECK_EQ(report.warnings.size(), static_cast<std::size_t>(1), "记了一条提示");
+}
+
+PLUGINXX_UI_TEST(带子块的绑定不重复子块) {
+    const Item column = parseOne(R"({
+        "kind":"Column",
+        "children":[
+            {"kind":"Text","text":{"$bind":"name"}},
+            {"kind":"Text","text":"字面"}
+        ]
+    })");
+    PLUGINXX_UI_CHECK_EQ(column.children.size(), static_cast<std::size_t>(2), "解析后两个子块");
+
+    BindEnv env;
+    env.vars.emplace_back("name", ExprValue::ofString("新值"));
+    const Item resolved = pluginxx::ui::resolveItem(column, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(resolved.children.size(), static_cast<std::size_t>(2), "求值后仍是两个子块");
+    PLUGINXX_UI_CHECK_EQ(resolved.children[0].text.fallback, std::string("新值"), "绑定的子块被求值");
+    PLUGINXX_UI_CHECK_EQ(resolved.children[1].text.fallback, std::string("字面"), "字面的子块不变");
+}
+
+PLUGINXX_UI_TEST(嵌套容器里的绑定被求值) {
+    const Item list = parseOne(R"({
+        "kind":"ListView",
+        "items":[
+            {"id":"a","custom":[{"kind":"Text","text":{"$bind":"name"}}]}
+        ],
+        "header":[{"kind":"Text","text":{"$bind":"name"}}],
+        "footer":[{"kind":"Text","text":{"$bind":"name"}}],
+        "toolbar":[{"kind":"Text","text":{"$bind":"name"}}]
+    })");
+    const Item slot = parseOne(
+        R"({"kind":"UISlot","slot":"a.b","fallback":{"kind":"Text","text":{"$bind":"name"}}})"
+    );
+
+    BindEnv env;
+    env.vars.emplace_back("name", ExprValue::ofString("V"));
+    const Item a = pluginxx::ui::resolveItem(list, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(a.items[0].custom[0].text.fallback, std::string("V"), "列表项自定义内容");
+    PLUGINXX_UI_CHECK_EQ(a.headerBlocks[0].text.fallback, std::string("V"), "列表头");
+    PLUGINXX_UI_CHECK_EQ(a.footerBlocks[0].text.fallback, std::string("V"), "列表尾");
+    PLUGINXX_UI_CHECK_EQ(a.toolbar[0].text.fallback, std::string("V"), "工具条");
+    const Item b = pluginxx::ui::resolveItem(slot, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(b.slotFallback[0].text.fallback, std::string("V"), "插槽回退块");
+
+    // 客户端专属块的块字段：字段名由客户端定义，类型为 Blocks
+    Item clientBlock = parseOne(
+        R"({"kind":"demo.Widget","blocks":[{"kind":"Text","text":{"$bind":"name"}}]})"
+    );
+    if (!clientBlock.client.empty()) {
+        const Item resolved = pluginxx::ui::resolveItem(clientBlock, env, nullptr);
+        for (const auto& [key, field] : resolved.client) {
+            (void)key;
+            if (field.type == pluginxx::ui::ClientFieldType::Blocks && !field.blocks.empty()) {
+                PLUGINXX_UI_CHECK_EQ(field.blocks[0].text.fallback, std::string("V"), "客户端块字段");
+            }
+        }
+    }
+}
+
+PLUGINXX_UI_TEST(列表项与表格单元格的值绑定被求值) {
+    const Item list = parseOne(R"({
+        "kind":"ListView",
+        "items":[{"id":"a","title":{"$bind":"name"},"selected":{"$bind":"on"}}],
+        "menu":[{"title":{"$bind":"name"}}]
+    })");
+    const Item table = parseOne(R"({
+        "kind":"Table",
+        "columns":[{"title":{"$bind":"name"},"width":{"$bind":"w"}}],
+        "rows":[[{"text":{"$bind":"name"}}]]
+    })");
+    const Item kv = parseOne(
+        R"({"kind":"KV","pairs":[{"k":{"$bind":"name"},"v":{"$bind":"w"},"vColor":{"$bind":"color"}}]})"
+    );
+    const Item tree = parseOne(R"({
+        "kind":"Tree",
+        "nodes":[{"label":{"$bind":"name"},"children":[{"label":{"$bind":"name"}}]}]
+    })");
+
+    BindEnv env;
+    env.vars.emplace_back("name", ExprValue::ofString("V"));
+    env.vars.emplace_back("on", ExprValue::ofBool(true));
+    env.vars.emplace_back("w", ExprValue::ofNumber(7));
+    env.vars.emplace_back("color", ExprValue::ofString("accent"));
+
+    PLUGINXX_UI_CHECK_EQ(kv.pairs.size(), static_cast<std::size_t>(1), "KV 解析出一个键值对");
+    PLUGINXX_UI_CHECK_EQ(kv.pairs[0].binds.size(), static_cast<std::size_t>(3), "KV 有3条绑定");
+    PLUGINXX_UI_CHECK_EQ(kv.pairs[0].binds[0].attr, std::string("k"), "KV 属性名");
+
+    const Item a = pluginxx::ui::resolveItem(list, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(a.items[0].title.fallback, std::string("V"), "列表项标题");
+    PLUGINXX_UI_CHECK(a.items[0].selected, "列表项勾选态");
+    PLUGINXX_UI_CHECK(a.items[0].binds.empty(), "求值后绑定清空");
+    PLUGINXX_UI_CHECK_EQ(a.menu[0].title.fallback, std::string("V"), "菜单项标题");
+
+    const Item b = pluginxx::ui::resolveItem(table, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(b.columns[0].title.fallback, std::string("V"), "表格列标题");
+    PLUGINXX_UI_CHECK(b.columns[0].width.isValue(), "表格列宽度");
+    PLUGINXX_UI_CHECK_EQ(b.columns[0].width.value, 7.0, "宽度值");
+    PLUGINXX_UI_CHECK_EQ(b.rows[0][0].text.fallback, std::string("V"), "单元格文本");
+
+    const Item c = pluginxx::ui::resolveItem(kv, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(c.pairs[0].key.fallback, std::string("V"), "键值对的键");
+    PLUGINXX_UI_CHECK_EQ(c.pairs[0].value.fallback, std::string("7"), "键值对的值");
+    PLUGINXX_UI_CHECK_EQ(c.pairs[0].vColor, std::string("accent"), "键值对的颜色");
+
+    const Item d = pluginxx::ui::resolveItem(tree, env, nullptr);
+    PLUGINXX_UI_CHECK_EQ(d.nodes[0].label.fallback, std::string("V"), "树节点");
+    PLUGINXX_UI_CHECK_EQ(d.nodes[0].children[0].label.fallback, std::string("V"), "子节点");
+}
+
+PLUGINXX_UI_TEST(依赖收集区分全部与跟随) {
+    const Document doc = parseDoc(R"({
+        "broadcasts": { "a": "plugin.demo.a", "b": "plugin.demo.b", "unused": "plugin.demo.u" },
+        "blocks": [
+            { "kind": "Text", "text": { "$bind": "a.value" } },
+            { "kind": "Text", "text": { "$bind": { "expr": "b.value", "follow": false } } },
+            { "kind": "ListView", "items": [ { "title": { "$bind": "a.name" } } ] }
+        ]
+    })");
+    const BindTopics topics = pluginxx::ui::collectBindTopics(doc);
+    PLUGINXX_UI_CHECK_EQ(topics.all.size(), static_cast<std::size_t>(3), "全部三个广播");
+    PLUGINXX_UI_CHECK_EQ(topics.all[0], std::string("plugin.demo.a"), "字典序：a");
+    PLUGINXX_UI_CHECK_EQ(topics.all[1], std::string("plugin.demo.b"), "字典序：b");
+    PLUGINXX_UI_CHECK_EQ(topics.all[2], std::string("plugin.demo.u"), "字典序：u");
+    PLUGINXX_UI_CHECK_EQ(topics.live.size(), static_cast<std::size_t>(1), "只有一条跟随");
+    PLUGINXX_UI_CHECK_EQ(topics.live[0], std::string("plugin.demo.a"), "跟随的广播");
+
+    // 继承表合并：文档表覆盖同名项
+    BroadcastTable inherited;
+    inherited.emplace("a", "plugin.demo.fromInput");
+    inherited.emplace("c", "plugin.demo.c");
+    const BindTopics merged = pluginxx::ui::collectBindTopics(doc, inherited);
+    PLUGINXX_UI_CHECK_EQ(merged.all.size(), static_cast<std::size_t>(4), "合并后四个广播");
+    PLUGINXX_UI_CHECK_EQ(merged.live[0], std::string("plugin.demo.a"), "同名以文档为准");
+    PLUGINXX_UI_CHECK(std::find(merged.all.begin(), merged.all.end(), "plugin.demo.c") != merged.all.end(),
+                      "继承表里没被引用的也算进全部");
+}
+
+PLUGINXX_UI_TEST(依赖收集忽略local与旧内联来源) {
+    const Document doc = parseDoc(R"({
+        "broadcasts": { "a": "plugin.demo.a" },
+        "blocks": [
+            { "kind": "Text", "text": { "$bind": "local.title" } },
+            { "kind": "Text", "text": { "$bind": { "expr": "payload.x", "src": "plugin.demo.old" } } }
+        ]
+    })");
+    const BindTopics topics = pluginxx::ui::collectBindTopics(doc);
+    PLUGINXX_UI_CHECK_EQ(topics.all.size(), static_cast<std::size_t>(2), "表里一项 + 内联来源一项");
+    PLUGINXX_UI_CHECK_EQ(topics.live.size(), static_cast<std::size_t>(1), "只算跟随的那条内联来源");
+    PLUGINXX_UI_CHECK_EQ(topics.live[0], std::string("plugin.demo.old"), "内联来源就是广播 id");
+}
+
+PLUGINXX_UI_TEST(resolveDocument清空广播表) {
+    const Document doc = parseDoc(R"({
+        "broadcasts": { "a": "plugin.demo.a" },
+        "blocks": [ { "kind": "Text", "text": { "$bind": "a.value" } } ]
+    })");
+    BindEnv env;
+    env.vars.emplace_back("a", ExprValue::fromJson(Json::parse(R"({"value":"v"})")));
+    const Document resolved = pluginxx::ui::resolveDocument(doc, env, nullptr);
+    PLUGINXX_UI_CHECK(resolved.broadcasts.empty(), "求值后不需要广播表");
+    PLUGINXX_UI_CHECK_EQ(resolved.blocks[0].text.fallback, std::string("v"), "表达式读到对象字段");
 }

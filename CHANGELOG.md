@@ -2,6 +2,22 @@
 
 ## 0.2.0（未发布）
 
+- **C++ 侧属性绑定的方言调整**（Dart 包不变，`{"var": …}` 与值表达式照旧）：
+  - 文档顶层 `vars` 改名为 `broadcasts`（仍是“名字 → 广播 id”的对象）；`vars` 仍能解析，
+    但会记一条“已改名”的提示；`local` 是保留名（由主程序填这份界面的信息），写在表里忽略；
+  - `AttrBind` 新增 `follow`（默认 `true`）：为假表示这条广播变化不必因为它重算；不冻结取值；
+    JSON 里写在 `$bind` 对象内，`false` 时回写，`true` 时省略；
+  - 新增 `collectBindTopics(doc, inherited)` / `collectBindTopics(blocks, table)` 与
+    `BindTopics{all, live}`：主程序据这里给出的名单知道一份界面求值要读哪些广播、哪些广播要触发重算；
+  - 新增 `BroadcastTable`（名字 → 广播 id）与 `mergeBroadcasts(inherited, own)`；
+  - `src`（内联广播 id）与 `BindEnv::topics` 保留、标记废弃：已发布的消费者不受影响，新写法
+    先在 `broadcasts` 里起名字。
+- `resolveItem()` 修两处：子块不再被复制（求值后的子块数量与原文一致）；嵌套容器
+  （列表项 `custom`、列表头尾、工具条、`UISlot.fallback`、客户端专属块的块字段）里的绑定
+  同样被求值。
+- 列表项 / 表格列 / 表格单元格 / 键值对 / 菜单项 / 树节点也支持 `$bind`（字段名即属性名，
+  键值对用 JSON 字段名 `k` / `v`，`key` / `value` 也接受）；解析、求值与序列化成对。
+
 - **破坏性**：`Diff` / `Diagram` 不再是基础块（以前是可选块）。差异对比图与状态图是某个客户端的
   界面形态，现在由需要的客户端在自己的客户端定义里声明；定义里没有它们的客户端拿到这两种块就
   当未知块处理（唯一例外：其它命名空间的块整块忽略）。

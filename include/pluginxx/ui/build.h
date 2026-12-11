@@ -229,21 +229,26 @@ inline Item spinner(
 
 /// 属性绑定：value 求值后写回 attr（属性名与 schema 字段名一致）
 ///
+/// - `src` 是内联广播 id（旧写法，已废弃）；新写法先在文档的 `broadcasts` 里起名字；
+/// - `follow` 为假时这条广播变化不触发重算（不冻结取值）。
+///
 /// ```cpp
-/// Item header = build::text("+ 模型");
-/// header.binds.push_back(build::bind("text", "plugin.x.y", exprText));
+/// Item header = build::text("+");
+/// header.binds.push_back(build::bind("text", "", "vol.value"));
 /// ```
 inline AttrBind bind(
     std::string_view attr,
     std::string_view src,
     std::string_view expr,
-    std::string_view fallbackJson = {}
+    std::string_view fallbackJson = {},
+    const bool       follow       = true
 ) {
     AttrBind out;
     out.attr.assign(attr);
     out.src.assign(src);
     out.expr.assign(expr);
     out.fallbackJson.assign(fallbackJson);
+    out.follow = follow;
     return out;
 }
 
