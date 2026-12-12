@@ -1,0 +1,150 @@
+#pragma once
+
+/// 值位置：五种写法与取值
+///
+/// 一个值位置（属性、列表项字段、表格单元格……）只能写一种写法：
+/// ```
+/// 字面量     12 / true / "文本"
+/// 变量       {"var": "<id>", "default"?: …, "unit"?: "percent"}
+/// 表达式     {"$bind": "<表达式>"} 或 {"$bind": {"expr", "default", "src", "follow"}}
+/// 插值       "第 {<id>} 首"
+/// 每帧节点   {"kind": "<节点名>", …}
+/// ```
+/// 判定顺序固定：先看 `kind`（节点），再看 `$bind`，再看 `var`，最后按字符串插值处理。
+///
+/// 取值来源只有两个：
+/// - 全局值：宿主实现的 [ValueReader]（agentxx 读广播登记表，musicxx 读应用状态与广播）；
+/// - 局部值：作用域链（`scope:` 前缀，见 scope.h）。
+///
+/// 名字解析顺序固定：文档 `broadcasts` 短名 → 作用域 id（`scope:`）→ 全 id
+/// （只在带已知前缀时按 id 处理，见 [isValueId]）。
+///
+/// 本文件提供的是**构建期**的那一步：把一份界面 JSON 的值位置换成当前值。
+/// 每帧节点原样保留（`kind` 是节点名的对象），交给渲染端的值运行时。
+#include "pluginxx/ui/expr.h"
+#include "pluginxx/ui/item.h"
+#include "pluginxx/ui/scope.h"
+
+#include <utilxx_base/json.h>
+
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pluginxx {
+namespace ui {
+
+/// 值位置的写法（诊断与能力上报用；解析与求值按判定顺序走）
+enum class ValueKind : unsigned char {
+    Literal = 0, ///< 字面量：原值就能用
+    Var,         ///< `{"var": …}`：按 id 取一个值
+    Bind,        ///< `{"$bind": …}`：表达式
+    Text,        ///< 字符串里的 `{<id>}` 插值
+    Node,        ///< `{"kind": …}`：每帧求值
+};
+
+/// 是不是一个值 id
+///
+/// 认三种前缀：`plugin.*`（插件广播）、`<客户端命名空间>.*`（宿主状态）、
+/// `scope:<客户端命名空间>.*`（作用域）。客户端命名空间来自已安装的客户端定义；
+/// 没安装时只有 `plugin.*` 与 `scope:` 开头的算。
+PLUGINXX_UI_API bool isValueId(std::string_view name);
+
+/// 是不是每帧值的节点名（与 Dart 侧 `value_runtime.dart` 同一份名字）
+PLUGINXX_UI_API bool isValueNodeKind(std::string_view kind);
+
+/// 按 id 取全局值
+///
+/// 实现方只管"这个 id 的当前值是什么"：不缓存、不订阅、不跨线程。宿主可以按
+/// 需要给每份内容一个实例（作用域作为参数传进来），也可以共用一个。
+class ValueReader {
+public:
+    virtual ~ValueReader() = default;
+
+    /// 取一个 id 的当前值；取不到返回 false（调用方按缺值处理）
+    virtual bool read(std::string_view id, const UiScope* scope, ExprValue& out) const = 0;
+};
+
+/// 用回调实现的取值（不想派生一个类时用它）
+class CallbackValueReader final : public ValueReader {
+public:
+    using ReadFn =
+        std::function<bool(std::string_view id, const UiScope* scope, ExprValue& out)>;
+
+    explicit CallbackValueReader(ReadFn fn) : fn_(std::move(fn)) {}
+
+    bool read(std::string_view id, const UiScope* scope, ExprValue& out) const override {
+        return fn_ != nullptr && fn_(id, scope, out);
+    }
+
+private:
+    ReadFn fn_;
+};
+
+/// 求值上下文
+struct ValueContext {
+    /// 全局值来源；空表示所有 id 都取不到
+    const ValueReader* reader = nullptr;
+    /// 局部值来源（暂不需要时传 nullptr）
+    const UiScope* scope = nullptr;
+    /// 保留名 `local`：宿主填的这份界面的信息（表达式里可以直接用 `local.xxx`）
+    utilxx_base::Json local = utilxx_base::Json::object();
+};
+
+/// 求值过程的提示
+struct ValueReport {
+    /// 写法有误、类型不符、认不出的名字
+    std::vector<std::string> warnings;
+    /// 取不到值的 id（按出现顺序去重；插件据此发现自己写错了名字）
+    std::vector<std::string> missing;
+
+    void warn(std::string message);
+};
+
+/// 把一份界面 JSON 的值位置换成当前值
+///
+/// - `table`：文档的 `broadcasts` 表（短名 → 广播 id），解析名字时用；
+/// - 取不到值：`var` 用 `default`，没有 `default` 就删掉这个键（数组里删这一项）；
+///   `$bind` 求值给 null 时同样用 `default`，没有就删键；
+/// - 字符串里的 `{…}`：是值 id 就换成值（取不到换空串并记 `missing`），否则原样保留
+///   （留给 `TextValue` 的 `{n}` 占位替换）；
+/// - 带节点名的对象原样保留，不解析它的内部。
+PLUGINXX_UI_API utilxx_base::Json applyValues(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table  = {},
+    ValueReport*             report = nullptr
+);
+
+/// 绑定一段文本里的 `{…}`（[applyValues] 的字符串部分）
+///
+/// `keepUnknown` 为真时，既不是值 id、也不在 `args` 里的占位原样保留。
+PLUGINXX_UI_API std::string interpolateText(
+    std::string_view         text,
+    const ValueContext&      context,
+    const BroadcastTable&    table       = {},
+    bool                     keepUnknown = true,
+    std::vector<std::string>* missing    = nullptr
+);
+
+// ===== 引用收集 =====
+
+/// 一份界面引用到的值
+///
+/// - `all`：求值要读的全部 id（文档自动收集，不含注册时声明的 `inputs`；
+///   订阅集合由宿主取 `inputs ∪ refs.all`）；
+/// - `live`：变化时要触发重算与重画的 id（`$bind` 的 `follow: true`、`var`、插值）。
+struct ValueRefs {
+    std::vector<std::string> all;  ///< 字典序去重
+    std::vector<std::string> live; ///< 字典序去重
+};
+
+/// 自动收集一份界面引用到的值（不解析成模型，直接走 JSON）
+PLUGINXX_UI_API ValueRefs collectValueRefs(
+    const utilxx_base::Json& raw,
+    const BroadcastTable&    table = {}
+);
+
+} // namespace ui
+} // namespace pluginxx

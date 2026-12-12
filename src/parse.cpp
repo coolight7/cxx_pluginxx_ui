@@ -131,8 +131,9 @@ void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out);
 namespace {
 
 /// 解析一个属性绑定：值写成 `{"$bind": "<表达式>"}` 或
-/// `{"$bind": {"expr": …, "fallback": …, "follow": …, "src": …}}`
+/// `{"$bind": {"expr": …, "default": …, "follow": …, "src": …}}`
 ///
+/// - `default` 是求值失败时的字面量；旧键 `fallback` 仍能读（同一含义，写出只写 `default`）；
 /// - `src` 是旧写法（内联广播 id，已废弃），仍能解析；
 /// - `follow` 不是布尔值时记一条提示并按 `true`（默认跟随）处理。
 ///
@@ -153,7 +154,10 @@ bool bindingOf(const Json& value, AttrBind& out, ParseReport* report, const std:
         if (bind.contains("src") && bind["src"].is_string()) {
             out.src = std::string{bind["src"].get_string_view()};
         }
-        if (bind.contains("fallback")) {
+        // 取不到值时的字面量：`default` 是新名字，`fallback` 只作为读别名
+        if (bind.contains("default")) {
+            out.fallbackJson = bind["default"].dump();
+        } else if (bind.contains("fallback")) {
             out.fallbackJson = bind["fallback"].dump();
         }
         if (bind.contains("follow")) {
@@ -1373,9 +1377,9 @@ void dumpBindsInto(Json& out, const std::vector<AttrBind>& binds) {
         }
         if (!bind.fallbackJson.empty()) {
             try {
-                spec["fallback"] = Json::parse(bind.fallbackJson);
+                spec["default"] = Json::parse(bind.fallbackJson);
             } catch (...) {
-                // fallback 不是合法 JSON: 丢掉它（表达式才是主路，没有 fallback 也能用）
+                // 字面量不是合法 JSON: 丢掉它（表达式才是主路，没有它也能用）
             }
         }
         if (!bind.follow) {
@@ -2264,6 +2268,31 @@ Json capabilitiesToJson(const Capabilities& caps) {
     out["percent"] = caps.percent;
     out["aspect"]  = caps.aspect;
     out["bind"]    = caps.bind;
+
+    // 值写法（细粒度）与插槽能力：新客户端只读这两段，旧的 `bind` 保留
+    Json values = Json::object();
+    values["var"]           = caps.values.var;
+    values["bind"]          = caps.values.bind;
+    values["interpolation"] = caps.values.interpolation;
+    values["expressions"]   = caps.values.expressions;
+    Json kinds = Json::array();
+    for (const std::string& name : caps.values.kinds) {
+        kinds.push_back(Json(name));
+    }
+    values["kinds"] = std::move(kinds);
+    out["values"]   = std::move(values);
+
+    Json slots = Json::object();
+    Json slotKinds = Json::array();
+    for (const std::string& name : caps.slots.kinds) {
+        slotKinds.push_back(Json(name));
+    }
+    slots["kinds"]      = std::move(slotKinds);
+    slots["args"]       = caps.slots.args;
+    slots["fallback"]   = caps.slots.fallback;
+    slots["declare"]    = caps.slots.declare;
+    slots["maxNesting"] = caps.slots.maxNesting;
+    out["slots"]        = std::move(slots);
     out["limits"]  = Json::object({
         {"maxDepth",         Json(caps.limits.maxDepth)},
         {"maxItems",         Json(caps.limits.maxItems)},
@@ -2315,6 +2344,49 @@ Capabilities capabilitiesFromJson(const Json& json) {
     caps.percent = fieldBool(json, "percent", true);
     caps.aspect  = fieldBool(json, "aspect", true);
     caps.bind    = fieldBool(json, "bind", false);
+
+    // 值写法：细分字段优先；没有 `values` 段时折回粗粒度的 `bind`
+    {
+        // 旧写法把 `$bind` 叫 `bindings`，读时也认
+        bool coarse = caps.bind;
+        if (json.contains("values") && json["values"].is_object()
+            && json["values"].contains("bindings")) {
+            coarse = fieldBool(json["values"], "bindings", coarse);
+        }
+        caps.values.var           = coarse;
+        caps.values.bind          = coarse;
+        caps.values.interpolation = coarse;
+        if (json.contains("values") && json["values"].is_object()) {
+            const Json& values = json["values"];
+            caps.values.var           = fieldBool(values, "var", caps.values.var);
+            caps.values.bind          = fieldBool(values, "bind", caps.values.bind);
+            caps.values.interpolation = fieldBool(values, "interpolation", caps.values.interpolation);
+            caps.values.expressions   = fieldBool(values, "expressions", false);
+            caps.values.kinds.clear();
+            if (values.contains("kinds") && values["kinds"].is_array()) {
+                for (const Json& value : values["kinds"]) {
+                    if (value.is_string()) {
+                        caps.values.kinds.emplace_back(value.get_string_view());
+                    }
+                }
+            }
+        }
+    }
+    if (json.contains("slots") && json["slots"].is_object()) {
+        const Json& slots = json["slots"];
+        caps.slots.kinds.clear();
+        if (slots.contains("kinds") && slots["kinds"].is_array()) {
+            for (const Json& value : slots["kinds"]) {
+                if (value.is_string()) {
+                    caps.slots.kinds.emplace_back(value.get_string_view());
+                }
+            }
+        }
+        caps.slots.args       = fieldBool(slots, "args", false);
+        caps.slots.fallback   = fieldBool(slots, "fallback", false);
+        caps.slots.declare    = fieldBool(slots, "declare", true);
+        caps.slots.maxNesting = static_cast<int>(fieldNumber(slots, "maxNesting", 0.0));
+    }
     if (json.contains("icons") && json["icons"].is_array()) {
         caps.icons.clear();
         for (const Json& value : json["icons"]) {
@@ -2356,7 +2428,12 @@ Capabilities capabilitiesFromJson(const Json& json) {
 Capabilities fullCapabilities() {
     Capabilities caps;
     caps.kind = "gui";
-    caps.bind = true; // 完整能力：支持属性绑定求值
+    // 完整能力：四种值写法都支持（`expressions` 也包含在内）
+    caps.bind                  = true;
+    caps.values.var            = true;
+    caps.values.bind           = true;
+    caps.values.interpolation  = true;
+    caps.values.expressions    = true;
     caps.blocks.reserve(gen::kBlockCount);
     for (const BlockMeta& meta : gen::kBlockTable) {
         caps.blocks.emplace_back(meta.kind);
@@ -2376,6 +2453,8 @@ Capabilities minimalCapabilities() {
     caps.percent  = false;
     caps.aspect   = false;
     caps.bind     = false;
+    caps.values   = {};
+    caps.slots    = {};
     return caps;
 }
 

@@ -84,6 +84,8 @@ set(_CXX_PLUGINXX_UI_SOURCES
   src/parse.cpp
   src/plain_text.cpp
   src/resolve.cpp
+  src/scope.cpp
+  src/value.cpp
 )
 
 # 只依赖头文件的使用方 (插件侧构建组件项、只要能力表) 用这个目标
@@ -146,6 +148,7 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
     tests/test_kit.cpp
     tests/test_build.cpp
     tests/test_size.cpp
+    tests/test_value.cpp
   )
   target_include_directories(cxx_pluginxx_ui_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

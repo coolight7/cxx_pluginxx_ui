@@ -189,6 +189,33 @@ PLUGINXX_UI_TEST(列表项与表格单元格的值绑定被求值) {
     PLUGINXX_UI_CHECK_EQ(d.nodes[0].children[0].label.fallback, std::string("V"), "子节点");
 }
 
+PLUGINXX_UI_TEST(绑定的字面量键读写为default) {
+    // 读：旧键 `fallback` 仍能读（已发布插件写的还是它）
+    const Item legacy = parseOne(
+        R"({"kind":"Progress","value":{"$bind":{"expr":"used","fallback":35}}})"
+    );
+    PLUGINXX_UI_CHECK_EQ(legacy.binds.size(), static_cast<std::size_t>(1), "一条绑定");
+    PLUGINXX_UI_CHECK_EQ(legacy.binds[0].fallbackJson, std::string("35"), "旧键读到字面量");
+
+    // 新键 `default`：两种写法读出来一样
+    const Item fresh = parseOne(
+        R"({"kind":"Progress","value":{"$bind":{"expr":"used","default":35}}})"
+    );
+    PLUGINXX_UI_CHECK_EQ(fresh.binds[0].fallbackJson, std::string("35"), "新键读到字面量");
+
+    // 写：只写 `default`
+    const auto dumped = pluginxx::ui::dumpItem(fresh);
+    PLUGINXX_UI_CHECK(dumped["value"]["$bind"].contains("default"), "写出用 default");
+    PLUGINXX_UI_CHECK(!dumped["value"]["$bind"].contains("fallback"), "不再写 fallback");
+
+    // 往返：写出去的 JSON 能原样读回来
+    const Item back = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(back.binds.size(), static_cast<std::size_t>(1), "往返后仍是一条绑定");
+    PLUGINXX_UI_CHECK_EQ(back.binds[0].attr, std::string("value"), "属性名不变");
+    PLUGINXX_UI_CHECK_EQ(back.binds[0].expr, std::string("used"), "表达式不变");
+    PLUGINXX_UI_CHECK_EQ(back.binds[0].fallbackJson, std::string("35"), "字面量不变");
+}
+
 PLUGINXX_UI_TEST(依赖收集区分全部与跟随) {
     const Document doc = parseDoc(R"({
         "broadcasts": { "a": "plugin.demo.a", "b": "plugin.demo.b", "unused": "plugin.demo.u" },

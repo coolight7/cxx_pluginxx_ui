@@ -37,6 +37,31 @@ struct CellSize {
     double height = gen::kDefaultCellHeight;
 };
 
+/// 客户端支持哪些值写法（能力段的 `values` 段）
+///
+/// 拆成四个明确字段：`var` / `bind` / `interpolation` / `expressions`。
+/// 旧能力段只有粗粒度的 `bind` 与 `values.bindings`，读的时候按下面规则折回：
+/// 没有 `values` 段时，`var` / `bind` / `interpolation` 都取粗粒度的那一个，
+/// `expressions` 为假。
+struct ValueCapabilities {
+    bool var           = false; ///< 认 `{"var": "<id>"}`（只取一个值）
+    bool bind          = false; ///< 认 `{"$bind": …}`（构建期求值写回属性）
+    bool interpolation = false; ///< 认字符串里的 `{值 id}` 插值
+    bool expressions   = false; ///< `$bind` 里除了单个名字，还认函数 / 比较 / 逻辑
+    /// 支持哪些每帧值的节点名；空 = 不逐个上报（按全部支持）
+    std::vector<std::string> kinds;
+};
+
+/// 插槽能力（能力段的 `slots` 段）
+struct SlotCapabilities {
+    /// 支持的插槽形态（`insert` / `replace` / …）；空 = 不逐个上报（按全部支持）
+    std::vector<std::string> kinds;
+    bool args       = false; ///< 支持给插槽传参数（`args`）
+    bool fallback   = false; ///< 支持插槽回退块（`fallback`）
+    bool declare    = true;  ///< 插件可以自己声明插槽
+    int  maxNesting = 0;     ///< 容器嵌层上限（0 = 未声明）
+};
+
 /// 解析与渲染上限（**当前版本全部为 0 = 不限制**，保留结构只为能力段 JSON 兼容）
 struct Limits {
     int         maxDepth         = 0;
@@ -71,8 +96,12 @@ struct Capabilities {
     bool percent = true;
     /// 是否支持 aspect（纵横比）
     bool aspect = true;
-    /// 是否支持属性绑定（`{"$bind": …}` 的表达式求值；不支持时只用 fallback）
+    /// 是否支持属性绑定（`{"$bind": …}` 的表达式求值；不支持时只用字面量）
     bool bind = false;
+    /// 支持的写法（细粒度；上面的 `bind` 是粗粒度，写时两处都写、读时细分优先）
+    ValueCapabilities values;
+    /// 插槽能力
+    SlotCapabilities slots;
     /// 上限
     Limits limits;
 

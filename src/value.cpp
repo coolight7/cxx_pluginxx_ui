@@ -1,0 +1,630 @@
+#include "pluginxx/ui/value.h"
+
+#include "pluginxx/ui/client.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <optional>
+#include <utility>
+
+namespace pluginxx {
+namespace ui {
+
+namespace {
+
+using utilxx_base::Json;
+
+/// 每帧值的节点名（与 Dart 侧 `value_runtime.dart` 的 `UiValueKinds.all` 同一份）
+constexpr std::string_view kValueNodeKinds[] = {
+    "const",  "source", "tween", "lfo",      "smooth",   "add",      "mul",
+    "min",    "max",    "mix",   "clamp",    "remap",    "format",   "concat",
+    "cmp",    "logicAnd", "logicOr", "logicNot", "select",
+};
+
+bool isNodeKind(const std::string_view kind) {
+    for (const std::string_view name : kValueNodeKinds) {
+        if (name == kind) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// “只含 var / default / unit 的对象”：值位置的变量写法
+const Json* pureVariableOf(const Json& raw) {
+    if (!raw.is_object()) {
+        return nullptr;
+    }
+    const Json* name = nullptr;
+    for (auto it = raw.begin(); it != raw.end(); ++it) {
+        const std::string key = it.key();
+        if (key == "var") {
+            if (!it.value().is_string()) {
+                return nullptr;
+            }
+            name = &it.value();
+            continue;
+        }
+        if (key != "default" && key != "unit") {
+            return nullptr;
+        }
+    }
+    return name;
+}
+
+/// 值 → JSON（保持原类型：数字还是数字，布尔还是布尔）
+Json jsonOfValue(const ExprValue& value) {
+    switch (value.kind()) {
+        case ExprValue::Kind::Bool:
+            return Json(value.asBool());
+        case ExprValue::Kind::Number:
+            return Json(value.asNumber());
+        case ExprValue::Kind::String:
+            return Json(value.asString());
+        case ExprValue::Kind::Array: {
+            Json out = Json::array();
+            for (const ExprValue& item : value.items()) {
+                out.push_back(jsonOfValue(item));
+            }
+            return out;
+        }
+        case ExprValue::Kind::Object: {
+            Json out = Json::object();
+            for (const auto& [key, item] : value.members()) {
+                out[key] = jsonOfValue(item);
+            }
+            return out;
+        }
+        case ExprValue::Kind::Null:
+        default:
+            return Json{};
+    }
+}
+
+/// 文本形态（两端一致：整数不带小数点，小数最多两位且去掉尾随 0）
+std::string stringifyValue(const ExprValue& value) {
+    switch (value.kind()) {
+        case ExprValue::Kind::String:
+            return value.asString();
+        case ExprValue::Kind::Bool:
+            return value.asBool() ? "true" : "false";
+        case ExprValue::Kind::Number: {
+            const double number = value.asNumber();
+            if (number == std::floor(number) && std::fabs(number) < 1e15) {
+                char buffer[32];
+                std::snprintf(buffer, sizeof(buffer), "%.0f", number);
+                return buffer;
+            }
+            char        buffer[32];
+            std::snprintf(buffer, sizeof(buffer), "%.2f", number);
+            std::string text{buffer};
+            while (!text.empty() && text.back() == '0') {
+                text.pop_back();
+            }
+            if (!text.empty() && text.back() == '.') {
+                text.pop_back();
+            }
+            return text;
+        }
+        case ExprValue::Kind::Array:
+        case ExprValue::Kind::Object:
+            // 复合值按紧凑 JSON 出文本（两端一致）
+            return jsonOfValue(value).dump();
+        case ExprValue::Kind::Null:
+        default:
+            return {};
+    }
+}
+
+} // namespace
+
+bool isValueId(const std::string_view name) {
+    // 作用域 id：`scope:<命名空间>.…`
+    if (isScopeId(name)) {
+        return name.size() > 6 && name.find('.', 6) != std::string_view::npos;
+    }
+    if (name.starts_with("plugin.")) {
+        return true;
+    }
+    const std::string_view host = hostNamespace();
+    if (host.empty()) {
+        return false;
+    }
+    return name.size() > host.size() && name.substr(0, host.size()) == host
+        && name[host.size()] == '.';
+}
+
+bool isValueNodeKind(const std::string_view kind) {
+    return isNodeKind(kind);
+}
+
+void ValueReport::warn(std::string message) {
+    warnings.push_back(std::move(message));
+}
+
+namespace {
+
+/// 一次求值的上下文：广播表 + `local` + 取值器
+class Binder {
+public:
+    Binder(const ValueContext& context, const BroadcastTable& table, ValueReport* report) :
+        context_(context), table_(table), report_(report) {}
+
+    /// 求值一个值位置；返回空 = 这个键 / 这一项要被删掉
+    std::optional<Json> apply(const Json& raw) {
+        if (raw.is_string()) {
+            // 注意用圆括号：`Json{std::string}` 会选中初始化列表构造而变成数组
+            return Json(interpolateNow(raw.get_string_view()));
+        }
+        if (raw.is_array()) {
+            Json out = Json::array();
+            for (const Json& item : raw) {
+                if (auto value = apply(item)) {
+                    out.push_back(std::move(*value));
+                }
+            }
+            return out;
+        }
+        if (!raw.is_object()) {
+            return raw;
+        }
+        // 1. 每帧节点：原样保留（内部的值由渲染端每帧读）
+        const Json* kind = kindOf(raw);
+        if (kind != nullptr && isNodeKind(kind->get_string_view())) {
+            return raw;
+        }
+        // 2. 表达式
+        if (raw.contains("$bind")) {
+            return applyBind(raw);
+        }
+        // 3. 变量
+        if (const Json* name = pureVariableOf(raw)) {
+            return applyVariable(raw, name->get_string_view());
+        }
+        // 4. 其余对象逐个成员走一遍
+        Json out = Json::object();
+        for (auto it = raw.begin(); it != raw.end(); ++it) {
+            if (auto value = apply(it.value())) {
+                out[it.key()] = std::move(*value);
+            }
+        }
+        return out;
+    }
+
+    /// 取一个名字的当前值（作用域 id / 广播表短名 / 全 id）
+    bool resolveName(const std::string_view name, ExprValue& out) {
+        if (isScopeId(name)) {
+            return readScopeValue(context_.scope, name, out);
+        }
+        const auto it = table_.find(name);
+        if (it != table_.end()) {
+            return readId(it->second, out);
+        }
+        if (isValueId(name)) {
+            return readId(name, out);
+        }
+        return false;
+    }
+
+    /// 表达式里可用的名字：广播表里的每个名字 + `local`
+    std::vector<std::pair<std::string, ExprValue>>& expressionVars() {
+        if (varsBuilt_) {
+            return vars_;
+        }
+        varsBuilt_ = true;
+        for (const auto& [name, id] : table_) {
+            ExprValue value;
+            vars_.emplace_back(name, readId(id, value) ? value : ExprValue{});
+        }
+        vars_.emplace_back("local", ExprValue::fromJson(context_.local));
+        return vars_;
+    }
+
+    /// 绑定一段文本里的 `{…}`
+    ///
+    /// 认不出的占位原样保留：`{n}` 这类写法留给 `TextValue` 的 `args` 替换。
+    std::string interpolateNow(const std::string_view text) {
+        if (text.empty()
+            || (text.find('{') == std::string_view::npos
+                && text.find('\\') == std::string_view::npos)) {
+            return std::string{text};
+        }
+        std::string out;
+        out.reserve(text.size());
+        std::size_t index = 0;
+        while (index < text.size()) {
+            const char ch = text[index];
+            if (ch == '\\' && index + 1 < text.size()) {
+                const char next = text[index + 1];
+                if (next == '{' || next == '\\') {
+                    out.push_back(next);
+                    index += 2;
+                    continue;
+                }
+                out.push_back(ch);
+                ++index;
+                continue;
+            }
+            if (ch != '{') {
+                out.push_back(ch);
+                ++index;
+                continue;
+            }
+            const std::size_t close = text.find('}', index + 1);
+            if (close == std::string_view::npos) {
+                out.append(text.substr(index));
+                break;
+            }
+            const std::string_view name = text.substr(index + 1, close - index - 1);
+            if (!name.empty()) {
+                ExprValue value;
+                if (resolveName(name, value)) {
+                    out += stringifyValue(value);
+                    index = close + 1;
+                    continue;
+                }
+                if (isValueId(name)) {
+                    // 值 id 取不到：换成空串并记一条，插件据此发现自己写错了名字
+                    noteMissing(name);
+                    index = close + 1;
+                    continue;
+                }
+            }
+            // 不是值 id：原样保留（`{n}` 这类由 TextValue 的 args 替换）
+            out.append(text.substr(index, close - index + 1));
+            index = close + 1;
+        }
+        return out;
+    }
+
+private:
+    static const Json* kindOf(const Json& raw) {
+        if (!raw.is_object()) {
+            return nullptr;
+        }
+        const auto it = raw.find("kind");
+        if (it == raw.end() || !it.value().is_string()) {
+            return nullptr;
+        }
+        return &it.value();
+    }
+
+    bool readId(const std::string_view id, ExprValue& out) {
+        if (context_.reader == nullptr) {
+            return false;
+        }
+        return context_.reader->read(id, context_.scope, out);
+    }
+
+    std::optional<Json> applyVariable(const Json& raw, const std::string_view name) {
+        ExprValue value;
+        if (!resolveName(name, value)) {
+            if (raw.contains("default")) {
+                return unitOf(raw["default"], raw);
+            }
+            noteMissing(name);
+            return std::nullopt;
+        }
+        return unitOf(jsonOfValue(value), raw);
+    }
+
+    /// `unit = "percent"` 且值是数字 → `{"percent": 值}`
+    Json unitOf(Json value, const Json& raw) {
+        const std::string unit = raw.value("unit", "");
+        if (unit != "percent" || !value.is_number()) {
+            return value;
+        }
+        return Json::object({{"percent", std::move(value)}});
+    }
+
+    std::optional<Json> applyBind(const Json& raw) {
+        const Json& spec = raw["$bind"];
+        std::string  exprText;
+        bool         follow = true;
+        std::string  src;
+        const Json*  fallback = nullptr;
+        if (spec.is_string()) {
+            exprText = std::string{spec.get_string_view()};
+        } else if (spec.is_object()) {
+            if (spec.contains("expr") && spec["expr"].is_string()) {
+                exprText = std::string{spec["expr"].get_string_view()};
+            }
+            if (spec.contains("follow") && spec["follow"].is_boolean()) {
+                follow = spec["follow"].get<bool>();
+            }
+            if (spec.contains("src") && spec["src"].is_string()) {
+                src = std::string{spec["src"].get_string_view()};
+            }
+            if (spec.contains("default")) {
+                fallback = &spec["default"];
+            } else if (spec.contains("fallback")) {
+                fallback = &spec["fallback"];
+            }
+        } else {
+            noteWarning("`$bind` 只能是表达式字符串或对象，已忽略");
+            return raw;
+        }
+        (void)follow;
+
+        std::string error;
+        const Expr  expr = Expr::parse(exprText, error);
+        if (!expr.valid()) {
+            noteWarning("绑定表达式有误：" + error);
+            return fallback != nullptr ? std::optional<Json>{*fallback}
+                                       : std::optional<Json>{Json{}};
+        }
+        std::vector<std::pair<std::string, ExprValue>> vars = expressionVars();
+        if (!src.empty()) {
+            // 旧写法（内联广播 id）：表达式里叫 `payload`
+            ExprValue value;
+            vars.emplace_back("payload", readId(src, value) ? value : ExprValue{});
+        }
+        const ExprValue value = expr.eval(vars);
+        if (value.isNull()) {
+            if (fallback != nullptr) {
+                return *fallback;
+            }
+            return std::nullopt;
+        }
+        return jsonOfValue(value);
+    }
+
+    void noteMissing(const std::string_view name) {
+        if (report_ == nullptr) {
+            return;
+        }
+        const std::string text{name};
+        if (std::find(report_->missing.begin(), report_->missing.end(), text)
+            == report_->missing.end()) {
+            report_->missing.push_back(text);
+        }
+    }
+
+    void noteWarning(std::string message) {
+        if (report_ != nullptr) {
+            report_->warn(std::move(message));
+        }
+    }
+
+    const ValueContext&   context_;
+    const BroadcastTable& table_;
+    ValueReport*          report_    = nullptr;
+    bool                  varsBuilt_ = false;
+    std::vector<std::pair<std::string, ExprValue>> vars_;
+};
+
+} // namespace
+
+utilxx_base::Json applyValues(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table,
+    ValueReport*             report
+) {
+    Binder binder{context, table, report};
+    if (auto value = binder.apply(raw)) {
+        return std::move(*value);
+    }
+    return Json{};
+}
+
+std::string interpolateText(
+    const std::string_view    text,
+    const ValueContext&       context,
+    const BroadcastTable&     table,
+    const bool                keepUnknown,
+    std::vector<std::string>* missing
+) {
+    ValueReport       report;
+    Binder            binder{context, table, &report};
+    const std::string out = binder.interpolateNow(text);
+    (void)keepUnknown; // 认不出的占位一律原样保留（`{n}` 由 TextValue 自己替换）
+    if (missing != nullptr) {
+        for (const std::string& name : report.missing) {
+            if (std::find(missing->begin(), missing->end(), name) == missing->end()) {
+                missing->push_back(name);
+            }
+        }
+    }
+    return out;
+}
+
+// ===== 引用收集 =====
+
+namespace {
+
+/// 名字 → 广播 id：短名先查表，再按全 id 判断（作用域值不参与订阅）
+bool idOfName(const std::string_view name, const BroadcastTable& table, std::string& out) {
+    if (isScopeId(name)) {
+        return false;
+    }
+    const auto it = table.find(name);
+    if (it != table.end()) {
+        out = it->second;
+        return true;
+    }
+    if (isValueId(name)) {
+        out = std::string{name};
+        return true;
+    }
+    return false;
+}
+
+class RefWalker {
+public:
+    RefWalker(const BroadcastTable& table, ValueRefs& out) : table_(table), out_(out) {}
+
+    void walk(const Json& node) {
+        if (node.is_string()) {
+            walkText(node.get_string_view());
+            return;
+        }
+        if (node.is_array()) {
+            for (const Json& child : node) {
+                walk(child);
+            }
+            return;
+        }
+        if (!node.is_object()) {
+            return;
+        }
+        // 每帧节点：内部的 `name` / `source` 只算"要读"，不算"要重算"
+        const auto kindIt = node.find("kind");
+        if (kindIt != node.end() && kindIt.value().is_string()
+            && isNodeKind(kindIt.value().get_string_view())) {
+            walkNode(node);
+            return;
+        }
+        if (node.contains("$bind")) {
+            walkBind(node["$bind"]);
+            return;
+        }
+        if (const Json* name = pureVariableOf(node)) {
+            std::string id;
+            if (idOfName(name->get_string_view(), table_, id)) {
+                addAll(id);
+                addLive(id);
+            }
+            return;
+        }
+        for (auto it = node.begin(); it != node.end(); ++it) {
+            walk(it.value());
+        }
+    }
+
+private:
+    void walkNode(const Json& node) {
+        if (node.is_array()) {
+            for (const Json& child : node) {
+                walkNode(child);
+            }
+            return;
+        }
+        if (!node.is_object()) {
+            return;
+        }
+        for (auto it = node.begin(); it != node.end(); ++it) {
+            const std::string key = it.key();
+            if ((key == "name" || key == "source") && it.value().is_string()) {
+                std::string id;
+                if (idOfName(it.value().get_string_view(), table_, id)) {
+                    addAll(id);
+                }
+                continue;
+            }
+            walkNode(it.value());
+        }
+    }
+
+    void walkBind(const Json& spec) {
+        std::string text;
+        bool        follow = true;
+        std::string src;
+        if (spec.is_string()) {
+            text = std::string{spec.get_string_view()};
+        } else if (spec.is_object()) {
+            text   = spec.value("expr", "");
+            follow = !spec.contains("follow") || !spec["follow"].is_boolean()
+                || spec["follow"].get<bool>();
+            src = spec.value("src", "");
+        }
+        if (!src.empty()) {
+            addAll(src);
+            if (follow) {
+                addLive(src);
+            }
+        }
+        if (text.empty()) {
+            return;
+        }
+        std::string error;
+        const Expr  expr = Expr::parse(text, error);
+        if (!expr.valid()) {
+            return;
+        }
+        for (const std::string& name : expr.rootNames()) {
+            if (name == "local" || name == "payload") {
+                continue;
+            }
+            std::string id;
+            if (idOfName(name, table_, id)) {
+                addAll(id);
+                if (follow) {
+                    addLive(id);
+                }
+            }
+        }
+    }
+
+    void walkText(const std::string_view text) {
+        if (text.find('{') == std::string_view::npos) {
+            return;
+        }
+        std::size_t index = 0;
+        while (index < text.size()) {
+            if (text[index] == '\\') {
+                index += 2;
+                continue;
+            }
+            if (text[index] != '{') {
+                ++index;
+                continue;
+            }
+            const std::size_t close = text.find('}', index + 1);
+            if (close == std::string_view::npos) {
+                return;
+            }
+            const std::string_view name = text.substr(index + 1, close - index - 1);
+            std::string            id;
+            if (!name.empty() && idOfName(name, table_, id)) {
+                addAll(id);
+                addLive(id);
+            }
+            index = close + 1;
+        }
+    }
+
+    void addAll(const std::string& id) {
+        if (!id.empty()) {
+            all_.push_back(id);
+        }
+    }
+
+    void addLive(const std::string& id) {
+        if (!id.empty()) {
+            live_.push_back(id);
+        }
+    }
+
+public:
+    void finish() {
+        auto sortUnique = [](std::vector<std::string>& values) {
+            std::sort(values.begin(), values.end());
+            values.erase(std::unique(values.begin(), values.end()), values.end());
+        };
+        sortUnique(all_);
+        sortUnique(live_);
+        out_.all  = std::move(all_);
+        out_.live = std::move(live_);
+    }
+
+private:
+    const BroadcastTable&    table_;
+    ValueRefs&               out_;
+    std::vector<std::string> all_;
+    std::vector<std::string> live_;
+};
+
+} // namespace
+
+ValueRefs collectValueRefs(const utilxx_base::Json& raw, const BroadcastTable& table) {
+    ValueRefs out;
+    RefWalker walker{table, out};
+    walker.walk(raw);
+    walker.finish();
+    return out;
+}
+
+} // namespace ui
+} // namespace pluginxx

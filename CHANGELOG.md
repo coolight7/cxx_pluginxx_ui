@@ -2,6 +2,31 @@
 
 ## 0.2.0（未发布）
 
+- **值位置统一成一层**（新增 `value.h` / `value.cpp`、`scope.h` / `scope.cpp`）：
+  - 一个值位置只能写一种写法：字面量 / `{"var": "<id>"}` / `$bind` / 字符串插值 /
+    每帧节点；判定顺序固定（先 `kind`、再 `$bind`、再 `var`、最后插值）；
+  - `applyValues(raw, context, table, report)`：构建期把整份 JSON 的值位置换成当前值
+    （`var` 缺值用 `default`，没有则删键；`$bind` 求值给 null 时同样；插值里的值 id 取不到
+    换空串并记一条 `missing`；不是值 id 的占位原样保留，留给 `TextValue` 的 `{n}`）；
+  - `ValueReader` / `CallbackValueReader`：宿主按 id 给值的唯一入口（agentxx 读广播登记表，
+    musicxx 读应用状态与广播）；`ValueContext` 额外带 `local` 与作用域；
+  - `isValueId()`：值 id 只认 `plugin.*` / `<客户端命名空间>.*` / `scope:…`，其余当文本；
+  - `interpolateText()` 与 `collectValueRefs()`（`refs.all` / `refs.live`）供宿主单独用；
+  - `isValueNodeKind()`：每帧值的 19 个节点名（与 Dart 侧 `value_runtime.dart` 同一份）。
+- **作用域链**（`UiScope`）：`slot` / `args` / `values` / `data` / `parent` / `depth` /
+  `ancestors` / `onlyIds`；取值顺序固定：`scope:<命名空间>.slot.args` → 本层 `args`，
+  `scope:<命名空间>.data` → 本层 `data`，其余 `scope:` id 从当前层向上找 `values`。
+  宿主不需要时传空指针（行为与升级前一致）。
+- **能力段补 `values` / `slots`**：`Capabilities` 新增 `values`（`var` / `bind` /
+  `interpolation` / `expressions` / `kinds`）与 `slots`（`kinds` / `args` / `fallback` /
+  `declare` / `maxNesting`）。旧的 `bind` 与 `values.bindings` 保留：写时两处都写，读时细分优先、
+  没有 `values` 段时折回粗粒度的 `bind`。`values.bindings` 与 `slots` 以前由客户端手拼，
+  现在统一由 `capabilitiesToJson` / `capabilitiesFromJson` 生成与解析。
+- `$bind` 的字面量键改叫 `default`（取不到值时用的字面量）：写出只写 `default`，
+  读时 `default` 优先、旧键 `fallback` 作为读别名仍然可用。`TextValue.fallback`（语言表缺键时
+  显示的字面文本）与块 / 插槽的 `fallback`（结构回退）不变。
+- 测试新增 `tests/test_value.cpp`（五种写法、缺值、单位、短名与全 id、插值转义、表达式与
+  `default`、节点原样保留、作用域链、引用收集），`test_resolve.cpp` 补 `$bind.default` 往返。
 - **C++ 侧属性绑定的方言调整**（Dart 包不变，`{"var": …}` 与值表达式照旧）：
   - 文档顶层 `vars` 改名为 `broadcasts`（仍是“名字 → 广播 id”的对象）；`vars` 仍能解析，
     但会记一条“已改名”的提示；`local` 是保留名（由主程序填这份界面的信息），写在表里忽略；

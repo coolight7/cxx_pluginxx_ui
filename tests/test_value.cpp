@@ -1,0 +1,335 @@
+// 值位置：写法判定、取值、引用收集
+#include "pluginxx/ui/value.h"
+
+#include "pluginxx/ui/capabilities.h"
+#include "pluginxx/ui/client.h"
+#include "test_framework.h"
+
+#include <utilxx_base/json.h>
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+using pluginxx::ui::BroadcastTable;
+using pluginxx::ui::CallbackValueReader;
+using pluginxx::ui::ClientDefinition;
+using pluginxx::ui::collectValueRefs;
+using pluginxx::ui::ExprValue;
+using pluginxx::ui::installClientDefinition;
+using pluginxx::ui::UiScope;
+using pluginxx::ui::ValueContext;
+using pluginxx::ui::ValueRefs;
+using pluginxx::ui::ValueReport;
+using utilxx_base::Json;
+
+namespace {
+
+using Values = std::map<std::string, Json, std::less<>>;
+
+/// 一个只读固定表的取值器（模拟宿主：按 id 给当前值）
+CallbackValueReader readerOf(const std::shared_ptr<Values>& values) {
+    return CallbackValueReader([values](std::string_view id, const UiScope*, ExprValue& out) {
+        const auto it = values->find(id);
+        if (it == values->end()) {
+            return false;
+        }
+        out = ExprValue::fromJson(it->second);
+        return true;
+    });
+}
+
+/// 装一个客户端定义（值 id 认 `<命名空间>.*`）
+struct ClientScope {
+    ClientScope() {
+        ClientDefinition definition;
+        definition.host = "demo";
+        installClientDefinition(std::move(definition));
+    }
+    ~ClientScope() {
+        pluginxx::ui::clearClientDefinition();
+    }
+};
+
+} // namespace
+
+PLUGINXX_UI_TEST(值id认三种前缀) {
+    ClientScope client;
+    PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("plugin.x.vol"), "插件广播");
+    PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("demo.state"), "宿主状态");
+    PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("scope:demo.songlist.name"), "作用域变量");
+    PLUGINXX_UI_CHECK(!pluginxx::ui::isValueId("n"), "普通占位不是值 id");
+    PLUGINXX_UI_CHECK(!pluginxx::ui::isValueId("other.state"), "别的命名空间不算");
+    PLUGINXX_UI_CHECK(!pluginxx::ui::isValueId("scope:demo"), "太短的作用域 id 不算");
+}
+
+PLUGINXX_UI_TEST(变量写法按当前值替换) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.vol"] = Json(72);
+    const auto reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(R"({"value":{"var":"plugin.demo.vol"},"other":"字面"})"),
+        context,
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK_EQ(out["value"].get<double>(), 72.0, "数字保持数字");
+    PLUGINXX_UI_CHECK_EQ(out["other"].get<std::string>(), std::string("字面"), "字面量不变");
+    PLUGINXX_UI_CHECK(report.missing.empty(), "没有缺值");
+}
+
+PLUGINXX_UI_TEST(变量缺值用default或删键) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"var":"plugin.demo.gone","default":5},"b":{"var":"plugin.demo.gone"}})"
+        ),
+        context,
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<double>(), 5.0, "取不到用 default");
+    PLUGINXX_UI_CHECK(out.find("b") == out.end(), "没有 default 时删键");
+    PLUGINXX_UI_CHECK_EQ(report.missing.size(), static_cast<std::size_t>(1), "记一条缺值");
+    PLUGINXX_UI_CHECK_EQ(report.missing[0], std::string("plugin.demo.gone"), "缺值的 id");
+}
+
+PLUGINXX_UI_TEST(变量带percent单位) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.ratio"] = Json(0.5);
+    const auto reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(R"({"width":{"var":"plugin.demo.ratio","unit":"percent"}})"),
+        context,
+        {}
+    );
+    PLUGINXX_UI_CHECK(out["width"]["percent"].is_number(), "写成 percent 尺寸");
+    PLUGINXX_UI_CHECK_EQ(out["width"]["percent"].get<double>(), 0.5, "数值不变");
+}
+
+PLUGINXX_UI_TEST(短名先查广播表再按全id) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.vol"] = Json(3);
+    const auto reader = readerOf(values);
+
+    BroadcastTable table;
+    table.emplace("vol", "plugin.demo.vol");
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json out  = pluginxx::ui::applyValues(
+        Json::parse(R"({"a":{"var":"vol"},"b":{"var":"plugin.demo.vol"}})"),
+        context,
+        table
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<double>(), 3.0, "短名走表");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<double>(), 3.0, "全 id 直接取");
+}
+
+PLUGINXX_UI_TEST(插值替换值id并保留其他占位) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.index"] = Json(7);
+    const auto reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(R"({"text":"第 {plugin.demo.index} 首 / {n} / {plugin.demo.gone}"})"),
+        context,
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        out["text"].get<std::string>(),
+        std::string("第 7 首 / {n} / "),
+        "值 id 替换、{n} 保留、缺值换空串"
+    );
+    PLUGINXX_UI_CHECK_EQ(report.missing.size(), static_cast<std::size_t>(1), "缺值记一条");
+}
+
+PLUGINXX_UI_TEST(插值转义) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.a"] = Json("V");
+    const auto reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json out = pluginxx::ui::applyValues(
+        Json::parse(R"({"text":"\\{字面} 与 {plugin.demo.a}"})"),
+        context,
+        {}
+    );
+    PLUGINXX_UI_CHECK_EQ(out["text"].get<std::string>(), std::string("{字面} 与 V"), "转义");
+}
+
+PLUGINXX_UI_TEST(表达式与default) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.vol"] = Json(0);
+    const auto reader = readerOf(values);
+
+    BroadcastTable table;
+    table.emplace("vol", "plugin.demo.vol");
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json out  = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"$bind":"vol > 0"},)"
+            R"("b":{"$bind":{"expr":"vol","default":9}},)"
+            R"("c":{"$bind":{"expr":"vol","fallback":8}}})"
+        ),
+        context,
+        table
+    );
+    PLUGINXX_UI_CHECK(!out["a"].get<bool>(), "表达式求值");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<double>(), 0.0, "有值时不走 default");
+    PLUGINXX_UI_CHECK_EQ(out["c"].get<double>(), 0.0, "旧键 fallback 同样能读");
+}
+
+PLUGINXX_UI_TEST(表达式给null时用default) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    BroadcastTable table;
+    table.emplace("vol", "plugin.demo.vol");
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json out  = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"$bind":{"expr":"vol","default":"空闲"}},"b":{"$bind":"vol"}})"
+        ),
+        context,
+        table
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<std::string>(), std::string("空闲"), "null 用 default");
+    PLUGINXX_UI_CHECK(out.find("b") == out.end(), "没有 default 时删键");
+}
+
+PLUGINXX_UI_TEST(节点对象原样保留) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.level"] = Json(1);
+    const auto reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json raw = Json::parse(
+        R"({"value":{"kind":"smooth","of":{"kind":"source","name":"plugin.demo.level"}}})"
+    );
+    const Json out = pluginxx::ui::applyValues(raw, context, {});
+    PLUGINXX_UI_CHECK_EQ(out["value"]["kind"].get<std::string>(), std::string("smooth"), "节点");
+    PLUGINXX_UI_CHECK(out["value"]["of"].contains("name"), "内部字段不动");
+    PLUGINXX_UI_CHECK(pluginxx::ui::isValueNodeKind("tween"), "节点名表里有 tween");
+    PLUGINXX_UI_CHECK(!pluginxx::ui::isValueNodeKind("Text"), "块名不是节点名");
+}
+
+PLUGINXX_UI_TEST(作用域取值沿链继承) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    UiScope outer;
+    outer.slot = "demo.ui.page";
+    outer.depth = 1;
+    outer.args = Json::parse(R"({"route":"a"})");
+    outer.data = Json::parse(R"({"note":"外层"})");
+    outer.values["scope:demo.playlist.name"] = Json("歌单");
+    outer.values["scope:demo.onlyOuter"]     = Json(1);
+
+    UiScope inner;
+    inner.slot = "demo.ui.card";
+    inner.depth = 2;
+    inner.parent = &outer;
+    inner.args = Json::parse(R"({"route":"card"})");
+
+    ValueContext context;
+    context.reader = &reader;
+    context.scope  = &inner;
+    const Json out  = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"var":"scope:demo.slot.args"},)"
+            R"("b":{"var":"scope:demo.playlist.name"},)"
+            R"("c":{"var":"scope:demo.data"},)"
+            R"("d":{"var":"scope:demo.onlyOuter"}})"
+        ),
+        context,
+        {}
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"]["route"].get<std::string>(), std::string("card"), "args");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<std::string>(), std::string("歌单"), "沿链找 values");
+    PLUGINXX_UI_CHECK(out["c"].is_object() && out["c"].empty(), "本层 data 是空对象");
+    PLUGINXX_UI_CHECK_EQ(out["d"].get<double>(), 1.0, "外层的值");
+}
+
+PLUGINXX_UI_TEST(引用收集区分全部与跟随) {
+    ClientScope client;
+    BroadcastTable table;
+    table.emplace("a", "plugin.demo.a");
+    table.emplace("b", "plugin.demo.b");
+    table.emplace("unused", "plugin.demo.u");
+
+    const ValueRefs refs = collectValueRefs(
+        Json::parse(R"({"blocks":[
+            {"kind":"Text","text":{"var":"a"}},
+            {"kind":"Text","text":{"$bind":{"expr":"b","follow":false}}},
+            {"kind":"Text","text":"第 {a} 首"}
+        ]})"),
+        table
+    );
+    PLUGINXX_UI_CHECK_EQ(refs.all.size(), static_cast<std::size_t>(2), "两个广播");
+    PLUGINXX_UI_CHECK_EQ(refs.all[0], std::string("plugin.demo.a"), "字典序 a");
+    PLUGINXX_UI_CHECK_EQ(refs.all[1], std::string("plugin.demo.b"), "字典序 b");
+    PLUGINXX_UI_CHECK_EQ(refs.live.size(), static_cast<std::size_t>(1), "只有一条跟随");
+    PLUGINXX_UI_CHECK_EQ(refs.live[0], std::string("plugin.demo.a"), "var 与插值都跟随");
+}
+
+PLUGINXX_UI_TEST(引用收集不把作用域算进订阅) {
+    ClientScope client;
+    BroadcastTable table;
+    const ValueRefs refs = collectValueRefs(
+        Json::parse(
+            R"({"blocks":[{"kind":"Text","text":{"$bind":"scope:demo.page.route"}},)"
+            R"({"kind":"Text","text":"{n}"}]})"
+        ),
+        table
+    );
+    PLUGINXX_UI_CHECK(refs.all.empty(), "作用域与普通占位都不进订阅");
+    PLUGINXX_UI_CHECK(refs.live.empty(), "同上");
+}
+
+PLUGINXX_UI_TEST(节点引用的值只记要读) {
+    ClientScope client;
+    BroadcastTable table;
+    const ValueRefs refs = collectValueRefs(
+        Json::parse(
+            R"({"blocks":[{"kind":"Progress","value":)"
+            R"({"kind":"source","name":"plugin.demo.position"}}]})"
+        ),
+        table
+    );
+    PLUGINXX_UI_CHECK_EQ(refs.all.size(), static_cast<std::size_t>(1), "记进 all");
+    PLUGINXX_UI_CHECK(refs.live.empty(), "不触发重算");
+}

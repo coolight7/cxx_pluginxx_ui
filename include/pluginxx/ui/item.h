@@ -187,10 +187,12 @@ struct Threshold {
 
 /// 一个属性绑定
 ///
-/// - `expr`：表达式（见 expr.h），作用域里能用的是文档的 `broadcasts` 名字与 `local`；
+/// - `expr`：表达式（见 expr.h），作用域里能用的是文档的 `broadcasts` 名字、`scope:*`
+///   作用域变量与旧写法 `local`；
 /// - `src`：内联的广播 id（旧写法，已废弃；表达式里叫 `payload`。新写法先在
 ///   `broadcasts` 里起个名字）；
-/// - `fallbackJson`：求值失败或客户端不支持绑定时使用的字面量（空 = 用字段默认值）；
+/// - `fallbackJson`：取不到值时用的字面量（JSON 文本；空 = 用字段默认值）。JSON 里写
+///   `$bind.default`，旧键 `$bind.fallback` 仍能读；
 /// - `follow`：这条绑定引用的广播要不要触发重算（默认触发）。为假只表示"这条广播
 ///   变化时不必因为我重算"，不冻结取值：同一份界面因为别的广播重算时照样读当前值。
 struct AttrBind {
