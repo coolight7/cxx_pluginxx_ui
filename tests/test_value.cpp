@@ -28,7 +28,7 @@ namespace {
 
 using Values = std::map<std::string, Json, std::less<>>;
 
-/// 一个只读固定表的取值器（模拟宿主：按 id 给当前值）
+/// 一个只读固定表的取值器（模拟主程序：按 id 给当前值）
 CallbackValueReader readerOf(const std::shared_ptr<Values>& values) {
     return CallbackValueReader([values](std::string_view id, const UiScope*, ExprValue& out) {
         const auto it = values->find(id);
@@ -57,7 +57,7 @@ struct ClientScope {
 PLUGINXX_UI_TEST(值id认三种前缀) {
     ClientScope client;
     PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("plugin.x.vol"), "插件广播");
-    PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("demo.state"), "宿主状态");
+    PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("demo.state"), "主程序状态");
     PLUGINXX_UI_CHECK(pluginxx::ui::isValueId("scope:demo.songlist.name"), "作用域变量");
     PLUGINXX_UI_CHECK(!pluginxx::ui::isValueId("n"), "普通占位不是值 id");
     PLUGINXX_UI_CHECK(!pluginxx::ui::isValueId("other.state"), "别的命名空间不算");

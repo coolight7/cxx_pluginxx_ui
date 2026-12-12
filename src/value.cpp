@@ -54,12 +54,19 @@ const Json* pureVariableOf(const Json& raw) {
 }
 
 /// 值 → JSON（保持原类型：数字还是数字，布尔还是布尔）
+///
+/// 整数值写成整数：`72.0` 序列化成 `72`，文本位置读到的也是 `72`（与文本格式化一致）。
 Json jsonOfValue(const ExprValue& value) {
     switch (value.kind()) {
         case ExprValue::Kind::Bool:
             return Json(value.asBool());
-        case ExprValue::Kind::Number:
-            return Json(value.asNumber());
+        case ExprValue::Kind::Number: {
+            const double number = value.asNumber();
+            if (number == std::floor(number) && std::fabs(number) < 1e15) {
+                return Json(static_cast<long long>(number));
+            }
+            return Json(number);
+        }
         case ExprValue::Kind::String:
             return Json(value.asString());
         case ExprValue::Kind::Array: {

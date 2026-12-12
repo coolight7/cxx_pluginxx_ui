@@ -8,15 +8,15 @@
   - `applyValues(raw, context, table, report)`：构建期把整份 JSON 的值位置换成当前值
     （`var` 缺值用 `default`，没有则删键；`$bind` 求值给 null 时同样；插值里的值 id 取不到
     换空串并记一条 `missing`；不是值 id 的占位原样保留，留给 `TextValue` 的 `{n}`）；
-  - `ValueReader` / `CallbackValueReader`：宿主按 id 给值的唯一入口（agentxx 读广播登记表，
+  - `ValueReader` / `CallbackValueReader`：主程序按 id 给值的唯一入口（agentxx 读广播登记表，
     musicxx 读应用状态与广播）；`ValueContext` 额外带 `local` 与作用域；
   - `isValueId()`：值 id 只认 `plugin.*` / `<客户端命名空间>.*` / `scope:…`，其余当文本；
-  - `interpolateText()` 与 `collectValueRefs()`（`refs.all` / `refs.live`）供宿主单独用；
+  - `interpolateText()` 与 `collectValueRefs()`（`refs.all` / `refs.live`）供主程序单独用；
   - `isValueNodeKind()`：每帧值的 19 个节点名（与 Dart 侧 `value_runtime.dart` 同一份）。
 - **作用域链**（`UiScope`）：`slot` / `args` / `values` / `data` / `parent` / `depth` /
   `ancestors` / `onlyIds`；取值顺序固定：`scope:<命名空间>.slot.args` → 本层 `args`，
   `scope:<命名空间>.data` → 本层 `data`，其余 `scope:` id 从当前层向上找 `values`。
-  宿主不需要时传空指针（行为与升级前一致）。
+  主程序不需要时传空指针（行为与升级前一致）。
 - **能力段补 `values` / `slots`**：`Capabilities` 新增 `values`（`var` / `bind` /
   `interpolation` / `expressions` / `kinds`）与 `slots`（`kinds` / `args` / `fallback` /
   `declare` / `maxNesting`）。旧的 `bind` 与 `values.bindings` 保留：写时两处都写，读时细分优先、
