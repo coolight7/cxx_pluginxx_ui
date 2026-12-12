@@ -92,13 +92,23 @@ class SlotCapabilities {
 class ValueCapabilities {
   const ValueCapabilities({
     this.bindings = true,
+    this.variables = true,
+    this.bind = true,
     this.interpolation = true,
     this.expressions = true,
     this.kinds = const <String>[],
   });
 
-  /// `{"var": …}` 变量绑定
+  /// `{"var": …}` 变量绑定（旧名字；与 [variables] 同义）
+  ///
+  /// 能力段 JSON 里叫 `values.var`。Dart 的 `var` 是保留字，字段只能叫 `variables`。
   final bool bindings;
+
+  /// `{"var": …}` 变量绑定（能力段 JSON 的 `values.var`）
+  final bool variables;
+
+  /// `{"$bind": …}` 构建期求值写回属性（能力段 JSON 的 `values.bind`）
+  final bool bind;
 
   /// 字符串里的 `{变量 id}` 插值
   final bool interpolation;
@@ -108,6 +118,9 @@ class ValueCapabilities {
 
   /// 支持的值表达式节点（空 = 不逐个上报，按全部支持处理）
   final List<String> kinds;
+
+  /// 能不能取值（任一写法能用）
+  bool get any => variables || bindings || interpolation || expressions;
 
   static const ValueCapabilities full = ValueCapabilities();
 
