@@ -228,8 +228,23 @@ TextValue textValueOf(const Json& value) {
     return out;
 }
 
+/// 值位置上是不是一个每帧值节点（`{"kind": "..."}`）
+///
+/// 节点与 `$bind` 是两件事：`$bind` 求值一次写回字段，节点每帧求值、不写回。
+bool isValueNodeJson(const Json& value) {
+    if (!value.is_object()) {
+        return false;
+    }
+    const auto it = value.find("kind");
+    return it != value.end() && it.value().is_string() && !it.value().get_string_view().empty();
+}
+
 /// 尺寸取值：数字（u）/ "auto" / {"percent": n}；负值按 0 处理并记警告
 SizeValue sizeValueOf(const Json& value, ParseReport* report, const std::string& what) {
+    if (isValueNodeJson(value)) {
+        // 每帧值：字段保持默认值（由值运行时每帧给值），不当成非法尺寸告警
+        return SizeValue::autoValue();
+    }
     if (value.is_number()) {
         const double v = value.get<double>();
         if (v < 0.0) {
@@ -265,6 +280,10 @@ SizeValue sizeValueOf(const Json& value, ParseReport* report, const std::string&
 
 /// 四边数值：数字（四边相同）或 {all/horizontal/vertical/left/right/top/bottom}（越具体越优先）
 Edges edgesOf(const Json& value, ParseReport* report, const std::string& what) {
+    if (isValueNodeJson(value)) {
+        // 每帧值：字段保持默认值
+        return {};
+    }
     if (value.is_number()) {
         const double v = value.get<double>();
         if (v < 0.0) {
@@ -749,9 +768,32 @@ std::vector<TreeNode> nodesOf(const Json& value, const Ctx& ctx, const std::stri
     return out;
 }
 
+/// 每帧值的值位置（第一版支持的属性名，就是 schema 字段名）
+///
+/// 不按块类型区分：写了节点就记下来，客户端支持哪些字段由渲染层决定
+/// （不支持的字段求到值也不用）。
+constexpr std::string_view kNodeAttrs[] = {
+    "value",   "text",  "color",  "visible", "width",
+    "height",  "size",  "gap",    "opacity", "blur",
+};
+
+/// 收集一个块上的每帧值（节点原文原样保存，构建期不解析内部）
+void collectNodes(const Json& json, Item& item) {
+    for (const std::string_view attr : kNodeAttrs) {
+        const std::string key(attr);
+        if (!json.contains(key)) {
+            continue;
+        }
+        const Json& value = json[key];
+        if (!isValueNodeJson(value)) {
+            continue;
+        }
+        item.valueNodes.push_back(AttrNode{key, value.dump()});
+    }
+}
+
 /// 收集一个块上的属性绑定（任意 kind 都可写，与字段名一致）
-void collectBindings(const Json& json, Item& item, ParseReport* report) {
-    for (auto it = json.begin(); it != json.end(); ++it) {
+void collectBindings(const Json& json, Item& item, ParseReport* report) {    for (auto it = json.begin(); it != json.end(); ++it) {
         AttrBind bind;
         if (!bindingOf(it.value(), bind, report, std::string{item.kind} + "." + it.key())) {
             continue;
@@ -785,6 +827,9 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         return item;
     }
     item.kind = std::string(canonical);
+
+    // 每帧值：值位置写成节点时记下来（字段照常解析，保持字面量或默认值）
+    collectNodes(json, item);
 
     item.id       = fieldString(json, "id");
     item.fallback = fieldString(json, "fallback");
@@ -2044,6 +2089,17 @@ Json dumpBlockImpl(const Item& item) {
     }
     // 属性绑定原样回写（客户端拿到 JSON 后仍需自己求值）
     dumpBindsInto(out, item.binds);
+    // 每帧值原样回写（求值由客户端的值运行时做，解析不改字段）
+    for (const AttrNode& node : item.valueNodes) {
+        if (node.attr.empty() || node.nodeJson.empty()) {
+            continue;
+        }
+        try {
+            out[node.attr] = Json::parse(node.nodeJson);
+        } catch (...) {
+            // 原文不可解析（不该发生）：宁可不回写，也不要打断整块的输出
+        }
+    }
     return out;
 }
 

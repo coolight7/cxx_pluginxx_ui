@@ -1,5 +1,6 @@
 // 解析 / 往返 / 上限
 #include "pluginxx/ui/parse.h"
+#include "pluginxx/ui/value.h"
 
 #include "test_framework.h"
 
@@ -491,8 +492,43 @@ PLUGINXX_UI_TEST(非块结构的值绑定往返) {
                          "往返稳定");
 }
 
-PLUGINXX_UI_TEST(能力段往返) {
+PLUGINXX_UI_TEST(每帧值节点存原文且往返稳定) {
+    const Json json = Json::parse(R"({
+        "kind":"Text",
+        "text":"静态文本",
+        "color":{"kind":"smooth","ms":120,"of":{"kind":"source","name":"demo.level"}}
+    })");
+    ParseReport report;
+    const Item  item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK(item.known, "块被识别");
+    PLUGINXX_UI_CHECK_EQ(item.valueNodes.size(), static_cast<std::size_t>(1), "只记了一个节点");
+    PLUGINXX_UI_CHECK_EQ(item.valueNodes.front().attr, std::string("color"), "节点位置是 color");
+    PLUGINXX_UI_CHECK(item.text.fallback == std::string("静态文本"), "别的字段照常解析");
+    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(item), "有每帧值");
+    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(item, "color") != nullptr, "按属性找得到节点");
+    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(item, "text") == nullptr, "没写节点的属性找不到");
 
+    const Json dumped = pluginxx::ui::dumpItem(item);
+    PLUGINXX_UI_CHECK_EQ(dumped["color"]["kind"].get<std::string>(), std::string("smooth"), "节点原样写回");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
+                         "往返稳定");
+}
+
+PLUGINXX_UI_TEST(每帧值在子块里也算且尺寸位置不告警) {
+    const Json json = Json::parse(R"({
+        "kind":"Column",
+        "gap":{"kind":"source","name":"plugin.demo.gap"},
+        "children":[{"kind":"Progress","value":{"kind":"smooth","of":{"kind":"source","name":"plugin.demo.position"}}}]
+    })");
+    ParseReport report;
+    const Item  item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK_EQ(item.valueNodes.size(), static_cast<std::size_t>(1), "只记顶层写了节点的属性");
+    PLUGINXX_UI_CHECK(item.hasGap, "gap 字段仍在（保持默认值）");
+    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(item), "子块里有节点也算");
+    PLUGINXX_UI_CHECK(report.warnings.empty(), "节点不当成非法尺寸/子块");
+}
+
+PLUGINXX_UI_TEST(能力段往返) {
     const pluginxx::ui::Capabilities full = pluginxx::ui::fullCapabilities();
     const Json                     json = pluginxx::ui::capabilitiesToJson(full);
     PLUGINXX_UI_CHECK_EQ(static_cast<int>(json["apiVersion"].get<double>()), full.apiVersion, "版本");

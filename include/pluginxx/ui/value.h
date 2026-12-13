@@ -146,5 +146,20 @@ PLUGINXX_UI_API ValueRefs collectValueRefs(
     const BroadcastTable&    table = {}
 );
 
+// ===== 每帧值 =====
+
+/// 这一块（含子块）有没有每帧值
+///
+/// 客户端用它决定要不要起帧计时器：只有字面量与 `$bind` 的界面只在广播变化时重算。
+PLUGINXX_UI_API bool hasPerFrameValues(const Item& item);
+
+/// 一组块里有没有每帧值
+PLUGINXX_UI_API bool hasPerFrameValues(const std::vector<Item>& items);
+
+/// 找某个属性的每帧值（没有返回 nullptr）
+///
+/// 渲染层拿到它以后把节点交给值运行时求这一帧的值；求不到就用字段自己的值。
+PLUGINXX_UI_API const AttrNode* nodeOf(const Item& item, std::string_view attr);
+
 } // namespace ui
 } // namespace pluginxx

@@ -218,6 +218,16 @@ struct AttrBind {
     bool        follow = true;
 };
 
+/// 每帧值（值位置写成 `{"kind": …}` 节点时的原文）
+///
+/// - 与 `AttrBind` 平行：`$bind` 求值一次写回字段，节点每帧求值、不写回；
+/// - `nodeJson` 是节点原文：构建期不解析内部，渲染层按 `attr` 问值运行时要这一帧的值；
+/// - 同一个属性既写了字面量又写了节点时以节点为准（字段保留字面量或默认值）。
+struct AttrNode {
+    std::string attr;
+    std::string nodeJson;
+};
+
 // ===== 结构化数据 =====
 
 /// 表格列
@@ -441,6 +451,14 @@ struct Item {
     /// 声明里写成 `{"$bind": ...}` 的属性在解析时记进这里，对应字段保持声明的默认值；
     /// 客户端按 [BindEnv] 求值后写回字段（见 resolve.h）。属性名与 schema 字段名一致。
     std::vector<AttrBind> binds;
+
+    /// 每帧值（属性名 → 节点原文）
+    ///
+    /// 值位置写成 `{"kind": …}` 节点时记进这里，字段保留声明的字面量或默认值（同属性两者都有时
+    /// 节点优先）；求值不改结构、不触发内容重生成，渲染层每帧问值运行时一次（见 resolve.h）。
+    ///
+    /// 名字不叫 `nodes`：`Item::nodes` 已经是 `Tree` 的子节点列表。
+    std::vector<AttrNode> valueNodes;
 
     // ---- 按钮 / 图标 ----
     TextValue   label;   ///< Button.label

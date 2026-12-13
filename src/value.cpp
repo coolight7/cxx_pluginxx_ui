@@ -692,5 +692,35 @@ ValueRefs collectValueRefs(const utilxx_base::Json& raw, const BroadcastTable& t
     return out;
 }
 
+bool hasPerFrameValues(const Item& item) {
+    if (!item.valueNodes.empty()) {
+        return true;
+    }
+    for (const Item& child : item.children) {
+        if (hasPerFrameValues(child)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hasPerFrameValues(const std::vector<Item>& items) {
+    for (const Item& item : items) {
+        if (hasPerFrameValues(item)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const AttrNode* nodeOf(const Item& item, const std::string_view attr) {
+    for (const AttrNode& node : item.valueNodes) {
+        if (node.attr == attr) {
+            return &node;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace ui
 } // namespace pluginxx
