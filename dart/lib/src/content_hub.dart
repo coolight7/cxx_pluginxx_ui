@@ -4,9 +4,9 @@
 // 永不同步调用、也不同步等待插件：
 //
 // ```
-// 插件注册内容(槽位, 内容 id, deps, order)
+// 插件注册内容(槽位, 内容 id, inputs, order)
 //   → 客户端把注册表交给 ContentHub（applyChange）
-// 槽位被挂载 → activate()：订阅 deps → 请求一次内容（带 context）
+// 槽位被挂载 → activate()：订阅 inputs → 请求一次内容（带 context）
 //   → 客户端把它变成插件框架的调用，结果经 changes 回来 → 写缓存
 // 挂载点：读缓存 → 绑定变量 → 解析 → 适配 → 渲染（不碰插件）
 //     变量变化：立刻重新绑定（refresh），同时按"串行 + 只保留最新"请求插件重生成
@@ -26,7 +26,7 @@ import 'slot.dart';
 
 // ==================== 内容模型 ====================
 
-/// 一条内容的注册（插件声明的那一半：槽位、id、依赖、排序）
+/// 一条内容的注册（插件声明的那一半：槽位、id、要读的值、排序）
 class ContentRegistration {
   const ContentRegistration({
     required this.slot,
@@ -62,13 +62,19 @@ class ContentRegistration {
   /// 一句话说明（可选样式槽位的副标题）
   final String depict;
 
+  /// 新名，等同 [depict]
+  String get subtitle => depict;
+
   /// 适用的页面路由（只有 `pageBackground` 槽位用；空 = 所有普通页面）
   ///
   /// 要在注册时给：客户端要先按路由挑出「这一页用哪一份」，那时内容还没生成。
   final List<String> routes;
 
-  /// 依赖的变量 id（只有这些被订阅、也只有这些进 `context`）
+  /// 生成时要读的值 id（只有这些被订阅、也只有这些进 `context`）
   final List<String> deps;
+
+  /// 新名，等同 [deps]
+  List<String> get inputs => deps;
 
   /// 排序权重（小者靠前）
   final int order;
