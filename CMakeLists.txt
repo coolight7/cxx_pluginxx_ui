@@ -84,6 +84,7 @@ set(_CXX_PLUGINXX_UI_SOURCES
   src/parse.cpp
   src/plain_text.cpp
   src/resolve.cpp
+  src/runtime.cpp
   src/scope.cpp
   src/value.cpp
   src/value_node.cpp
@@ -151,6 +152,7 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
     tests/test_size.cpp
     tests/test_value.cpp
   tests/test_value_node.cpp
+  tests/test_runtime.cpp
   )
   target_include_directories(cxx_pluginxx_ui_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

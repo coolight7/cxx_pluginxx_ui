@@ -130,6 +130,34 @@ ExprValue ExprValue::fromJson(const utilxx_base::Json& json) {
     return null();
 }
 
+utilxx_base::Json ExprValue::toJson() const {
+    switch (kind_) {
+        case Kind::Null:
+            return utilxx_base::Json();
+        case Kind::Bool:
+            return utilxx_base::Json(bool_);
+        case Kind::Number:
+            return utilxx_base::Json(number_);
+        case Kind::String:
+            return utilxx_base::Json(string_);
+        case Kind::Array: {
+            utilxx_base::Json out = utilxx_base::Json::array();
+            for (const auto& item : items_) {
+                out.push_back(item.toJson());
+            }
+            return out;
+        }
+        case Kind::Object: {
+            utilxx_base::Json out = utilxx_base::Json::object();
+            for (const auto& [key, value] : members_) {
+                out[key] = value.toJson();
+            }
+            return out;
+        }
+    }
+    return utilxx_base::Json();
+}
+
 bool ExprValue::truthy() const noexcept {
     switch (kind_) {
         case Kind::Null:

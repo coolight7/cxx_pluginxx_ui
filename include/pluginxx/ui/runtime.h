@@ -1,0 +1,369 @@
+#pragma once
+
+/// 内容运行时：注册、激活、订阅、串行请求、版本与记忆化
+///
+/// 一份内容 = 插件为某个位置（面板 / 页面 / 浮层 / 背景…）生成的一份界面 JSON。
+/// 渲染路径**只读缓存**，永不同步调用插件：
+///
+/// ```
+/// 插件注册内容(位置, 内容全名, 输入 id, order)
+///   → 主程序把注册表交给运行时（applyChange: 注册）
+/// 位置被挂上 → activate()：订阅输入 → 请求一次内容（带输入当前值）
+///   → 插件框架生成完成后把结果交回来（applyChange: 结果）→ 写缓存
+/// 挂载点：读缓存 → 绑定变量 → 解析 → 适配（render，不碰插件）
+///     输入变化：先让绑定立刻拿到新值，同时按"串行 + 只保留最新"再请求一次
+/// ```
+///
+/// 分工：
+/// - 主程序实现 [ContentVariableReader]（取值与订阅）与 [ContentRuntime::Options::send]
+///   （让插件生成一份内容），并把插件框架的事件翻译成 [ContentChange]；
+/// - 本类只管状态：注册表、缓存、版本、进行中的请求、订阅计数、嵌套检查、渲染记忆化。
+///
+/// 与 Dart 侧 `content_hub.dart` 的 `ContentHub` 同形同名，两端跑同一份夹具
+/// （`fixtures/content-runtime-*.json`）。
+#include "pluginxx/ui/export.h"
+#include "pluginxx/ui/item.h"
+#include "pluginxx/ui/scope.h"
+#include "pluginxx/ui/value.h"
+
+#include <utilxx_base/json.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pluginxx {
+namespace ui {
+
+/// 一个位置的形态（由主程序从自己的插槽表回答）
+///
+/// 只影响取舍规则：`replace` / `selectable` / `pageBackground` 同一时刻只用一份，
+/// `nestable` 决定能不能被 `UISlot` 嵌进界面。
+struct SlotInfo {
+    std::string kind   = "insert"; ///< insert / replace / selectable / pageBackground / page / overlay / item
+    bool        nestable = false;  ///< 能不能嵌在别的界面里
+    bool        single   = false;  ///< 同一时刻是不是只画一份
+};
+
+/// 一条内容的注册（插件声明的那一半）
+struct ContentRegistration {
+    std::string slot;   ///< 位置 id
+    std::string itemId; ///< 内容全名 `plugin.<插件 id>.<短 id>`
+    std::string plugin; ///< 属主插件 id
+    std::string id;     ///< 插件自己起的短 id
+
+    /// 展示名（可选样式位置的候选列表用；空 = 用短 id）
+    std::string title;
+
+    /// 一句话说明（可选样式位置的副标题）
+    std::string subtitle;
+
+    /// 适用的页面路由（只有 `pageBackground` 用；空 = 所有普通页面）
+    std::vector<std::string> routes;
+
+    /// 生成时要读的值 id（只有这些被订阅、也只有这些进请求的 `context`）
+    std::vector<std::string> inputs;
+
+    int          order         = 0; ///< 排序权重（小者靠前）
+    int          minIntervalMs = 0; ///< 插件要求的最短刷新间隔（0 = 不按时间节流）
+    std::int64_t seq           = 0; ///< 注册顺序（同 `order` 时按它排）
+};
+
+/// 缓存里的一条内容
+struct ContentEntry {
+    std::string slot;
+    std::string itemId;
+    std::string plugin;
+    std::string id;
+    int         order = 0;
+
+    /// 结果版本（只接受更大的值；相同版本不重复通知）
+    std::uint64_t rev = 0;
+
+    /// 生成结果（`null` = 还没生成）
+    utilxx_base::Json json;
+
+    /// 生成函数给的附加数据（第一版只保存）
+    utilxx_base::Json data;
+
+    /// 最近一次失败原因（成功后清空）
+    std::string lastError;
+
+    /// 原始 JSON 的字节数（自省用）
+    std::size_t bytes = 0;
+
+    /// 注册顺序
+    std::int64_t seq = 0;
+
+    bool hasContent() const {
+        return !json.is_null();
+    }
+
+    bool hasError() const {
+        return !lastError.empty();
+    }
+};
+
+/// 一次内容请求
+struct ContentRequest {
+    std::string      slot;
+    std::string      itemId;
+    std::string      plugin;
+    std::string      id;
+    utilxx_base::Json context = utilxx_base::Json::object(); ///< 输入 id → 当前值
+};
+
+/// 一条变化（主程序把插件框架的事件翻译成这些，交给 [ContentRuntime::applyChange]）
+struct ContentChange {
+    enum class Kind : std::uint8_t {
+        Registered = 0,  ///< 插件注册（或重新注册）了一条内容
+        Unregistered,    ///< 插件注销了一条内容
+        Result,          ///< 一次生成的结果（成功或失败）
+        PluginDetached,  ///< 某个插件的内容全部失效
+        AllDetached,     ///< 全部失效
+    };
+
+    Kind kind = Kind::Result;
+
+    ContentRegistration registration; ///< `Registered`
+
+    std::string slot;   ///< `Unregistered` / `Result`
+    std::string itemId; ///< `Unregistered` / `Result`
+    std::string plugin; ///< `PluginDetached`
+
+    std::uint64_t     rev = 0;                  ///< `Result`
+    utilxx_base::Json json;                     ///< `Result`（`null` = 没有内容）
+    utilxx_base::Json data;                     ///< `Result`
+    std::string       error;                    ///< `Result`（非空 = 失败）
+
+    static ContentChange registered(ContentRegistration registration);
+
+    static ContentChange unregistered(std::string slot, std::string itemId);
+
+    static ContentChange result(
+        std::string              slot,
+        std::string              itemId,
+        std::uint64_t            rev,
+        utilxx_base::Json        json,
+        utilxx_base::Json        data = utilxx_base::Json()
+    );
+
+    static ContentChange failure(std::string slot, std::string itemId, std::string error);
+
+    static ContentChange pluginDetached(std::string plugin);
+
+    static ContentChange allDetached();
+};
+
+/// 取值与订阅（主程序实现）：全局值按 id 取，作用域值由 `scope` 给
+///
+/// `watch` / `unwatch` 由运行时按内容声明调用，同一 id 只会 `watch` 一次
+/// （运行时自己记计数），实现方不需要处理重复订阅。
+class ContentVariableReader {
+public:
+
+    virtual ~ContentVariableReader() = default;
+
+    /// 取一个 id 的当前值；取不到返回空（请求的 `context` 里这个键为 `null`）
+    virtual std::optional<utilxx_base::Json> read(
+        std::string_view id,
+        const UiScope*   scope
+    ) const = 0;
+
+    /// 订阅一个 id 的变化（值变化后由主程序调 [ContentRuntime::notifyVariableChanged]）
+    virtual void watch(std::string_view id) = 0;
+
+    /// 退订一个 id
+    virtual void unwatch(std::string_view id) = 0;
+};
+
+/// 生成结果 → 可渲染文档（主程序实现；默认实现见 [DefaultContentPipeline]）
+class ContentPipeline {
+public:
+
+    virtual ~ContentPipeline() = default;
+
+    /// - `json`：生成函数给的原始 JSON
+    /// - `values`：这条内容的输入 id → 当前值
+    /// - `scope`：这份界面的作用域（可空）
+    /// - `missing`：取不到值的 id（追加进去即可）
+    virtual std::optional<Document> render(
+        const utilxx_base::Json& json,
+        const utilxx_base::Json& values,
+        const UiScope*           scope,
+        std::vector<std::string>* missing
+    ) = 0;
+};
+
+/// 默认渲染管线：换值位置 → 解析（不按能力适配，适配由渲染端自己做）
+class DefaultContentPipeline final : public ContentPipeline {
+public:
+
+    /// `reader` 为空时 `var` / `$bind` 取不到值，按缺值处理
+    explicit DefaultContentPipeline(const ValueReader* reader = nullptr);
+
+    std::optional<Document> render(
+        const utilxx_base::Json&  json,
+        const utilxx_base::Json&  values,
+        const UiScope*            scope,
+        std::vector<std::string>* missing
+    ) override;
+
+private:
+
+    const ValueReader* reader_ = nullptr;
+};
+
+/// 内容运行时
+///
+/// 线程模型：不做同步，调用方保证同一时刻只有一个线程在用它（主程序在界面/io 线程
+/// 串行调用）。插件生成在别的线程时，结果经 `applyChange` 回到这个线程。
+class PLUGINXX_UI_API ContentRuntime {
+public:
+
+    /// 激活句柄（0 = 无效）
+    using Handle = std::uint64_t;
+
+    struct Options {
+        /// 问一个位置的形态；不提供时一律按 `insert` 处理
+        std::function<std::optional<SlotInfo>(std::string_view slot)> slotOf;
+        /// 让插件生成一份内容（结果经 `applyChange` 回来）
+        std::function<void(const ContentRequest&)> send;
+        /// 取值与订阅（`activate` 之前要设好）
+        ContentVariableReader* variables = nullptr;
+        /// 生成结果 → 文档；为空时用 [DefaultContentPipeline]
+        ContentPipeline* pipeline = nullptr;
+        /// 提示信息出口（注册了没挂载、嵌套超限、生成失败…）
+        std::function<void(std::string_view message)> log;
+        /// 嵌套深度上限（应用预留的位置算第 1 层）
+        int maxNesting = 4;
+    };
+
+    /// 激活一个位置
+    struct ActivateRequest {
+        std::string              slot;
+        Handle                   parent = 0; ///< 非 0 = 嵌套在这个作用域里
+        utilxx_base::Json        args   = utilxx_base::Json::object();
+        utilxx_base::Json        values = utilxx_base::Json::object();
+        std::vector<std::string> ids; ///< 只关心这几个内容全名（空 = 全部）
+    };
+
+    explicit ContentRuntime(Options options = {});
+
+    ~ContentRuntime();
+
+    ContentRuntime(const ContentRuntime&) = delete;
+    ContentRuntime& operator=(const ContentRuntime&) = delete;
+
+    /// 设置取值与订阅（也可以在 `Options::variables` 里给）
+    void setVariableReader(ContentVariableReader* reader);
+
+    /// 设置渲染管线（为空时用默认管线，首次调用时创建）
+    void setPipeline(ContentPipeline* pipeline);
+
+    // ---------- 查询 ----------
+
+    /// 某条内容的注册（`itemId` 必须是全名）
+    const ContentRegistration* registrationOf(
+        std::string_view slot,
+        std::string_view itemId
+    ) const;
+
+    /// 某个位置上的内容（按 `order` 与注册顺序排好，没有生成的也占位）
+    ///
+    /// 取舍按位置形态：`replace` 只留生效的那一份、`selectable` 只留选中的那一份、
+    /// `pageBackground` 只留当前路由命中的那一份，其余返回全部。
+    std::vector<ContentEntry> contentsOf(std::string_view slot) const;
+
+    /// 某条内容（先查缓存；没生成时也返回占位条目，没注册时返回空）
+    std::optional<ContentEntry> entryOf(std::string_view slot, std::string_view itemId) const;
+
+    /// 已缓存的结果条数（自省 / 测试用）
+    std::size_t cachedEntryCount() const;
+
+    /// 某条内容一共请求过几次
+    std::uint32_t requestCount(std::string_view itemId) const;
+
+    /// 某个值 id 当前被订阅几次（取消激活后应为 0）
+    std::size_t watchCount(std::string_view id) const;
+
+    /// 某个位置是否正在激活
+    bool isActive(std::string_view slot) const;
+
+    /// 某个位置当前挂载了几个
+    std::size_t activeCount(std::string_view slot) const;
+
+    // ---------- 激活 ----------
+
+    /// 激活一个位置（挂载点创建时调用；返回 0 表示这个位置不该画）
+    ///
+    /// 嵌套时检查深度、循环与"能不能嵌"；不合法时返回的句柄仍然有效，但
+    /// [scopeValid] 为假，调用方画 `fallback`，同时不会有订阅与请求。
+    Handle activate(const ActivateRequest& request);
+
+    /// 取消激活（挂载点销毁时调用；同一句柄重复调用安全）
+    void deactivate(Handle handle);
+
+    /// 这个句柄能不能用（嵌套超限 / 循环 / 不能嵌时为假）
+    bool scopeValid(Handle handle) const;
+
+    /// 这个句柄的作用域（取值用；句柄无效时返回空）
+    const UiScope* scopeOf(Handle handle) const;
+
+    // ---------- 值变化 ----------
+
+    /// 一个值变了：先让绑定的内容重画，再按"串行 + 只保留最新"请求插件重生成
+    void notifyVariableChanged(std::string_view id);
+
+    /// 显式刷新（插件调 `<客户端>.ui.slot.update`）：总会发请求，不受"同一份输入不重复请求"限制
+    void requestUpdate(
+        std::string_view              slot,
+        const std::vector<std::string>& ids    = {},
+        std::string_view              plugin = {}
+    );
+
+    /// 设置可选样式位置当前选中的内容（全名；空 = 都不选）
+    void setSelected(std::string_view slot, std::string_view itemId);
+
+    /// 设置页面背景位置当前所在的路由
+    void setRoute(std::string_view slot, std::string_view route);
+
+    // ---------- 变化 ----------
+
+    /// 处理一条变化
+    void applyChange(const ContentChange& change);
+
+    // ---------- 渲染 ----------
+
+    /// 把一条内容变成可渲染文档（按 `(rev, 输入值)` 记忆化）
+    ///
+    /// 输入值变了只重算绑定与解析，不再请求插件；没有内容时返回空（调用方画 fallback）。
+    std::optional<Document> render(const ContentEntry& entry, Handle scope);
+
+    /// 这条内容当前这套输入值（排障用）
+    utilxx_base::Json valuesOf(const ContentEntry& entry, Handle scope);
+
+    // ---------- 监听 ----------
+
+    /// 监听某个位置的变化（内容 / 注册 / 选中项变化时回调）
+    std::uint64_t addSlotListener(std::string_view slot, std::function<void()> listener);
+
+    /// 取消监听
+    void removeSlotListener(std::string_view slot, std::uint64_t listener);
+
+    /// 释放（退出或关掉插件功能时调用；清掉订阅与全部状态）
+    void dispose();
+
+private:
+
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace ui
+} // namespace pluginxx

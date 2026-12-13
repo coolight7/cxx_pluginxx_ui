@@ -57,6 +57,9 @@ public:
     /// 从 JSON 构造（深拷贝；对象与数组递归转换）
     static ExprValue fromJson(const utilxx_base::Json& json);
 
+    /// 转回 JSON（[fromJson] 的反向：数组与对象递归转换）
+    utilxx_base::Json toJson() const;
+
     Kind kind() const noexcept {
         return kind_;
     }

@@ -2,6 +2,15 @@
 
 ## 0.2.0（未发布）
 
+- **内容运行时**（新增 `runtime.h` / `runtime.cpp`）：一份内容从注册到渲染的状态机 ——
+  注册表与缓存、激活（含嵌套深度 / 循环 / 能否嵌的检查）、输入订阅计数、串行请求
+  （进行中的请求只保留最新一份输入）、结果版本（晚到丢弃、相同不重复通知）、
+  失败保留上一次内容、按 `(rev, 输入值)` 记忆化、`replace` / `selectable` / `pageBackground`
+  的取舍、`onlyIds` 只看指定内容。与 Dart 侧 `content_hub.dart` 的 `ContentHub` 同形同名。
+  主程序实现 `ContentVariableReader`（取值与订阅）、`ContentPipeline`（结果 → 文档，
+  默认实现 `DefaultContentPipeline`）与 `Options::send`（让插件生成内容）。
+- **`ExprValue::toJson()`**：`fromJson` 的反向，作用域值取出来要求变成 JSON 时用。
+
 - **值位置统一成一层**（新增 `value.h` / `value.cpp`、`scope.h` / `scope.cpp`）：
   - 一个值位置只能写一种写法：字面量 / `{"var": "<id>"}` / `$bind` / 字符串插值 /
     每帧节点；判定顺序固定（先 `kind`、再 `$bind`、再 `var`、最后插值）；
