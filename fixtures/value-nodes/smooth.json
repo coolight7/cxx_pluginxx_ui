@@ -1,0 +1,53 @@
+{
+  "node": {
+    "kind": "smooth",
+    "attackMs": 200,
+    "releaseMs": 400,
+    "of": {
+      "kind": "source",
+      "name": "demo.level"
+    }
+  },
+  "samples": [
+    {
+      "timeSec": 0.0,
+      "dtSec": 0.0,
+      "expect": [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "timeSec": 0.1,
+      "dtSec": 0.1,
+      "expect": [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "timeSec": 0.2,
+      "dtSec": 0.1,
+      "expect": [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    {
+      "timeSec": 0.3,
+      "dtSec": 0.1,
+      "expect": [
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ]
+    }
+  ]
+}
