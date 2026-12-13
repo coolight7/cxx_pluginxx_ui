@@ -63,7 +63,7 @@ struct Value {
     bool sameAs(const Value& other) const;
 };
 
-/// 求值来源：`source` 节点按名字问宿主
+/// 求值来源：`source` 节点按名字问主程序
 class ValueSourceReader {
 public:
 
@@ -71,7 +71,7 @@ public:
 
     /// 取一个名字的当前值；取不到返回空
     ///
-    /// `convert` 只对封面提取色有意义（是否套昼夜转换），宿主可以忽略。
+    /// `convert` 只对封面提取色有意义（是否套昼夜转换），主程序可以忽略。
     virtual std::optional<Value> resolveValue(std::string_view name, bool convert) const = 0;
 };
 
