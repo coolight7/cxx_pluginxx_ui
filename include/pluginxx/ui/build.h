@@ -16,6 +16,8 @@
 #include "pluginxx/ui/gen/blocks.g.h"
 #include "pluginxx/ui/item.h"
 
+#include <utilxx_base/json.h>
+
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -249,6 +251,65 @@ inline AttrBind bind(
     out.expr.assign(expr);
     out.fallbackJson.assign(fallbackJson);
     out.follow = follow;
+    return out;
+}
+
+// ===== 值位置（JSON 形态的四个快捷构造）=====
+//
+// 手写 `{"var": …}` / `{"$bind": …}` 容易写错键名，而且四种写法在文档里只差一层形状；
+// 这四个函数生成的就是解析器认识的那几种。名字带 `value` 前缀，与 kit 里同名的
+// 组件构建器（`kit::varValue` 等）区分开。
+
+/// `{"var": id}`；`fallback` 不是 null 时带 `default`（取不到值就用它）
+inline utilxx_base::Json valueVar(std::string_view id, utilxx_base::Json fallback = {}) {
+    utilxx_base::Json out = utilxx_base::Json::object();
+    out["var"]            = std::string{id};
+    if (!fallback.is_null()) {
+        out["default"] = std::move(fallback);
+    }
+    return out;
+}
+
+/// 字符串插值（`"第 {song.index} 首"`）：只有一个字符串，与写字面量一样
+inline utilxx_base::Json valueText(std::string text) {
+    return utilxx_base::Json(std::move(text));
+}
+
+/// `{"$bind": …}`（JSON 形态）：`fallback` 不是 null 时用对象形态，`follow` 为假时显式写出
+///
+/// 与属性绑定的 `bind(attr, src, expr, …)` 区分：那个写 C++ 模型的 `AttrBind`，这个直接进文档 JSON。
+inline utilxx_base::Json valueBind(
+    std::string_view expr,
+    utilxx_base::Json fallback = {},
+    const bool       follow   = true
+) {
+    if (follow && fallback.is_null()) {
+        utilxx_base::Json out = utilxx_base::Json::object();
+        out["$bind"]          = std::string{expr};
+        return out;
+    }
+    utilxx_base::Json spec = utilxx_base::Json::object();
+    spec["expr"]           = std::string{expr};
+    if (!fallback.is_null()) {
+        spec["default"] = std::move(fallback);
+    }
+    if (!follow) {
+        spec["follow"] = false;
+    }
+    utilxx_base::Json out = utilxx_base::Json::object();
+    out["$bind"]          = std::move(spec);
+    return out;
+}
+
+/// `{"kind": …}` 每帧值节点（JSON 形态）：`params` 的成员平铺在同一对象里
+///
+/// 与组件构建器 `node(kind)` 的区别：那个返回 `Item` 模型，这个返回可直接放进文档的 JSON。
+inline utilxx_base::Json valueNode(std::string_view kind, utilxx_base::Json params = {}) {
+    utilxx_base::Json out = utilxx_base::Json::object();
+    if (params.is_object()) {
+        out = std::move(params);
+    }
+    out["kind"] = std::string{kind};
     return out;
 }
 

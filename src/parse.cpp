@@ -208,6 +208,13 @@ TextValue textValueOf(const Json& value) {
         return out;
     }
     if (value.is_object()) {
+        // 值位置原文（`{"var": …}` / `{"kind": …}`）：还不知道值是什么，原样带到求值那一步
+        // （`$bind` 由属性绑定单独记录，这里不当原文）
+        if (!fieldHas(value, "key") && !fieldHas(value, "fallback")
+            && !fieldHas(value, "$bind")) {
+            out.rawJson = value.dump();
+            return out;
+        }
         out.key      = fieldString(value, "key");
         out.fallback = fieldString(value, "fallback");
         if (fieldHas(value, "args")) {
@@ -1293,6 +1300,14 @@ Document parseDocument(const Json& json, const Limits& limits, ParseReport* repo
 namespace {
 
 Json textValueToJson(const TextValue& value) {
+    // 还没求值的值位置：原样写回（主程序求值时再换）
+    if (!value.rawJson.empty()) {
+        try {
+            return Json::parse(value.rawJson);
+        } catch (...) {
+            return Json(value.rawJson);
+        }
+    }
     const bool hasKey  = !value.key.empty();
     const bool hasArgs = !value.argsJson.empty();
     if (!hasKey && !hasArgs) {

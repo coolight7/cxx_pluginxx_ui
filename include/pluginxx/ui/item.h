@@ -108,17 +108,21 @@ struct Edges {
     }
 };
 
-/// 文本取值：字面字符串，或 `{ "key": …, "fallback": …, "args": {…} }`
+/// 文本取值：字面字符串，或 `{ "key": …, "fallback": …, "args": {…} }`，或原文保留的值位置
 ///
 /// 客户端优先按 `key` 取自己的语言表，取不到用 `fallback`（再取不到用 key 原文）；
 /// `argsJson` 是 `{n: 3}` 这类命名占位参数，用于替换文本里的 `{n}`。
+///
+/// `rawJson`：还不能算的值位置原文（`{"var": …}` / `{"kind": …}`）。主程序求值时它会
+/// 换成当前值；未求值就交给渲染层时，客户端按 `resolve()` 拿到原文（原样显示，不做猜测）。
 struct TextValue {
     std::string key;      ///< 语言表键（可为空）
     std::string fallback; ///< 字面文本 / 缺键回退
     std::string argsJson; ///< 占位参数（紧凑 JSON 对象文本，可为空）
+    std::string rawJson;  ///< 值位置原文（紧凑 JSON，可为空；非空时优先于上面三项）
 
     bool empty() const {
-        return key.empty() && fallback.empty();
+        return key.empty() && fallback.empty() && rawJson.empty();
     }
 
     bool hasKey() const {
@@ -131,11 +135,22 @@ struct TextValue {
         return v;
     }
 
+    /// 原文保留一个值位置（`{"var": …}` 这类）
+    static TextValue ofRaw(std::string raw) {
+        TextValue v;
+        v.rawJson = std::move(raw);
+        return v;
+    }
+
     /// 解析成最终文本
+    /// - `rawJson` 非空（值位置还没求值）时直接返回原文，由调用方决定怎么处理
     /// - `lookup` 非空时先按键取语言表；返回空串视为缺键
     /// - 缺键时用 `fallback`，`fallback` 也为空时用 key 原文
     /// - 最后按 `argsJson` 做 `{n}` 命名占位替换
     std::string resolve(const std::function<std::string(std::string_view)>& lookup = {}) const {
+        if (!rawJson.empty()) {
+            return rawJson;
+        }
         std::string out;
         if (lookup && !key.empty()) {
             out = lookup(key);

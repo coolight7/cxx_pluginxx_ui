@@ -55,6 +55,12 @@
 | 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\{` → 字面量 `{`，`\\` → 字面量 `\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |
 | `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |
 
+手写这几种写法容易写错键名，用 `build::valueVar` / `valueText` / `valueBind` / `valueNode`
+（Dart：`valueVar` / `valueText` / `valueBind` / `valueNode`）生成。
+
+模型里的 `TextValue` 带一个 `rawJson`：kit 里传给 `text` 的值对象（`{"var": …}` / `{"kind": …}`）
+原样保存并在序列化时写回，主程序求值时再换（`$bind` 由属性绑定单独记录）。
+
 变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `inputs`）才会被订阅，也只有它们进 `context`。
 
 ### 作用域与表达式里的名字

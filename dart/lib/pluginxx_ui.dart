@@ -9,6 +9,8 @@
 /// - [bindVariables] / [bindText] / [bindTextValue]：变量绑定（`{"var": …}` 与 `{…}` 插值）
 /// - [resolveTextValue]：文本取值 → 屏幕上的文本
 /// - [resolveSize] / [resolveEdges] / [sizeInCells]：尺寸与边距换算
+/// - [valueVar] / [valueText] / [valueBind] / [valueNode]：值位置的快捷构造（JSON 形态，
+///   与 kit 里的同名组件构建器 `varValue` / `textVar` 区分）
 /// - [UiValue] / [parseUiArgsTable] / [parseUiValueNode]：值表达式（每帧求值）
 /// - [ContentHub] / [SlotCatalogue] / [SlotChoice]：槽位与内容运行时（异步内容缓存）
 /// - [KitRuntime]：kit 模板展开（具体 kit 组件见 `gen/kit.g.dart`）
@@ -38,4 +40,5 @@ export 'src/plain_text.dart';
 export 'src/size_runtime.dart';
 export 'src/slot.dart';
 export 'src/text_runtime.dart';
+export 'src/value_build.dart';
 export 'src/value_runtime.dart';

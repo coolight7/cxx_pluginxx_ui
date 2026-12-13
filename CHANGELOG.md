@@ -17,6 +17,12 @@
   `data`（`scope:<命名空间>.data`）、`values`（完整 id → 值）；`{"var": …}` 与字符串插值
   接受带成员路径的作用域 id（`scope:demo.data.song.title`）。主程序不再填 `local` 时，
   表达式里出现 `local` 记一条提示（值仍为 null）。
+- **`TextValue` 能带值位置原文**：`TextValue.rawJson` 保存还没算的值位置（`{"var": …}` /
+  `{"kind": …}`），解析与序列化原样往返，主程序求值时再换（`$bind` 仍由属性绑定记录）。
+  没有这一项时，kit 构建的 `{"var": …}` 会在解析阶段丢掉。
+- **值位置的快捷构造**：`build::valueVar(id, default)` / `valueText(text)` / `valueBind(expr, default,
+  follow)` / `valueNode(kind, params)`（Dart 侧同名，在 `src/value_build.dart`）。生成的 JSON
+  就是解析器认得的形状；名字带 `value` 前缀，与 kit 里的组件构建器（`varValue` / `textVar`）区分。
 - **作用域链**（`UiScope`）：`slot` / `args` / `values` / `data` / `parent` / `depth` /
   `ancestors` / `onlyIds`；取值顺序固定：`scope:<命名空间>.slot.args` → 本层 `args`，
   `scope:<命名空间>.data` → 本层 `data`，其余 `scope:` id 从当前层向上找 `values`。

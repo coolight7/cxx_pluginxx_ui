@@ -1,6 +1,9 @@
 // 值位置：写法判定、取值、引用收集
 #include "pluginxx/ui/value.h"
 
+#include "pluginxx/ui/build.h"
+#include "pluginxx/ui/gen/kit.g.h"
+#include "pluginxx/ui/parse.h"
 #include "pluginxx/ui/capabilities.h"
 #include "pluginxx/ui/client.h"
 #include "test_framework.h"
@@ -407,4 +410,95 @@ PLUGINXX_UI_TEST(表达式里的local给出提示) {
     );
     PLUGINXX_UI_CHECK(out.find("a") == out.end(), "主程序没填 local 时取不到值");
     PLUGINXX_UI_CHECK(!report.warnings.empty(), "记一条提示");
+}
+
+PLUGINXX_UI_TEST(值位置的快捷构造) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    (*values)["plugin.demo.vol"] = Json(5);
+    const auto reader = readerOf(values);
+
+    BroadcastTable table;
+    table.emplace("vol", "plugin.demo.vol");
+
+    Json doc = Json::object();
+    doc["a"] = pluginxx::ui::build::valueVar("plugin.demo.vol");
+    doc["b"] = pluginxx::ui::build::valueVar("plugin.demo.gone", Json(9));
+    doc["c"] = pluginxx::ui::build::valueText("第 {vol} 个");
+    doc["d"] = pluginxx::ui::build::valueBind("vol * 2");
+    doc["e"] = pluginxx::ui::build::valueBind("vol * 2", Json(0), false);
+
+    ValueContext context;
+    context.reader = &reader;
+    const Json out = pluginxx::ui::applyValues(doc, context, table);
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<double>(), 5.0, "valueVar");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<double>(), 9.0, "valueVar 的 default");
+    PLUGINXX_UI_CHECK_EQ(out["c"].get<std::string>(), std::string("第 5 个"), "valueText");
+    PLUGINXX_UI_CHECK_EQ(out["d"].get<double>(), 10.0, "valueBind");
+    PLUGINXX_UI_CHECK_EQ(out["e"].get<double>(), 10.0, "valueBind 带对象形态");
+
+    // 每帧节点原样保留（由渲染端求值）
+    Json node = pluginxx::ui::build::valueNode("smooth", Json::parse(R"({"of":0.5})"));
+    PLUGINXX_UI_CHECK_EQ(node["kind"].get<std::string>(), std::string("smooth"), "kind");
+    PLUGINXX_UI_CHECK_EQ(node["of"].get<double>(), 0.5, "参数平铺");
+}
+
+PLUGINXX_UI_TEST(变量写法取作用域里的值) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    UiScope scope;
+    scope.values = Json::parse(
+        R"({"scope:demo.plugin":"example_plugin","scope:demo.title":"面板"})"
+    );
+
+    ValueContext context;
+    context.reader = &reader;
+    context.scope  = &scope;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"var":"scope:demo.plugin"},)"
+            R"("b":{"var":"scope:demo.data.gone","default":"d"},)"
+            R"("c":"{scope:demo.title}"})"
+        ),
+        context,
+        {},
+        &report
+    );
+    pluginxx::ui::ExprValue probe;
+    const bool direct = pluginxx::ui::readScopeValue(&scope, "scope:demo.plugin", probe);
+    PLUGINXX_UI_CHECK(direct, "直接读 values");
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<std::string>(), std::string("example_plugin"), "values");
+    PLUGINXX_UI_CHECK_EQ(out["c"].get<std::string>(), std::string("面板"), "插值取 values");
+}
+
+PLUGINXX_UI_TEST(kit文本参数可以是值对象) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    Json params    = Json::object();
+    params["text"] = pluginxx::ui::build::valueVar("scope:demo.plugin");
+    const pluginxx::ui::Item item
+        = pluginxx::ui::kit::text(params, nullptr);
+    const std::vector<pluginxx::ui::Item> items{item};
+    const Json doc = pluginxx::ui::dumpBlocks(items);
+
+    UiScope scope;
+    scope.values = Json::parse(R"({"scope:demo.plugin":"example_plugin"})");
+    ValueContext context;
+    context.reader = &reader;
+    context.scope  = &scope;
+    const Json resolved = pluginxx::ui::applyValues(doc, context);
+    PLUGINXX_UI_CHECK(
+        resolved[0]["text"].is_string(),
+        ("text 结构: " + resolved.dump()).c_str()
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        resolved[0]["text"].get<std::string>(),
+        std::string("example_plugin"),
+        "kit text 的值对象被求值"
+    );
 }
