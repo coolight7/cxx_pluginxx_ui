@@ -13,6 +13,10 @@
   - `isValueId()`：值 id 只认 `plugin.*` / `<客户端命名空间>.*` / `scope:…`，其余当文本；
   - `interpolateText()` 与 `collectValueRefs()`（`refs.all` / `refs.live`）供主程序单独用；
   - `isValueNodeKind()`：每帧值的 19 个节点名（与 Dart 侧 `value_runtime.dart` 同一份）。
+- **表达式可以读作用域**：`$bind` 里多了三个固定名字 —— `args`（`scope:<命名空间>.slot.args`）、
+  `data`（`scope:<命名空间>.data`）、`values`（完整 id → 值）；`{"var": …}` 与字符串插值
+  接受带成员路径的作用域 id（`scope:demo.data.song.title`）。主程序不再填 `local` 时，
+  表达式里出现 `local` 记一条提示（值仍为 null）。
 - **作用域链**（`UiScope`）：`slot` / `args` / `values` / `data` / `parent` / `depth` /
   `ancestors` / `onlyIds`；取值顺序固定：`scope:<命名空间>.slot.args` → 本层 `args`，
   `scope:<命名空间>.data` → 本层 `data`，其余 `scope:` id 从当前层向上找 `values`。
@@ -26,7 +30,8 @@
   读时 `default` 优先、旧键 `fallback` 作为读别名仍然可用。`TextValue.fallback`（语言表缺键时
   显示的字面文本）与块 / 插槽的 `fallback`（结构回退）不变。
 - 测试新增 `tests/test_value.cpp`（五种写法、缺值、单位、短名与全 id、插值转义、表达式与
-  `default`、节点原样保留、作用域链、引用收集），`test_resolve.cpp` 补 `$bind.default` 往返。
+  `default`、节点原样保留、作用域链、作用域表达式与成员路径、`local` 提示、引用收集），
+  `test_resolve.cpp` 补 `$bind.default` 往返。
 - **C++ 侧属性绑定的方言调整**（Dart 包不变，`{"var": …}` 与值表达式照旧）：
   - 文档顶层 `vars` 改名为 `broadcasts`（仍是“名字 → 广播 id”的对象）；`vars` 仍能解析，
     但会记一条“已改名”的提示；`local` 是保留名（由主程序填这份界面的信息），写在表里忽略；

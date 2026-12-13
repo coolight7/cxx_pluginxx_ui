@@ -202,7 +202,12 @@ public:
     /// 取一个名字的当前值（作用域 id / 广播表短名 / 全 id）
     bool resolveName(const std::string_view name, ExprValue& out) {
         if (isScopeId(name)) {
-            return readScopeValue(context_.scope, name, out);
+            if (readScopeValue(context_.scope, name, out)) {
+                return true;
+            }
+            // `scope:agentxx.data.song.title` 这类写法：先找出能被认出来的作用域 id，
+            // 再把后面几段当成员逐层取
+            return readScopePath(name, out);
         }
         const auto it = table_.find(name);
         if (it != table_.end()) {
@@ -214,7 +219,14 @@ public:
         return false;
     }
 
-    /// 表达式里可用的名字：广播表里的每个名字 + `local`
+    /// 表达式里可用的名字：广播表里的每个名字 + `local` + 作用域的三段
+    ///
+    /// 作用域只给出三段固定名字（与 musicxx 的写法一致）：
+    /// - `args`：主程序给这份界面的参数对象（工具行是 `args.tool`）；
+    /// - `data`：插件自己带的常量数据；
+    /// - `values`：主程序按完整 id 填的作用域变量（`values["scope:<命名空间>.x"]`）。
+    ///
+    /// 广播短名与这三个名字重合时，广播表优先（同 `local`）。
     std::vector<std::pair<std::string, ExprValue>>& expressionVars() {
         if (varsBuilt_) {
             return vars_;
@@ -225,6 +237,11 @@ public:
             vars_.emplace_back(name, readId(id, value) ? value : ExprValue{});
         }
         vars_.emplace_back("local", ExprValue::fromJson(context_.local));
+        if (context_.scope != nullptr) {
+            vars_.emplace_back("args", ExprValue::fromJson(context_.scope->args));
+            vars_.emplace_back("data", ExprValue::fromJson(context_.scope->data));
+            vars_.emplace_back("values", ExprValue::fromJson(context_.scope->values));
+        }
         return vars_;
     }
 
@@ -304,6 +321,39 @@ private:
         return context_.reader->read(id, context_.scope, out);
     }
 
+    /// `scope:<命名空间>.data.song.title` 这类带成员路径的写法
+    ///
+    /// 从右往左找能被认出来的作用域 id（最长的能读到的那个），再把后面几段
+    /// 当成员逐层取；取不到给 false，调用方按缺值处理。
+    bool readScopePath(const std::string_view name, ExprValue& out) {
+        std::size_t pos = name.size();
+        while (pos > 1) {
+            pos = name.rfind('.', pos - 1);
+            if (pos == std::string_view::npos || pos == 0) {
+                return false;
+            }
+            ExprValue value;
+            if (!readScopeValue(context_.scope, name.substr(0, pos), value)) {
+                continue;
+            }
+            std::string_view rest = name.substr(pos + 1);
+            while (true) {
+                const std::size_t      dot = rest.find('.');
+                const std::string_view key = rest.substr(0, dot);
+                if (key.empty()) {
+                    return false;
+                }
+                value = value.at(key);
+                if (dot == std::string_view::npos) {
+                    out = value;
+                    return true;
+                }
+                rest = rest.substr(dot + 1);
+            }
+        }
+        return false;
+    }
+
     std::optional<Json> applyVariable(const Json& raw, const std::string_view name) {
         ExprValue value;
         if (!resolveName(name, value)) {
@@ -362,6 +412,15 @@ private:
                                        : std::optional<Json>{Json{}};
         }
         std::vector<std::pair<std::string, ExprValue>> vars = expressionVars();
+        // `local` 是旧保留名: 主程序不再填它时表达式只得到 null, 提醒改成作用域写法
+        if (context_.local.is_null() || (context_.local.is_object() && context_.local.empty())) {
+            for (const std::string& name : expr.rootNames()) {
+                if (name == "local") {
+                    noteWarning("表达式里的 `local` 不再取值，改用 `scope:<命名空间>.*`");
+                    break;
+                }
+            }
+        }
         if (!src.empty()) {
             // 旧写法（内联广播 id）：表达式里叫 `payload`
             ExprValue value;

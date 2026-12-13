@@ -333,3 +333,78 @@ PLUGINXX_UI_TEST(节点引用的值只记要读) {
     PLUGINXX_UI_CHECK_EQ(refs.all.size(), static_cast<std::size_t>(1), "记进 all");
     PLUGINXX_UI_CHECK(refs.live.empty(), "不触发重算");
 }
+
+PLUGINXX_UI_TEST(表达式可以读作用域的args与data) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    UiScope scope;
+    scope.args   = Json::parse(R"({"tool":{"name":"demo_tool"}})");
+    scope.data   = Json::parse(R"({"cid":"living-room"})");
+    scope.values = Json::parse(R"({"scope:demo.title":"面板"})");
+
+    ValueContext context;
+    context.reader = &reader;
+    context.scope  = &scope;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"$bind":"args.tool.name"},)"
+            R"("b":{"$bind":"data.cid"},)"
+            R"("c":{"$bind":"values[\"scope:demo.title\"]"}})"
+        ),
+        context,
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<std::string>(), std::string("demo_tool"), "args");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<std::string>(), std::string("living-room"), "data");
+    PLUGINXX_UI_CHECK_EQ(out["c"].get<std::string>(), std::string("面板"), "values");
+    PLUGINXX_UI_CHECK(report.missing.empty(), "没有缺值");
+}
+
+PLUGINXX_UI_TEST(作用域id可以带成员路径) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    UiScope scope;
+    scope.data = Json::parse(R"({"song":{"title":"夜曲"}})");
+    scope.args = Json::parse(R"({"page":"list"})");
+
+    ValueContext context;
+    context.reader = &reader;
+    context.scope  = &scope;
+    const Json out = pluginxx::ui::applyValues(
+        Json::parse(
+            R"({"a":{"var":"scope:demo.data.song.title"},)"
+            R"("b":"{scope:demo.data.song.title}",)"
+            R"("c":{"var":"scope:demo.slot.args"}})"
+        ),
+        context,
+        {}
+    );
+    PLUGINXX_UI_CHECK_EQ(out["a"].get<std::string>(), std::string("夜曲"), "var 带路径");
+    PLUGINXX_UI_CHECK_EQ(out["b"].get<std::string>(), std::string("夜曲"), "插值带路径");
+    PLUGINXX_UI_CHECK(out["c"].is_object(), "整个 args 对象");
+    PLUGINXX_UI_CHECK_EQ(out["c"]["page"].get<std::string>(), std::string("list"), "args 内容");
+}
+
+PLUGINXX_UI_TEST(表达式里的local给出提示) {
+    ClientScope client;
+    auto        values = std::make_shared<Values>();
+    const auto  reader = readerOf(values);
+
+    ValueContext context;
+    context.reader = &reader;
+    ValueReport report;
+    const Json  out = pluginxx::ui::applyValues(
+        Json::parse(R"({"a":{"$bind":"local.data.cid"}})"),
+        context,
+        {},
+        &report
+    );
+    PLUGINXX_UI_CHECK(out.find("a") == out.end(), "主程序没填 local 时取不到值");
+    PLUGINXX_UI_CHECK(!report.warnings.empty(), "记一条提示");
+}
