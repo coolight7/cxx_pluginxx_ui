@@ -8,6 +8,7 @@
 /// - [plainText] / [plainTextItem] / [plainTextDocument]：模型 → 纯文本（日志 / 降级）
 /// - [bindVariables] / [bindText] / [bindTextValue]：变量绑定（`{"var": …}` 与 `{…}` 插值）
 /// - [applyBinds] / [UiExpr]：属性表达式（`{"$bind": …}`）的求值
+/// - [collectValueRefs] / [broadcastTableOfJson]：一份界面引用到的值（订阅与重画）
 /// - [resolveTextValue]：文本取值 → 屏幕上的文本
 /// - [resolveSize] / [resolveEdges] / [sizeInCells]：尺寸与边距换算
 /// - [valueVar] / [valueText] / [valueBind] / [valueNode]：值位置的快捷构造（JSON 形态，
@@ -39,6 +40,7 @@ export 'src/kit_runtime.dart';
 export 'src/model.dart';
 export 'src/parse.dart';
 export 'src/plain_text.dart';
+export 'src/refs.dart';
 export 'src/size_runtime.dart';
 export 'src/slot.dart';
 export 'src/text_runtime.dart';

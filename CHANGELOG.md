@@ -2,6 +2,16 @@
 
 ## 0.2.0（未发布）
 
+- **结果里引用到的值自动进订阅**：结果写进缓存后运行时扫一遍整份 JSON（`collectValueRefs`，
+  Dart 侧同名同规则），把文档里引用到的值（`{"var": …}`、`$bind`、文本 `{值 id}` 插值、
+  每帧节点的 `name` / `source`）放进订阅集合与渲染值表。订阅集合 = 每条内容的
+  `inputs` ∪ `watched` ∪ 结果引用（`refs.all`），注册 / 注销 / 换 watched / 新结果 /
+  插件卸载都会重算一遍再与已订阅的求差集。值变化分两种：`inputs` 重新请求插件，
+  引用到的值只通知挂载点重画（`$bind` 里 `follow: false` 的只取值、不触发重画）。
+  新增 `broadcastTableOfJson(raw)`：取文档顶层 `broadcasts`（兼容旧键 `vars`）的
+  短名 → 广播 id 表，交给 `collectValueRefs` 用。
+- **`watched` 保留为显式声明**：结果里没出现、但值变了要触发只重画的值才写这里
+  （`setWatchedInputs` 仍在，等价于改 `watched` 后重算订阅）。
 - **内容运行时**（新增 `runtime.h` / `runtime.cpp`）：一份内容从注册到渲染的状态机 ——
   注册表与缓存、激活（含嵌套深度 / 循环 / 能否嵌的检查）、输入订阅计数、串行请求
   （进行中的请求只保留最新一份输入）、结果版本（晚到丢弃、相同不重复通知）、

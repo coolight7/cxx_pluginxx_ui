@@ -683,6 +683,138 @@
           }
         }
       ]
+    },
+    {
+      "name": "结果里引用的值自动订阅，follow: false 的不重画",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲",
+        "musicxx.play.state": "playing",
+        "musicxx.theme": "dark"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "order": 10
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          },
+          "watchCount": {
+            "musicxx.song.name": 1,
+            "musicxx.play.state": 0,
+            "musicxx.theme": 0
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "broadcasts": {
+              "state": "musicxx.play.state",
+              "theme": "musicxx.theme"
+            },
+            "note": {"$bind": "state"},
+            "skin": {"$bind": {"expr": "theme", "follow": false}},
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "A"
+              }
+            ]
+          }
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.song.name": 1,
+            "musicxx.play.state": 1,
+            "musicxx.theme": 1
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.play.state",
+          "value": "paused"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          }
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 1
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 1
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "晴天"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 2,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "B"
+              }
+            ]
+          }
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.song.name": 1,
+            "musicxx.play.state": 0,
+            "musicxx.theme": 0
+          }
+        },
+        {
+          "op": "deactivate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.song.name": 0
+          }
+        }
+      ]
     }
   ]
 }

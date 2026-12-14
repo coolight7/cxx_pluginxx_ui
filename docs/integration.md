@@ -291,16 +291,19 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
   测试 / 夹具传 `autoPump: false`，推进假时钟后手动 `pump()`；
 - `force`（激活 / 显式 `slot.update`）不绕过这个间隔：只会让待发那一份在到点后一定发出。
 
-补充（2026-12）：**只重画的订阅 `watched`**
+补充（2026-12）：**结果里引用到的值自动订阅**
 
-- 文档里直接引用、但生成函数不读的值（例如只影响显示的播放状态、主题）放
-  `ContentRegistration.watched`：值变了只通知挂载点重画，**不**请求插件重新生成，也不进
-  请求的 `context`；
-- `inputs` 与 `watched` 都会在渲染时参与绑定求值，区别只在"值变了要不要重新问插件"；
-- 内容里的 `broadcasts` 表会随生成结果变化，主程序算出新的集合后调
-  `ContentRuntime::setWatchedInputs(slot, itemId, ids)` / `ContentHub.setWatchedInputs`：
-  已激活的位置按差集订阅 / 退订，返回 false 表示这条内容没注册；
-- 两个集合都按 id 去重：同一个 id 既在 `inputs` 又在 `watched` 时只订阅一次，退订也只退一次；
+- 结果写进缓存后运行时扫一遍整份 JSON（`collectValueRefs`，C++ 与 Dart 同一套规则）：
+  文档里引用到的值进订阅集合与渲染值表，插件不必再手写"只用于重画的值"；
+- 引用来源：`{"var": "<id>"}`、`$bind`（表达式根名按文档 `broadcasts` 表换成广播 id；
+  `follow: false` 的只取值、不触发重画）、文本里的 `{值 id}` 插值、每帧节点的 `name` / `source`
+  （只取值、不触发重画）；`scope:` 作用域值不算订阅；
+- 订阅集合 = 每条内容的 `inputs` ∪ `watched` ∪ 结果引用（`refs.all`）；注册 / 注销 /
+  换 watched / 新结果 / 插件卸载都会重算这张集合再与已订阅的求差集，所以不会漏退也不会重复订阅；
+- 值变化分两种：生成要读的（`inputs`）重新请求插件；只在文档里引用到的（`follow` 的引用 +
+  `watched`）只通知挂载点重画，不进请求的 `context`；
+- `ContentRegistration.watched` 保留，给"结果里没出现、但值变了要触发只重画"的 id 用；
+  `setWatchedInputs(slot, itemId, ids)` 仍在，等价于改 `watched` 后重算订阅；
 - 注销一条内容（`ContentUnregistered`）会退掉只有它需要的订阅，同一位置其他内容还要用的
   值继续订阅。
 

@@ -513,6 +513,88 @@ PLUGINXX_UI_TEST(只重画的订阅值变了只通知不请求) {
     );
 }
 
+PLUGINXX_UI_TEST(结果里引用的值自动订阅) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.variables.values["plugin.demo.theme"] = Json("dark");
+    f.variables.values["plugin.demo.hint"]  = Json("hello");
+    // 主程序不声明任何 inputs / watched: 订阅全靠运行时从结果里收
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "demo", "card", {})));
+
+    std::size_t notified = 0;
+    f.runtime.addSlotListener("panel", [&notified] { ++notified; });
+    const auto handle = f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "激活时请求一次");
+
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(
+            R"({"broadcasts":{"theme":"plugin.demo.theme","hint":"plugin.demo.hint"},)"
+            R"("note":{"$bind":"theme"},)"
+            R"("tip":{"$bind":{"expr":"hint","follow":false}},)"
+            R"("blocks":[{"kind":"Text","text":"ok"}]})"
+        )
+    ));
+    PLUGINXX_UI_CHECK_EQ(
+        f.variables.liveWatchCount("plugin.demo.theme"), 1, "结果里引用的值应自动订阅"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        f.variables.liveWatchCount("plugin.demo.hint"), 1, "follow: false 的值也要取值"
+    );
+
+    // 取值表里有结果引用的值（渲染时不必再问主程序）
+    const auto entry  = *f.runtime.entryOf("panel", "plugin.demo.card");
+    const auto values = f.runtime.valuesOf(entry, handle);
+    PLUGINXX_UI_CHECK_EQ(
+        values["plugin.demo.theme"].get<std::string>(), std::string{"dark"}, "引用的值要进渲染值表"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        values["plugin.demo.hint"].get<std::string>(),
+        std::string{"hello"},
+        "follow: false 的值也进渲染值表"
+    );
+
+    // follow: false 的值变了: 不请求、也不通知重画
+    const std::size_t before = notified;
+    f.variables.values["plugin.demo.hint"] = Json("bye");
+    f.runtime.notifyVariableChanged("plugin.demo.hint");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "follow: false 的值变了不请求");
+    PLUGINXX_UI_CHECK_EQ(notified, before, "follow: false 的值变了不通知重画");
+
+    // 绑定引用的值变了: 只通知重画，不重新生成
+    f.variables.values["plugin.demo.theme"] = Json("light");
+    f.runtime.notifyVariableChanged("plugin.demo.theme");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "引用到的值变了不重新生成");
+    PLUGINXX_UI_CHECK(notified > before, "引用到的值变了应通知重画");
+
+    // 下一份结果不再引用: 订阅跟着退掉
+    f.runtime.applyChange(ContentChange::result(
+        "panel", "plugin.demo.card", 2, Json::parse(R"({"blocks":[{"kind":"Text","text":"ok"}]})")
+    ));
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 0, "不再引用就退订");
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.hint"), 0, "不再引用就退订");
+    const std::size_t afterDrop = notified;
+    f.runtime.notifyVariableChanged("plugin.demo.theme");
+    PLUGINXX_UI_CHECK_EQ(notified, afterDrop, "退订后值变了不再通知");
+
+    // 引用回来，再注销内容: 引用到的值一并退订
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        3,
+        Json::parse(
+            R"({"broadcasts":{"theme":"plugin.demo.theme"},)"
+            R"("note":{"$bind":"theme"},)"
+            R"("blocks":[{"kind":"Text","text":"ok"}]})"
+        )
+    ));
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 1, "又引用就再订阅");
+    f.runtime.applyChange(ContentChange::unregistered("panel", "plugin.demo.card"));
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 0, "注销后退订");
+}
+
 PLUGINXX_UI_TEST(插件卸载与全部失效清掉订阅) {
     Fixture f;
     f.slots["panel"] = SlotInfo{"replace", true, true};
@@ -535,6 +617,25 @@ PLUGINXX_UI_TEST(插件卸载与全部失效清掉订阅) {
     f.runtime.applyChange(ContentChange::allDetached());
     PLUGINXX_UI_CHECK_EQ(f.runtime.cachedEntryCount(), size_t{0}, "全部失效清空缓存");
     PLUGINXX_UI_CHECK_EQ(f.variables.unwatchCount("plugin.other.level"), 1, "全部失效退订");
+}
+
+PLUGINXX_UI_TEST(插件卸载退掉结果引用到的订阅) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.variables.values["plugin.demo.theme"] = Json("dark");
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "demo", "card", {})));
+    f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(
+            R"({"broadcasts":{"theme":"plugin.demo.theme"},"note":{"$bind":"theme"}})"
+        )
+    ));
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 1, "结果引用的值应订阅上");
+    f.runtime.applyChange(ContentChange::pluginDetached("demo"));
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 0, "插件卸载后退订");
 }
 
 PLUGINXX_UI_TEST(选中项与路由各自只画一份) {

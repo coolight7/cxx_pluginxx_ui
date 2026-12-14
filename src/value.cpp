@@ -705,6 +705,36 @@ ValueRefs collectValueRefs(const utilxx_base::Json& raw, const BroadcastTable& t
     return out;
 }
 
+BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw) {
+    BroadcastTable table;
+    if (!raw.is_object()) {
+        return table;
+    }
+    const utilxx_base::Json* source = nullptr;
+    if (raw.contains("broadcasts")) {
+        source = &raw["broadcasts"];
+    } else if (raw.contains("vars")) { // 旧键
+        source = &raw["vars"];
+    }
+    if (source == nullptr || !source->is_object()) {
+        return table;
+    }
+    for (auto it = source->begin(); it != source->end(); ++it) {
+        // `local` 是表达式里的固定名字，不是广播短名（`applyValues` 里也是先认它）
+        if (it.key() == "local") {
+            continue;
+        }
+        if (!it.value().is_string()) {
+            continue;
+        }
+        const std::string id{it.value().get_string_view()};
+        if (!id.empty()) {
+            table[it.key()] = id;
+        }
+    }
+    return table;
+}
+
 bool hasPerFrameValues(const Item& item) {
     if (!item.valueNodes.empty()) {
         return true;

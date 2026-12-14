@@ -185,6 +185,12 @@ PLUGINXX_UI_API ValueRefs collectValueRefs(
     const BroadcastTable&    table = {}
 );
 
+/// 一份界面文档顶层的广播表（`broadcasts`，兼容旧键 `vars`）
+///
+/// 只收 `名字 → 广播 id` 的字符串对；其余写法忽略。主程序把结果交给运行时前
+/// 用它取表，再交给 [collectValueRefs] 把表达式根名换成广播 id。
+PLUGINXX_UI_API BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw);
+
 // ===== 每帧值 =====
 
 /// 这一块（含子块）有没有每帧值

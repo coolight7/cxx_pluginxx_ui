@@ -190,6 +190,8 @@ struct ContentRuntime::Impl {
 
     std::map<std::string, std::size_t>                          watchCounts;
     std::map<std::string, std::vector<std::string>>             slotWatched;
+    /// 内容全名 → 最近一次结果里引用到的值（结果写进缓存后自动算，注销 / 卸载时清掉）
+    std::map<std::string, ValueRefs>                            refs;
     std::map<std::string, std::string>                          selected;
     std::map<std::string, std::string>                          routeOf;
     std::map<std::string, std::vector<std::string>>             routeMap;
@@ -379,9 +381,14 @@ struct ContentRuntime::Impl {
         return out;
     }
 
-    /// 某个位置只用于重画的订阅 id（不进请求的 `context`）
-    std::vector<std::string> watchedOf(std::string_view slot) const {
+    /// 某个位置“值变了要重画”的 id（主程序声明的 `watched` + 结果里 `follow` 的引用）
+    std::vector<std::string> liveOf(std::string_view slot) const {
         std::vector<std::string> out;
+        const auto               add = [&out](const std::string& id) {
+            if (!id.empty() && std::find(out.begin(), out.end(), id) == out.end()) {
+                out.push_back(id);
+            }
+        };
         const auto* map = registrationsOn(slot);
         if (map == nullptr) {
             return out;
@@ -392,8 +399,12 @@ struct ContentRuntime::Impl {
                 continue;
             }
             for (const auto& id : reg.watched) {
-                if (std::find(out.begin(), out.end(), id) == out.end()) {
-                    out.push_back(id);
+                add(id);
+            }
+            const auto refIt = refs.find(itemId);
+            if (refIt != refs.end()) {
+                for (const auto& id : refIt->second.live) {
+                    add(id);
                 }
             }
         }
@@ -470,68 +481,64 @@ struct ContentRuntime::Impl {
         if (reg.watched == ids) {
             return true;
         }
-        const bool active = activeBySlot.find(std::string(slot)) != activeBySlot.end();
-        const auto only   = onlyIdsOf(slot);
-        const bool wanted = !only.has_value() || only->empty() || only->count(reg.itemId) > 0;
-        if (active && wanted) {
-            auto& watched = slotWatched[std::string(slot)];
-            for (const auto& id : reg.watched) {
-                // 还在新集合里、或生成时仍要读（inputs）的 id 继续留着
-                if (isScopeInput(id) ||
-                    std::find(ids.begin(), ids.end(), id) != ids.end() ||
-                    std::find(reg.inputs.begin(), reg.inputs.end(), id) != reg.inputs.end()) {
-                    continue;
-                }
-                unwatchVariable(id);
-                const auto it = std::find(watched.begin(), watched.end(), id);
-                if (it != watched.end()) {
-                    watched.erase(it);
-                }
-            }
-            for (const auto& id : ids) {
-                if (isScopeInput(id) ||
-                    std::find(reg.watched.begin(), reg.watched.end(), id) != reg.watched.end()) {
-                    continue;
-                }
-                if (std::find(watched.begin(), watched.end(), id) != watched.end()) {
-                    continue;
-                }
-                watchVariable(id);
-                watched.push_back(id);
-            }
-        }
         reg.watched = std::move(ids);
+        syncSlotWatches(slot);
         return true;
     }
 
-    void subscribeSlot(std::string_view slot, const std::set<std::string>& ids) {
-        const auto* map = registrationsOn(slot);
-        if (map == nullptr) {
+    /// 按当前注册与结果引用重算这个位置要订阅的 id，与已订阅的求差集
+    ///
+    /// 要订阅的 id = 每份内容的 `inputs` + 主程序声明的 `watched` + 结果里引用到的值（`scope:` 不算）。
+    /// 多处会改这张集合（注册 / 注销 / 换 watched / 新结果 / 插件卸载），全部重算一遍再求差集，
+    /// 比逐处维护增量稳。只对激活中的位置生效。
+    void syncSlotWatches(std::string_view slot) {
+        const std::string key{slot};
+        if (activeBySlot.find(key) == activeBySlot.end()) {
             return;
         }
-        const auto only = ids.empty() ? onlyIdsOf(slot) : std::optional<std::set<std::string>>(ids);
-        auto& watched = slotWatched[std::string(slot)];
-        const auto addWatch = [&](const std::string& id) {
-            // 作用域值在激活时就有了，不需要订阅；同一 id 只记一次
-            if (isScopeInput(id)) {
-                return;
+        std::set<std::string> desired;
+        const auto            add = [&desired](const std::string& id) {
+            if (!id.empty() && !isScopeInput(id)) {
+                desired.insert(id);
             }
+        };
+        if (const auto* map = registrationsOn(key)) {
+            const auto only = onlyIdsOf(key);
+            for (const auto& [itemId, reg] : *map) {
+                if (only.has_value() && !only->empty() && only->count(itemId) == 0) {
+                    continue;
+                }
+                for (const auto& id : reg.inputs) {
+                    add(id);
+                }
+                for (const auto& id : reg.watched) {
+                    add(id);
+                }
+                if (const auto refIt = refs.find(itemId); refIt != refs.end()) {
+                    for (const auto& id : refIt->second.all) {
+                        add(id);
+                    }
+                }
+            }
+        }
+        auto& watched = slotWatched[key];
+        for (auto it = watched.begin(); it != watched.end();) {
+            if (desired.count(*it) > 0) {
+                ++it;
+                continue;
+            }
+            unwatchVariable(*it);
+            it = watched.erase(it);
+        }
+        for (const auto& id : desired) {
             if (std::find(watched.begin(), watched.end(), id) != watched.end()) {
-                return;
+                continue;
             }
             watchVariable(id);
             watched.push_back(id);
-        };
-        for (const auto& [itemId, reg] : *map) {
-            if (only.has_value() && !only->empty() && only->count(itemId) == 0) {
-                continue;
-            }
-            for (const auto& dep : reg.inputs) {
-                addWatch(dep);
-            }
-            for (const auto& id : reg.watched) {
-                addWatch(id);
-            }
+        }
+        if (watched.empty()) {
+            slotWatched.erase(key);
         }
     }
 
@@ -544,38 +551,6 @@ struct ContentRuntime::Impl {
         slotWatched.erase(it);
         for (const auto& dep : watched) {
             unwatchVariable(dep);
-        }
-    }
-
-    /// 注销一条内容后，把只有它需要的订阅退掉（同一位置的其他内容还要用的保留）
-    void releaseUnusedWatches(std::string_view slot) {
-        const auto it = slotWatched.find(std::string(slot));
-        if (it == slotWatched.end()) {
-            return;
-        }
-        const auto* map  = registrationsOn(slot);
-        auto&       list = it->second;
-        for (auto idIt = list.begin(); idIt != list.end();) {
-            const std::string id      = *idIt;
-            bool              stillUsed = false;
-            if (map != nullptr) {
-                for (const auto& [_, reg] : *map) {
-                    if (std::find(reg.inputs.begin(), reg.inputs.end(), id) != reg.inputs.end() ||
-                        std::find(reg.watched.begin(), reg.watched.end(), id) != reg.watched.end()) {
-                        stillUsed = true;
-                        break;
-                    }
-                }
-            }
-            if (stillUsed) {
-                ++idIt;
-                continue;
-            }
-            unwatchVariable(id);
-            idIt = list.erase(idIt);
-        }
-        if (list.empty()) {
-            slotWatched.erase(it);
         }
     }
 
@@ -754,6 +729,12 @@ struct ContentRuntime::Impl {
         for (const auto& id : reg->watched) {
             put(id);
         }
+        // 结果里引用到的值也给出来（其中 follow 的那部分在 liveOf 里已覆盖，这里补全 rest）
+        if (const auto refIt = refs.find(reg->itemId); refIt != refs.end()) {
+            for (const auto& id : refIt->second.all) {
+                put(id);
+            }
+        }
         return values;
     }
 
@@ -805,26 +786,7 @@ struct ContentRuntime::Impl {
         auto& map             = registry[reg.slot];
         const auto previousIt = map.find(reg.itemId);
         const bool existed    = previousIt != map.end();
-        // 重新注册时 watched 可能变了: 先退掉不再需要的订阅（输入仍保留的跳过）
-        if (existed && activeBySlot.find(reg.slot) != activeBySlot.end()) {
-            const auto& previous = previousIt->second;
-            auto&       watched  = slotWatched[reg.slot];
-            for (const auto& id : previous.watched) {
-                if (isScopeInput(id) ||
-                    std::find(reg.watched.begin(), reg.watched.end(), id) != reg.watched.end() ||
-                    std::find(previous.inputs.begin(), previous.inputs.end(), id) !=
-                        previous.inputs.end() ||
-                    std::find(reg.inputs.begin(), reg.inputs.end(), id) != reg.inputs.end()) {
-                    continue;
-                }
-                unwatchVariable(id);
-                const auto it = std::find(watched.begin(), watched.end(), id);
-                if (it != watched.end()) {
-                    watched.erase(it);
-                }
-            }
-        }
-        map[reg.itemId]      = reg;
+        map[reg.itemId]       = reg;
         if (existed) {
             // 覆盖这一条: 缓存保留旧内容，等下一次请求或推送
             rendered.erase(reg.itemId);
@@ -836,9 +798,10 @@ struct ContentRuntime::Impl {
             }
         }
         if (activeBySlot.find(reg.slot) != activeBySlot.end()) {
+            // 重新注册可能改了 inputs / watched: 订阅重算一遍
+            syncSlotWatches(reg.slot);
             const auto only = onlyIdsOf(reg.slot);
             if (!only.has_value() || only->count(reg.itemId) > 0) {
-                subscribeSlot(reg.slot, {reg.itemId});
                 if (shouldRequest(reg)) {
                     requestOne(reg, true);
                 }
@@ -893,6 +856,15 @@ struct ContentRuntime::Impl {
         entry.seq      = reg != nullptr ? reg->seq : 0;
         slotCache[change.itemId] = std::move(entry);
         rendered.erase(change.itemId);
+        // 结果里引用到的值自动进订阅: 主程序不必再把只用于重画的值写进 watched
+        const BroadcastTable table = broadcastTableOfJson(change.json);
+        ValueRefs            next  = collectValueRefs(change.json, table);
+        const auto           refIt = refs.find(change.itemId);
+        const bool allChanged = refIt == refs.end() || refIt->second.all != next.all;
+        refs[change.itemId]   = std::move(next);
+        if (allChanged) {
+            syncSlotWatches(change.slot);
+        }
         finishRequest(change.itemId, change.slot);
         notifySlot(change.slot);
     }
@@ -978,8 +950,12 @@ struct ContentRuntime::Impl {
         for (auto it = inflight.begin(); it != inflight.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? inflight.erase(it) : std::next(it);
         }
-        for (auto it = watchCounts.begin(); it != watchCounts.end();) {
-            it = it->first.rfind(prefix, 0) == 0 ? watchCounts.erase(it) : std::next(it);
+        for (auto it = refs.begin(); it != refs.end();) {
+            it = it->first.rfind(prefix, 0) == 0 ? refs.erase(it) : std::next(it);
+        }
+        // 这个插件的内容没了: 只它们需要的值不再订阅
+        for (const auto& [slot, _] : activeBySlot) {
+            syncSlotWatches(slot);
         }
     }
 
@@ -995,6 +971,7 @@ struct ContentRuntime::Impl {
         cache.clear();
         rendered.clear();
         inflight.clear();
+        refs.clear();
         selected.clear();
         routeMap.clear();
         if (options.variables != nullptr) {
@@ -1134,8 +1111,7 @@ ContentRuntime::Handle ContentRuntime::activate(const ActivateRequest& request) 
     impl_->activeBySlot[request.slot].push_back(handle);
 
     // 每次激活都订阅并请求一次: 同一个位置可能先后开着两个只看自己那份的挂载点
-    const std::set<std::string> onlyIds(node->scope.onlyIds.begin(), node->scope.onlyIds.end());
-    impl_->subscribeSlot(request.slot, onlyIds);
+    impl_->syncSlotWatches(request.slot);
     impl_->requestSlot(request.slot, node->scope.onlyIds, {}, false, true);
     return handle;
 }
@@ -1177,13 +1153,14 @@ void ContentRuntime::notifyVariableChanged(std::string_view id) {
     std::vector<std::string> toNotify;
     std::vector<std::string> toRequest;
     for (const auto& [slot, _] : impl_->activeBySlot) {
-        const auto inputs  = impl_->depsOf(slot);
-        const auto watched = impl_->watchedOf(slot);
+        const auto inputs = impl_->depsOf(slot);
+        const auto live   = impl_->liveOf(slot);
         const bool isInput =
             std::find(inputs.begin(), inputs.end(), key) != inputs.end();
-        const bool isWatched =
-            std::find(watched.begin(), watched.end(), key) != watched.end();
-        if (isInput || isWatched) {
+        const bool isLive =
+            std::find(live.begin(), live.end(), key) != live.end();
+        // 只要文档里引用到（live）就通知重画；只有生成要读（input）才重新请求
+        if (isInput || isLive) {
             toNotify.push_back(slot);
         }
         if (isInput) {
@@ -1309,8 +1286,9 @@ void ContentRuntime::applyChange(const ContentChange& change) {
             }
             impl_->rendered.erase(change.itemId);
             impl_->inflight.erase(change.itemId);
-            // 这一份不再生成了: 只它需要的值不再订阅
-            impl_->releaseUnusedWatches(change.slot);
+            // 这一份不再生成了: 它引用的值不再订阅
+            impl_->refs.erase(change.itemId);
+            impl_->syncSlotWatches(change.slot);
             impl_->notifySlot(change.slot);
             break;
         }
