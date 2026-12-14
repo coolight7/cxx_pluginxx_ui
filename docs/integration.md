@@ -139,7 +139,7 @@ for (const auto& w : report.warnings) { log(w); }
 
 ### 2.3.1 解析前先把值位置换成当前值
 
-插件给的是 JSON 骨架，`{"var": …}` / 字符串插值 / `$bind` 要客户端在解析前换一次
+插件给的是 JSON 描述，`{"var": …}` / 字符串插值 / `$bind` 要客户端在解析前换一次
 （写法与语法见 `docs/ui-schema.md` 的“值位置”与“属性表达式”）：
 
 | 步骤 | C++ | Dart |
