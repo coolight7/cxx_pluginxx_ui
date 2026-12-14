@@ -28,6 +28,7 @@
 #include <utilxx_base/json.h>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -80,6 +81,44 @@ public:
 
 private:
     ReadFn fn_;
+};
+
+/// 以一份 JSON 为结果的取值器
+///
+/// 主程序的取值来源本来就能给出 JSON（广播登记表、应用状态表）：继承本类实现
+/// [readJson]，[read] 由基类转成表达式值。主程序不重复写这层转换。
+class PLUGINXX_UI_API JsonValueReader : public ValueReader {
+public:
+    bool read(std::string_view id, const UiScope* scope, ExprValue& out) const final;
+
+protected:
+    /// 取一个 id 的 JSON 值；取不到返回空
+    virtual std::optional<utilxx_base::Json> readJson(
+        std::string_view id,
+        const UiScope*   scope
+    ) const = 0;
+};
+
+/// 用回调给 JSON 的取值器（不想派生一个类时用它）
+class JsonCallbackValueReader final : public JsonValueReader {
+public:
+    using ReadJsonFn = std::function<std::optional<utilxx_base::Json>(
+        std::string_view id,
+        const UiScope*   scope
+    )>;
+
+    explicit JsonCallbackValueReader(ReadJsonFn fn) : fn_(std::move(fn)) {}
+
+protected:
+    std::optional<utilxx_base::Json> readJson(
+        std::string_view id,
+        const UiScope*   scope
+    ) const override {
+        return fn_ != nullptr ? fn_(id, scope) : std::nullopt;
+    }
+
+private:
+    ReadJsonFn fn_;
 };
 
 /// 求值上下文

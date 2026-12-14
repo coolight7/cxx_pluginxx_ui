@@ -146,6 +146,19 @@ bool isValueNodeKind(const std::string_view kind) {
     return isNodeKind(kind);
 }
 
+bool JsonValueReader::read(
+    std::string_view id,
+    const UiScope*   scope,
+    ExprValue&       out
+) const {
+    auto value = readJson(id, scope);
+    if (!value.has_value()) {
+        return false;
+    }
+    out = ExprValue::fromJson(*value);
+    return true;
+}
+
 void ValueReport::warn(std::string message) {
     warnings.push_back(std::move(message));
 }

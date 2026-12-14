@@ -502,3 +502,41 @@ PLUGINXX_UI_TEST(kit文本参数可以是值对象) {
         "kit text 的值对象被求值"
     );
 }
+
+PLUGINXX_UI_TEST(JSON取值器把值直接交给值层) {
+    // 主程序的取值来源本来就能给 JSON: 继承 JsonValueReader 只需实现 readJson
+    const auto reader = pluginxx::ui::JsonCallbackValueReader(
+        [](std::string_view id, const pluginxx::ui::UiScope*) -> std::optional<utilxx_base::Json> {
+            if (id == "plugin.demo.count") {
+                return utilxx_base::Json(3);
+            }
+            if (id == "plugin.demo.title") {
+                return utilxx_base::Json("晴天");
+            }
+            if (id == "plugin.demo.flag") {
+                return utilxx_base::Json(true);
+            }
+            return std::nullopt;
+        }
+    );
+
+    pluginxx::ui::ExprValue value;
+    PLUGINXX_UI_CHECK(reader.read("plugin.demo.count", nullptr, value), "取得到");
+    PLUGINXX_UI_CHECK(value.asNumber() == 3.0, "数字原样转过来");
+    PLUGINXX_UI_CHECK(reader.read("plugin.demo.title", nullptr, value), "取得到");
+    PLUGINXX_UI_CHECK_EQ(value.asString(), std::string{"晴天"}, "文本原样转过来");
+    PLUGINXX_UI_CHECK(reader.read("plugin.demo.flag", nullptr, value), "取得到");
+    PLUGINXX_UI_CHECK(value.asBool(), "开关原样转过来");
+    PLUGINXX_UI_CHECK(!reader.read("plugin.demo.none", nullptr, value), "取不到返回假");
+
+    // 值层直接用它: `{"var": …}` 解析成那个值
+    utilxx_base::Json doc = utilxx_base::Json::parse(R"({"blocks":[{"kind":"Text","text":{"var":"plugin.demo.title"}}]})");
+    pluginxx::ui::ValueContext context;
+    context.reader = &reader;
+    const utilxx_base::Json resolved = pluginxx::ui::applyValues(doc, context);
+    PLUGINXX_UI_CHECK_EQ(
+        resolved["blocks"][0]["text"].get<std::string>(),
+        std::string{"晴天"},
+        "值层直接用 JSON 取值器"
+    );
+}
