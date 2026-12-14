@@ -168,8 +168,10 @@ PLUGINXX_UI_TEST(激活时订阅输入并请求一次内容) {
     PLUGINXX_UI_CHECK(entry->hasContent(), "条目应有内容");
     PLUGINXX_UI_CHECK_EQ(entry->rev, std::uint64_t{1}, "版本应为 1");
     const auto doc = f.runtime.render(*entry, handle);
-    PLUGINXX_UI_CHECK(doc.has_value(), "应能渲染成文档");
+    PLUGINXX_UI_CHECK(doc != nullptr, "应能渲染成文档");
     PLUGINXX_UI_CHECK_EQ(doc->blocks.size(), size_t{1}, "文档应有一个块");
+    // 同一份输入再渲染返回同一个对象（记忆化按指针判“变没变”）
+    PLUGINXX_UI_CHECK(f.runtime.render(*entry, handle) == doc, "没变时应返回同一份文档");
 
     // 取消激活: 订阅归零，缓存保留
     f.runtime.deactivate(handle);
@@ -593,6 +595,44 @@ PLUGINXX_UI_TEST(结果里引用的值自动订阅) {
     PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 1, "又引用就再订阅");
     f.runtime.applyChange(ContentChange::unregistered("panel", "plugin.demo.card"));
     PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 0, "注销后退订");
+}
+
+PLUGINXX_UI_TEST(默认管线按文档广播表求值) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.variables.values["plugin.demo.theme"] = Json("dark");
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "demo", "card", {})));
+    const auto handle = f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(
+            R"({"broadcasts":{"theme":"plugin.demo.theme"},)"
+            R"("blocks":[{"kind":"Text","text":{"$bind":"theme"}}]})"
+        )
+    ));
+    const auto entry = *f.runtime.entryOf("panel", "plugin.demo.card");
+    const auto doc   = f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK(doc != nullptr, "应能渲染成文档");
+    PLUGINXX_UI_CHECK_EQ(doc->blocks.size(), size_t{1}, "文档应有一个块");
+    PLUGINXX_UI_CHECK_EQ(
+        doc->blocks[0].text.fallback,
+        std::string{"dark"},
+        "短名按文档的 broadcasts 表换成广播 id 再取值"
+    );
+
+    // 引用的值变了: 重新求值得到新文档（不算输入，不请求插件）
+    f.variables.values["plugin.demo.theme"] = Json("light");
+    f.runtime.notifyVariableChanged("plugin.demo.theme");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "引用到的值变了不请求插件");
+    const auto updated = f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK(updated != doc, "值变了应得到新的文档对象");
+    PLUGINXX_UI_CHECK_EQ(
+        updated->blocks[0].text.fallback,
+        std::string{"light"},
+        "新文档读到新值"
+    );
 }
 
 PLUGINXX_UI_TEST(插件卸载与全部失效清掉订阅) {

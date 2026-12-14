@@ -2,6 +2,13 @@
 
 ## 0.2.0（未发布）
 
+- **渲染返回共享文档**：`ContentRuntime::render(entry, handle)` 改成返回
+  `std::shared_ptr<const Document>`（按 `rev` 与值指纹记忆化，同一份输入返回同一个对象，
+  调用方可以拿指针比“变没变”）；新增 `render(entry, const UiScope* scope)` 让主程序按内容
+  给作用域（agentxx 的 `scope:agentxx.*`），以及 `cachedEntryOf(slot, itemId)` 取缓存条目
+  而不拷贝。
+- **默认管线按文档广播表求值**：`DefaultContentPipeline` 现在用文档顶层的 `broadcasts`
+  （旧键 `vars`）把表达式里的短名换成广播 id，与 `collectValueRefs` 用同一张表。
 - **结果里引用到的值自动进订阅**：结果写进缓存后运行时扫一遍整份 JSON（`collectValueRefs`，
   Dart 侧同名同规则），把文档里引用到的值（`{"var": …}`、`$bind`、文本 `{值 id}` 插值、
   每帧节点的 `name` / `source`）放进订阅集合与渲染值表。订阅集合 = 每条内容的

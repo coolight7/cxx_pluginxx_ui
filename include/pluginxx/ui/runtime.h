@@ -212,6 +212,9 @@ public:
 };
 
 /// 默认渲染管线：换值位置 → 解析（不按能力适配，适配由渲染端自己做）
+///
+/// 名字解析用文档顶层的 `broadcasts` 表（旧键 `vars` 也读）：`{"$bind": "短名"}` 里的短名
+/// 按它换成广播 id 再从 `values` / `reader` 取值。
 class DefaultContentPipeline final : public ContentPipeline {
 public:
 
@@ -300,6 +303,12 @@ public:
     /// 某条内容（先查缓存；没生成时也返回占位条目，没注册时返回空）
     std::optional<ContentEntry> entryOf(std::string_view slot, std::string_view itemId) const;
 
+    /// 缓存里的条目（不拷贝、不生成占位；没缓存返回空指针）
+    ///
+    /// 指针在下一次 `applyChange` 之前有效：给“每次刷新都要读一遍”的调用方用，
+    /// 不用把结果 JSON 拷进拷出。
+    const ContentEntry* cachedEntryOf(std::string_view slot, std::string_view itemId) const;
+
     /// 已缓存的结果条数（自省 / 测试用）
     std::size_t cachedEntryCount() const;
 
@@ -381,10 +390,16 @@ public:
 
     // ---------- 渲染 ----------
 
-    /// 把一条内容变成可渲染文档（按 `(rev, 输入值)` 记忆化）
+    /// 把一条内容变成可渲染文档（按 `rev` 与它引用到的值的指纹记忆化）
     ///
-    /// 输入值变了只重算绑定与解析，不再请求插件；没有内容时返回空（调用方画 fallback）。
-    std::optional<Document> render(const ContentEntry& entry, Handle scope);
+    /// 同一份输入（同版本、同值）返回同一个对象，调用方可以拿指针比“变没变”；
+    /// 值变了只重算绑定与解析，不再请求插件；没有内容时返回空指针（调用方画 fallback）。
+    /// 作用域用 [handle] 所在激活的那份。
+    std::shared_ptr<const Document> render(const ContentEntry& entry, Handle handle);
+
+    /// 同 [render(entry, handle)]，但作用域由主程序给（例如 agentxx 按内容填的
+    /// `scope:agentxx.*`）；`scope` 可空（不读作用域）。
+    std::shared_ptr<const Document> render(const ContentEntry& entry, const UiScope* scope);
 
     /// 这条内容当前这套输入值（排障用）
     utilxx_base::Json valuesOf(const ContentEntry& entry, Handle scope);

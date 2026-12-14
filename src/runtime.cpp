@@ -101,7 +101,9 @@ std::optional<Document> DefaultContentPipeline::render(
     context.scope  = scope;
 
     ValueReport report;
-    const utilxx_base::Json bound = applyValues(json, context, {}, &report);
+    // 短名按文档自己的 `broadcasts` 表换成广播 id（与 `collectValueRefs` 同一张表）
+    const BroadcastTable   table = broadcastTableOfJson(json);
+    const utilxx_base::Json bound = applyValues(json, context, table, &report);
     if (missing != nullptr) {
         for (const auto& id : report.missing) {
             missing->push_back(id);
@@ -169,10 +171,10 @@ struct ContentRuntime::Impl {
         std::int64_t dueAt      = -1; ///< 待发的到期时刻（-1 = 没有待发）
     };
 
-    /// 渲染记忆化
+    /// 渲染记忆化（文档同指针 = 同版本、同值，调用方可以拿指针比“变没变”）
     struct Memo {
-        std::string              fingerprint;
-        std::optional<Document>  document;
+        std::string                     fingerprint;
+        std::shared_ptr<const Document> document;
     };
 
     Options options;
@@ -738,9 +740,9 @@ struct ContentRuntime::Impl {
         return values;
     }
 
-    std::optional<Document> render(const ContentEntry& entry, const UiScope* scope) {
+    std::shared_ptr<const Document> render(const ContentEntry& entry, const UiScope* scope) {
         if (!entry.hasContent()) {
-            return std::nullopt;
+            return nullptr;
         }
         const ContentRegistration* reg = registrationOf(entry.slot, entry.itemId);
         const utilxx_base::Json    values = valuesFor(reg, scope);
@@ -750,16 +752,18 @@ struct ContentRuntime::Impl {
         if (memoIt != rendered.end() && memoIt->second.fingerprint == fingerprint) {
             return memoIt->second.document;
         }
-        std::vector<std::string> missing;
-        std::optional<Document>  document;
+        std::vector<std::string>           missing;
+        std::shared_ptr<const Document>   document;
         try {
-            document = pipeline()->render(entry.json, values, scope, &missing);
+            if (auto renderedDoc = pipeline()->render(entry.json, values, scope, &missing)) {
+                document = std::make_shared<Document>(std::move(*renderedDoc));
+            }
         } catch (const std::exception& error) {
             log(std::string("内容解析失败: ") + entry.itemId + " (" + error.what() + ")");
             if (memoIt != rendered.end()) {
                 return memoIt->second.document;
             }
-            return std::nullopt;
+            return nullptr;
         }
         if (!missing.empty()) {
             std::string text = "内容 " + entry.itemId + " 缺值:";
@@ -1304,8 +1308,22 @@ void ContentRuntime::applyChange(const ContentChange& change) {
     }
 }
 
-std::optional<Document> ContentRuntime::render(const ContentEntry& entry, Handle scope) {
-    return impl_->render(entry, scopeOf(scope));
+std::shared_ptr<const Document> ContentRuntime::render(const ContentEntry& entry, Handle handle) {
+    return impl_->render(entry, scopeOf(handle));
+}
+
+std::shared_ptr<const Document> ContentRuntime::render(
+    const ContentEntry& entry,
+    const UiScope*      scope
+) {
+    return impl_->render(entry, scope);
+}
+
+const ContentEntry* ContentRuntime::cachedEntryOf(
+    std::string_view slot,
+    std::string_view itemId
+) const {
+    return impl_->cachedEntry(slot, itemId);
 }
 
 utilxx_base::Json ContentRuntime::valuesOf(const ContentEntry& entry, Handle scope) {
