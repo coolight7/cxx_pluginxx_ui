@@ -34,9 +34,9 @@ class ContentRegistration {
     required this.plugin,
     required this.id,
     this.title = '',
-    this.depict = '',
+    this.subtitle = '',
     this.routes = const <String>[],
-    this.deps = const <String>[],
+    this.inputs = const <String>[],
     this.order = 0,
     this.minIntervalMs = 0,
     this.seq = 0,
@@ -60,10 +60,10 @@ class ContentRegistration {
   final String title;
 
   /// 一句话说明（可选样式槽位的副标题）
-  final String depict;
+  final String subtitle;
 
-  /// 新名，等同 [depict]
-  String get subtitle => depict;
+  /// 旧名，等同 [subtitle]
+  String get depict => subtitle;
 
   /// 适用的页面路由（只有 `pageBackground` 槽位用；空 = 所有普通页面）
   ///
@@ -71,10 +71,10 @@ class ContentRegistration {
   final List<String> routes;
 
   /// 生成时要读的值 id（只有这些被订阅、也只有这些进 `context`）
-  final List<String> deps;
+  final List<String> inputs;
 
-  /// 新名，等同 [deps]
-  List<String> get inputs => deps;
+  /// 旧名，等同 [inputs]
+  List<String> get deps => inputs;
 
   /// 排序权重（小者靠前）
   final int order;
@@ -758,13 +758,13 @@ class ContentHub {
       if (only.isNotEmpty && !only.contains(reg.itemId)) {
         continue;
       }
-      for (final String dep in reg.deps) {
+      for (final String input in reg.inputs) {
         // 作用域变量由作用域自己给（激活时就有了），插件变量要订阅广播
-        if (dep.startsWith('scope:')) {
+        if (input.startsWith('scope:')) {
           continue;
         }
-        _watchVariable(dep, slot);
-        watched.add(dep);
+        _watchVariable(input, slot);
+        watched.add(input);
       }
     }
   }
@@ -808,8 +808,8 @@ class ContentHub {
   void _onVariableChanged(String id) {
     // 1) 先让绑定立刻拿到新值（用户马上看到数值 / 文案变了）
     for (final MapEntry<String, List<SlotScope>> entry in _active.entries) {
-      final Set<String> deps = _depsOf(entry.key);
-      if (!deps.contains(id)) {
+      final Set<String> inputs = _inputsOf(entry.key);
+      if (!inputs.contains(id)) {
         continue;
       }
       _invalidateSlotMemo(entry.key);
@@ -819,7 +819,7 @@ class ContentHub {
     }
   }
 
-  Set<String> _depsOf(String slot) {
+  Set<String> _inputsOf(String slot) {
     final Set<String> out = <String>{};
     final Map<String, ContentRegistration>? registered = _registry[slot];
     if (null == registered) {
@@ -830,7 +830,7 @@ class ContentHub {
       if (only.isNotEmpty && !only.contains(reg.itemId)) {
         continue;
       }
-      out.addAll(reg.deps);
+      out.addAll(reg.inputs);
     }
     return out;
   }
@@ -984,8 +984,8 @@ class ContentHub {
   Map<String, Object?> _contextOf(ContentRegistration reg) {
     final SlotScope? scope = _scopeOf(reg.slot);
     final Map<String, Object?> context = <String, Object?>{};
-    for (final String dep in reg.deps) {
-      context[dep] = variables.read(dep, scope);
+    for (final String input in reg.inputs) {
+      context[input] = variables.read(input, scope);
     }
     return context;
   }
@@ -1059,9 +1059,9 @@ class ContentHub {
     SlotScope scope,
   ) {
     final Map<String, Object?> values = <String, Object?>{};
-    final List<String> deps = reg?.deps ?? const <String>[];
-    for (final String dep in deps) {
-      values[dep] = variables.read(dep, scope);
+    final List<String> inputs = reg?.inputs ?? const <String>[];
+    for (final String input in inputs) {
+      values[input] = variables.read(input, scope);
     }
     return values;
   }
@@ -1136,7 +1136,7 @@ class ContentHub {
     final ContentRegistration? previous = map[reg.itemId];
     map[reg.itemId] = reg;
     if (null != previous) {
-      // 覆盖这一条：deps / order 都换了，内容等下一次请求或推送
+      // 覆盖这一条：inputs / order 都换了，内容等下一次请求或推送
       if (previous.order != reg.order || previous.itemId == reg.itemId) {
         _cache[reg.slot]?.putIfAbsent(
           reg.itemId,

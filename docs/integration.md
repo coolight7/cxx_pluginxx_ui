@@ -268,7 +268,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - **只请求自己要的那份**：页面 / 浮层一个插槽上挂很多份、每次只用一份时，用 `hub.activate(slot, values, ids: [itemId])`；
   变量订阅与变量变化引起的刷新也只限这几份。`ids` 与 `hub.entryOf(slot, itemId)` 都只认**内容全名**
   `plugin.<插件 id>.<短 id>`：不同插件可以用同一个短 id，短 id 分不清是哪一份。
-- **可选样式的候选先有名字**：`ContentRegistration.title` / `depict` 在用户选中之前就要显示；`entryOf` 对只注册未生成的内容也返回条目，
+- **可选样式的候选先有名字**：`ContentRegistration.title` / `subtitle` 在用户选中之前就要显示；`entryOf` 对只注册未生成的内容也返回条目，
   名字取 `title`（没写就用短 id）；`setSelected` 存的也是全名。
 - `ContentHub` 的 `pluginDetached` 只摘这个插槽上的订阅，**不删**插槽：插槽归客户端所有（应用预留的与插件声明的分开管）。
 
@@ -423,7 +423,7 @@ JS 插件目录要带 kit 文件：多数项目用脚本同步（把基础 kit �
 | `percent` 宽度没效果 | 父容器在这一轴无界（例如自动高度的纵向容器） | 高度基准会退化成内容尺寸；改父容器的尺寸约束 |
 | 终端里图片/着色器不见了 | 它们是可选级，`adapt` 按能力降级 | 插件侧用 `env.hasBlock('Image')` 之类挑替代结构 |
 | 界面里的插槽没有内容 | 客户端还没激活那个插槽 / 插件还没注册内容 | `ContentHub.contentsOf(slot)` 看注册与缓存；客户端要看有没有 `activate()` |
-| 变量一直是空串 | 变量没写进内容的 `deps`（没订阅也不会进 `context`） | 看注册的 deps；`ContentHub` 的组日志里有 `missing` |
+| 变量一直是空串 | 变量没写进内容的 `inputs`（没订阅也不会进 `context`） | 看注册的 `inputs`；`ContentHub` 的组日志里有 `missing` |
 | JS 插件报 `pluginxx is not defined` | 清单没写 `scripts`（kit 随插件目录分发，插件框架不预置） | 清单加 `scripts: [pluginxx_ui_kit.js, <client>_ui_kit.js, plugin.js]` |
 | 扩展 kit 与基础 kit 同名组件 | 两边的命名空间/加载顺序 | C++：各在自己的命名空间，可同时包含；JS：后加载的覆盖同名的 |
 

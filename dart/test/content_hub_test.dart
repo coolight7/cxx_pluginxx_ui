@@ -174,7 +174,7 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['demo.song.name'],
+            inputs: <String>['demo.song.name'],
           ),
         ),
       );
@@ -419,7 +419,7 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
+            inputs: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
           ),
         ),
       );
@@ -439,7 +439,7 @@ void main() {
             itemId: 'plugin.b.extra',
             plugin: 'b',
             id: 'extra',
-            deps: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
+            inputs: <String>['scope:demo.songlist.name', 'scope:demo.slot.args'],
           ),
         ),
       );
@@ -463,7 +463,7 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['demo.song.name'],
+            inputs: <String>['demo.song.name'],
           ),
         ),
       );
@@ -733,7 +733,7 @@ void main() {
             itemId: 'plugin.a.row1',
             plugin: 'a',
             id: 'row1',
-            deps: <String>['demo.player.title'],
+            inputs: <String>['demo.player.title'],
             seq: 1,
           ),
         ),
@@ -745,7 +745,7 @@ void main() {
             itemId: 'plugin.a.row2',
             plugin: 'a',
             id: 'row2',
-            deps: <String>['demo.player.artist'],
+            inputs: <String>['demo.player.artist'],
             seq: 2,
           ),
         ),
@@ -918,7 +918,7 @@ void main() {
             itemId: 'plugin.a.row',
             plugin: 'a',
             id: 'row',
-            deps: <String>['demo.player.title'],
+            inputs: <String>['demo.player.title'],
           ),
         ),
       );
@@ -929,7 +929,7 @@ void main() {
             itemId: 'plugin.a.other',
             plugin: 'a',
             id: 'other',
-            deps: <String>['demo.player.title'],
+            inputs: <String>['demo.player.title'],
           ),
         ),
       );
@@ -957,7 +957,7 @@ void main() {
       expect(transport.requests.length, after, reason: '都取消激活了，不再订阅变量');
     });
 
-    test('entryOf / registrationOf 按 id 取，title 与 depict 原样保留', () async {
+    test('entryOf / registrationOf 按 id 取，title 与 subtitle 原样保留', () async {
       transport.emit(
         const ContentRegistered(
           ContentRegistration(
@@ -966,15 +966,20 @@ void main() {
             plugin: 'a',
             id: 'row',
             title: '歌曲信息',
-            depict: '在歌曲操作里加一行',
+            subtitle: '在歌曲操作里加一行',
           ),
         ),
       );
       await Future<void>.delayed(Duration.zero);
       expect(hub.registrationOf('slot.insert', 'plugin.a.row')?.title, '歌曲信息');
       expect(
+        hub.registrationOf('slot.insert', 'plugin.a.row')?.subtitle,
+        '在歌曲操作里加一行',
+      );
+      expect(
         hub.registrationOf('slot.insert', 'plugin.a.row')?.depict,
         '在歌曲操作里加一行',
+        reason: '旧名读到的仍是同一份',
       );
       expect(hub.registrationOf('slot.insert', 'nope'), isNull);
       expect(hub.entryOf('slot.insert', 'plugin.a.row')?.itemId, 'plugin.a.row');

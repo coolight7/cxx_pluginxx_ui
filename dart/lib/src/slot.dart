@@ -173,7 +173,7 @@ class SlotChoiceEntry {
   const SlotChoiceEntry({
     required this.id,
     this.title = const TextValue(),
-    this.depict = '',
+    this.subtitle = '',
     this.builtin = false,
     this.order = 0,
     this.seq = 0,
@@ -184,7 +184,10 @@ class SlotChoiceEntry {
   final TextValue title;
 
   /// 一句话说明（设置页的副标题）
-  final String depict;
+  final String subtitle;
+
+  /// 旧名，等同 [subtitle]
+  String get depict => subtitle;
 
   /// 是不是客户端自带的候选
   final bool builtin;

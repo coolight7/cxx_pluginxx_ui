@@ -144,10 +144,10 @@ void main() {
                     plugin: plugin,
                     id: id,
                     order: (step['order'] as num?)?.toInt() ?? 0,
-                    deps: <String>[
+                    inputs: <String>[
                       if (step['inputs'] is List)
-                        for (final Object? dep in step['inputs']! as List<Object?>)
-                          '$dep',
+                        for (final Object? input in step['inputs']! as List<Object?>)
+                          '$input',
                     ],
                   ),
                 ),
