@@ -146,7 +146,7 @@ for (const auto& w : report.warnings) { log(w); }
 |---|---|---|
 | 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
 | 2. `{"var": …}` 与 `{id}` 插值 | `applyValues(raw, context, table, report)` | `bindVariables(raw, values)` |
-| 两步合起来 | `applyValues` / `applyDocumentValues(raw, context, table, report)` | `applyValues(raw, values, broadcasts: …)` |
+| 两步合起来 | `applyValues` / `applyDocumentValues(raw, context, table, report)` | `applyValues` / `applyDocumentValues(raw, values, broadcasts: …)` |
 | 3. 解析 | `parseDocument` | `parseDocument` |
 
 - 顺序固定：先 `$bind` 再 `var` / 插值 —— 绑定的 `default` 里可以写 `{"var": …}`，
@@ -158,10 +158,11 @@ for (const auto& w : report.warnings) { log(w); }
   `refs` 也记广播 id）；
 - 没有值位置时（`hasValuePositions` 为假）求值只是把原文重新拼一遍：两端都原样返回原文，
   字段顺序与未知字段不变；
-- C++ 的 `applyDocumentValues` 在有值位置时去掉顶层的 `broadcasts` / `vars`（它们是输入，
-  不是展示内容），Dart 的 `applyValues` 与两端的 `parseDocument` 都不动它们；
-- `runsAnimation(node)` / `runsAnimation(document)`（C++）判界面里有没有随时间变化的内容
-  （每帧值节点、`Spinner.active`、`Collapse.loading`），客户端据此决定要不要按帧重绘；
+- 两端都有 `applyDocumentValues`：在有值位置时去掉顶层的 `broadcasts` / `vars`（它们是输入，
+  不是展示内容）；只调 `applyValues` 时表还在结果里，两端的 `parseDocument` 都不动它们；
+- `runsAnimation(node)`（两端）判界面 JSON 里有没有随时间变化的内容（每帧值节点、
+  `Spinner.active`、`Collapse.loading`），客户端据此决定要不要按帧重绘；C++ 另有
+  `runsAnimation(document)` 按解析后的文档判定（Dart 的模型不保留节点原文）；
 - 能力段 `values.bind` 为假时不要求值，只铺 `default`（`applyBinds(..., enabled: false)`）。
 
 ### 2.4 适配
@@ -330,6 +331,19 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - C++ 的 `ContentEntry` 不再存 `bytes`（只为它把整份 JSON 序列化一遍不划算）；Dart 的
   `ContentEntry.bytes` 保留（音乐客户端的自省接口在读）。
 
+补充（2026-12）：**界面载荷形状工具与按帧值运行时**
+
+- 界面载荷（`{blocks, broadcasts, data}` 这类对象）的形状工具在 C++ 侧下沉到库：
+  `blocksOf(payload)`（裸数组 / `{blocks: [...]}` / 单个带 `kind` 的块对象，其余给空数组）、
+  `dataOf(payload)`（`data` 对象，没写给空对象）；
+- `broadcastTableOfJson(raw, notes)` 多了一个可选的 `notes` 出口：把忽略的原因逐条记进去
+  （表不是对象、`local` 是保留名、名字为空或值不是非空字符串），主程序只负责按自己的日志格式打出来；
+- C++ 新增 `FrameValueRuntime`（`pluginxx/ui/frame_runtime.h`）：每帧值节点按
+  `属性名@节点原文` 缓存只解析一次，`applyFrame(items, nowMs)` 把这一帧的值写回字段并返回
+  “有没有节点被求值”（调用方据此决定要不要继续按帧重画），`reset()` 清空缓存（动画从头开始）；
+  时间基准按节点第一次出现算，同一份节点原文共用一份状态；节点解析失败、缓存满的提示走构造时
+  给的可选日志出口。Dart 侧模型不保留节点原文，暂无对应物。
+
 补充（2026-12）：**两端共同部分与差异**
 
 - 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/
@@ -338,8 +352,9 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
   `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
 - 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动；
-  只有 C++ 求值（`value.h`）有：`applyDocumentValues`（去顶层广播表）、`runsAnimation`
-  （动画判定）；
+- 只有 C++ 求值有：`runsAnimation(document)`（按解析后的文档判定）与 `FrameValueRuntime`
+  （每帧值写回字段）；`applyDocumentValues` 与 JSON 形态的 `runsAnimation(node)` 两端都有
+  （求值步骤见 §2.3.1）；
 - 只有 C++ `DefaultContentPipeline` 有：`resolvedText()` / `calls()`（快照拿求值后的文本）与
   构造时的告警出口；只有 Dart `applyBinds` / `applyValues` 有 `enabled` 开关（能力段
   `values.bind` 为假时不求值）；

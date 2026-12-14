@@ -187,5 +187,108 @@ void main() {
       expect(a.sameAs(b), isTrue);
       expect(a.sameAs(c), isFalse);
     });
+
+    test('随时间变化的内容判定', () {
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{'kind': 'Text', 'text': 'ok'},
+          ],
+        }),
+        isFalse,
+        reason: '字面量不算动画',
+      );
+      // 每帧值节点可以写在任意值位置
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{
+              'kind': 'Text',
+              'text': 'x',
+              'visible': <String, Object?>{'kind': 'tween', 'of': 0.5},
+            },
+          ],
+        }),
+        isTrue,
+        reason: 'tween 节点算动画',
+      );
+      // Spinner: 没写 active 时按 true; 显式关掉不算
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{'kind': 'Spinner', 'size': 20},
+          ],
+        }),
+        isTrue,
+        reason: 'Spinner 缺省在转',
+      );
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{'kind': 'Spinner', 'size': 20, 'active': false},
+          ],
+        }),
+        isFalse,
+        reason: 'Spinner 关掉后不算',
+      );
+      // Collapse: 只有 loading 为真才算
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{
+              'kind': 'Collapse',
+              'loading': true,
+              'header': <Object?>[
+                <String, Object?>{'kind': 'Text', 'text': 'x'},
+              ],
+            },
+          ],
+        }),
+        isTrue,
+        reason: 'Collapse 正在加载',
+      );
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{'kind': 'Collapse', 'loading': false},
+          ],
+        }),
+        isFalse,
+        reason: 'Collapse 没在加载不算',
+      );
+      // 顶层数组同样认得（界面可能是裸块数组）
+      expect(
+        runsAnimation(<Object?>[
+          <String, Object?>{
+            'kind': 'Column',
+            'children': <Object?>[
+              <String, Object?>{'kind': 'Spinner'},
+            ],
+          },
+        ]),
+        isTrue,
+        reason: '嵌套里的 Spinner 也算',
+      );
+      // 客户端专属块的块字段也看一眼
+      expect(
+        runsAnimation(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{
+              'kind': 'demo.Panel',
+              'client': <String, Object?>{
+                'rows': <Object?>[
+                  <String, Object?>{
+                    'kind': 'Progress',
+                    'value': <String, Object?>{'kind': 'lfo', 'periodMs': 1000},
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        isTrue,
+        reason: '客户端专属块里的每帧值也算',
+      );
+    });
   });
 }

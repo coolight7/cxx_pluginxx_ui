@@ -393,8 +393,8 @@ class ApplyBindsResult {
 /// [enabled] 为假（客户端能力段没声明支持 `$bind`）时只铺 `default`，不求值；
 /// 表达式语法错时同样用 `default`，并记一条 [ApplyBindsResult.problems]。
 ///
-/// [values] 的键是变量 id，可以带点（`musicxx.song.name`）：求值前会按点铺成嵌套
-/// 对象，所以表达式里写 `musicxx.song.name` 就能直接取到（与 `{"var": …}` 的 id 一致）。
+/// [values] 的键是变量 id，可以带点（`demo.song.name`）：求值前会按点铺成嵌套
+/// 对象，所以表达式里写 `demo.song.name` 就能直接取到（与 `{"var": …}` 的 id 一致）。
 /// 作用域里的名字（`args` / `data` / 作用域变量）由调用方并进 [values]。
 ///
 /// [broadcasts] 是文档顶层的广播表（见 [broadcastTableOfJson]）：表达式根名在表里时
@@ -470,6 +470,49 @@ ApplyValuesResult applyValues(
     missing: missing,
     refs: binds.refs,
     problems: binds.problems,
+  );
+}
+
+/// 求值一份界面文档（保持原文形态）
+///
+/// 与 C++ 侧 `applyDocumentValues` 同名同义：
+/// - 没有值位置：原样返回（字段顺序与未知字段不变）；
+/// - 有：按 [applyValues] 求值；原文是对象时去掉顶层的 `broadcasts` / `vars`
+///   （它们是输入，不是展示内容），数组原样。
+///
+/// 求值后的文档交给解析（`parseDocument`）前调用。
+ApplyValuesResult applyDocumentValues(
+  Object? raw,
+  Map<String, Object?> values, {
+  Map<String, String> broadcasts = const <String, String>{},
+  bool enabled = true,
+}) {
+  if (!hasValuePositions(raw)) {
+    return ApplyValuesResult(value: raw);
+  }
+  final ApplyValuesResult result = applyValues(
+    raw,
+    values,
+    broadcasts: broadcasts,
+    enabled: enabled,
+  );
+  Object? value = result.value;
+  if (raw is Map && value is Map) {
+    final Map<String, Object?> stripped = <String, Object?>{};
+    for (final MapEntry<Object?, Object?> entry in value.entries) {
+      final String key = '${entry.key}';
+      if (key == 'broadcasts' || key == 'vars') {
+        continue;
+      }
+      stripped[key] = entry.value;
+    }
+    value = stripped;
+  }
+  return ApplyValuesResult(
+    value: value,
+    missing: result.missing,
+    refs: result.refs,
+    problems: result.problems,
   );
 }
 
@@ -627,10 +670,10 @@ class _BindWalk {
     return true;
   }
 }
-/// 把扁平的“完整 id → 值”表补成嵌套结构，供表达式按 `musicxx.song.name` 这样读
+/// 把扁平的“完整 id → 值”表补成嵌套结构，供表达式按 `demo.song.name` 这样读
 ///
-/// 表达式里的 `.` 是取成员，而变量 id 本身带点（`musicxx.song.name`）。所以先按点把 id
-/// 铺成嵌套对象：`musicxx.song.name` → `{"musicxx": {"song": {"name": …}}}`。
+/// 表达式里的 `.` 是取成员，而变量 id 本身带点（`demo.song.name`）。所以先按点把 id
+/// 铺成嵌套对象：`demo.song.name` → `{"demo": {"song": {"name": …}}}`。
 /// 同一个前缀既有对象又有更长的 id 时合并成员；前缀已经是标量时保留标量、跳过更长的 id。
 Map<String, Object?> _nestedVars(Map<String, Object?> values) {
   final Map<String, Object?> out = <String, Object?>{};

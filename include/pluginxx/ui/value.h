@@ -13,7 +13,7 @@
 /// 判定顺序固定：先看 `kind`（节点），再看 `$bind`，再看 `var`，最后按字符串插值处理。
 ///
 /// 取值来源只有两个：
-/// - 全局值：主程序实现的 [ValueReader]（agentxx 读广播登记表，musicxx 读应用状态与广播）；
+/// - 全局值：主程序实现的 [ValueReader]（主程序从自己的广播登记表或应用状态取值）；
 /// - 局部值：作用域链（`scope:` 前缀，见 scope.h）。
 ///
 /// 名字解析顺序固定：文档 `broadcasts` 短名 → 作用域 id（`scope:`）→ 全 id
@@ -206,7 +206,24 @@ PLUGINXX_UI_API ValueRefs collectValueRefs(
 ///
 /// 只收 `名字 → 广播 id` 的字符串对；其余写法忽略。主程序把结果交给运行时前
 /// 用它取表，再交给 [collectValueRefs] 把表达式根名换成广播 id。
-PLUGINXX_UI_API BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw);
+///
+/// `notes` 非空时把忽略的原因逐条记进去（表不是对象、`local` 是保留名、
+/// 名字为空或值不是非空字符串）：主程序可以接到日志。
+PLUGINXX_UI_API BroadcastTable broadcastTableOfJson(
+    const utilxx_base::Json& raw,
+    std::vector<std::string>* notes = nullptr
+);
+
+// ===== 界面载荷 =====
+
+/// 界面载荷 → 块数组
+///
+/// 认三种写法：裸块数组、`{blocks: [...]}`、单个块对象（带 `kind`，当成只有一块的
+/// 数组）；其余给空数组。
+PLUGINXX_UI_API utilxx_base::Json blocksOf(const utilxx_base::Json& payload);
+
+/// 界面载荷里的 `data`（没写给空对象）
+PLUGINXX_UI_API utilxx_base::Json dataOf(const utilxx_base::Json& payload);
 
 // ===== 每帧值 =====
 

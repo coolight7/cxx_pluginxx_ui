@@ -78,6 +78,7 @@ set(_CXX_PLUGINXX_UI_SOURCES
   src/adapt.cpp
   src/client.cpp
   src/expr.cpp
+  src/frame_runtime.cpp
   src/item.cpp
   src/kit_runtime.cpp
   src/lint.cpp
@@ -153,7 +154,8 @@ if (CXX_PLUGINXX_UI_BUILD_TESTS)
     tests/test_value.cpp
   tests/test_value_node.cpp
   tests/test_runtime.cpp
-  tests/test_expr.cpp
+    tests/test_expr.cpp
+    tests/test_frame_runtime.cpp
   )
   target_include_directories(cxx_pluginxx_ui_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

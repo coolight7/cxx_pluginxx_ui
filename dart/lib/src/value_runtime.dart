@@ -1836,4 +1836,80 @@ double _millisOrZero(Object? raw, double def) {
   return value.clamp(0.0, UiValueLimits.maxDurationMs.toDouble());
 }
 
+// ===== 随时间变化的内容 =====
+
+/// 一份界面 JSON 里有没有随时间变化的内容（每帧值节点、`Spinner.active`、`Collapse.loading`）
+///
+/// 与 C++ 侧 `runsAnimation` 同一套规则：客户端用它决定要不要按帧重绘，只有字面量与
+/// `$bind` 的界面只在广播变化时重算。
+///
+/// 按 JSON 判定（Dart 的模型不保留节点原文，所以没有 C++ 侧按文档判定的重载）。
+bool runsAnimation(Object? node) {
+  if (node is List) {
+    for (final Object? child in node) {
+      if (runsAnimation(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (node is! Map) {
+    return false;
+  }
+  final Object? kind = node['kind'];
+  if (kind is String) {
+    // 每帧值：`tween` / `lfo` / `smooth` 会随时间变，其它节点只看广播
+    if (kind == UiValueKinds.tween ||
+        kind == UiValueKinds.lfo ||
+        kind == UiValueKinds.smooth) {
+      return true;
+    }
+    if (kind == 'Spinner') {
+      // 没写 `active` 时按默认 true 算（与解析规则一致）
+      final Object? active = node['active'];
+      if (active is! bool || active) {
+        return true;
+      }
+    }
+    if (kind == 'Collapse') {
+      final Object? loading = node['loading'];
+      if (loading is bool && loading) {
+        return true;
+      }
+    }
+  }
+  for (final String key in const <String>[
+    'blocks',
+    'child',
+    'children',
+    'custom',
+    'header',
+    'footer',
+    'toolbar',
+    'fallback',
+  ]) {
+    if (node.containsKey(key) && runsAnimation(node[key])) {
+      return true;
+    }
+  }
+  // 客户端专属块的块字段：字段名由客户端定义，类型为块数组，逐个值看
+  final Object? client = node['client'];
+  if (client is Map) {
+    for (final Object? value in client.values) {
+      if (runsAnimation(value)) {
+        return true;
+      }
+    }
+  }
+  // 每帧值可以写在任意值位置（`visible` / `width` / `value` …）：把剩下的成员也看一眼
+  for (final Object? value in node.values) {
+    if (value is Map || value is List) {
+      if (runsAnimation(value)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 

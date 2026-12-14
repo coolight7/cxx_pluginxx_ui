@@ -2,6 +2,19 @@
 
 ## 0.2.0（未发布）
 
+- **Dart 补齐文档求值、动画判定；载荷形状工具与每帧值运行时下沉**：
+  - Dart 新增 `applyDocumentValues(raw, values, {broadcasts, enabled})`：没有值位置时原样返回，
+    有值位置时求值并去掉顶层的 `broadcasts` / `vars`（与 C++ 同名同义）；Dart 的
+    `DefaultContentPipeline` 改走它；
+  - Dart 新增 `runsAnimation(node)`（JSON 形态，与 C++ 同规则；Dart 的模型不保留节点原文，
+    暂无按文档判定的重载）；
+  - C++ 新增 `blocksOf(payload)` / `dataOf(payload)`；`broadcastTableOfJson(raw, notes)`
+    新增可选的 `notes` 出口（表不是对象、`local` 是保留名、名字为空或值不是非空字符串），
+    主程序只负责按自己的日志格式打出来；
+  - C++ 新增 `FrameValueRuntime`（`pluginxx/ui/frame_runtime.h`）：每帧值节点的缓存、
+    `applyFrame(items, nowMs)` 写回字段与 `reset()`，可选日志出口；agentxx 终端的
+    `UiValueRuntime` 改成它的别名（保留共用实例与时钟）；
+  - 注释与示例里的项目名改成中性说法（`demo.*` / “Dart 侧” / “主程序”）。
 - **Dart 默认管线与 C++ 对齐**：
   - 新增 `applyValues(raw, values, {broadcasts})`（先 `$bind` 表达式再 `{"var": …}` 与
     `{…}` 插值，合并 `missing` / `refs` / `problems`）与 `hasValuePositions(node)`，

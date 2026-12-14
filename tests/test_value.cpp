@@ -636,3 +636,49 @@ PLUGINXX_UI_TEST(随时间变化的内容判定) {
     const auto doc = pluginxx::ui::parseDocument(animated);
     PLUGINXX_UI_CHECK(pluginxx::ui::runsAnimation(doc), "文档判定同样命中");
 }
+
+PLUGINXX_UI_TEST(界面载荷形状工具) {
+    const utilxx_base::Json array = utilxx_base::Json::parse(R"([{"kind":"Text","text":"a"}])");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::blocksOf(array).dump(), array.dump(), "裸数组原样给回");
+
+    const utilxx_base::Json doc = utilxx_base::Json::parse(
+        R"({"blocks":[{"kind":"Text","text":"a"}],"data":{"k":1}})"
+    );
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::blocksOf(doc).size(), std::size_t{1}, "取 blocks 数组");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dataOf(doc)["k"].get<int>(), 1, "data 原样给回");
+
+    // 单个块对象也接受（当成只有一块的数组）
+    const utilxx_base::Json one = utilxx_base::Json::parse(R"({"kind":"Text","text":"a"})");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::blocksOf(one).size(), std::size_t{1}, "单个块对象");
+
+    // 认不出的形态给空数组 / 空对象
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::blocksOf(utilxx_base::Json::parse(R"({"title":"x"})")).empty(),
+        "认不出给空数组"
+    );
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::dataOf(utilxx_base::Json::parse(R"({"data":3})")).is_object(),
+        "data 不是对象时给空对象"
+    );
+
+    // 广播表: 无效项记进 notes（主程序按它打日志）
+    std::vector<std::string> notes;
+    const BroadcastTable     table = pluginxx::ui::broadcastTableOfJson(
+        utilxx_base::Json::parse(
+            R"({"broadcasts":{"a":"plugin.demo.a","local":"plugin.demo.x",)"
+            R"("bad":7,"empty":""}})"
+        ),
+        &notes
+    );
+    PLUGINXX_UI_CHECK_EQ(table.size(), std::size_t{1}, "只留有效项");
+    PLUGINXX_UI_CHECK_EQ(table.at("a"), std::string("plugin.demo.a"), "有效项原样");
+    PLUGINXX_UI_CHECK_EQ(notes.size(), std::size_t{3}, "三处无效各记一条");
+
+    // 不给 notes 时行为不变（静默忽略）
+    PLUGINXX_UI_CHECK_EQ(
+        pluginxx::ui::broadcastTableOfJson(utilxx_base::Json::parse(R"({"broadcasts":[1]})"))
+            .size(),
+        std::size_t{0},
+        "表不是对象给空表"
+    );
+}

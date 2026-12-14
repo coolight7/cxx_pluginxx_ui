@@ -7,9 +7,10 @@
 /// - [adaptDocument] / [adaptBlocks] / [adaptItem]：模型 + 能力 → 客户端可渲染的模型
 /// - [plainText] / [plainTextItem] / [plainTextDocument]：模型 → 纯文本（日志 / 降级）
 /// - [bindVariables] / [bindText] / [bindTextValue]：变量绑定（`{"var": …}` 与 `{…}` 插值）
-/// - [applyBinds] / [applyValues] / [hasValuePositions] / [UiExpr]：值位置求值（`{"$bind": …}`
-///   表达式在前，变量与插值在后；与 C++ 侧同名同义）
+/// - [applyBinds] / [applyValues] / [applyDocumentValues] / [hasValuePositions] / [UiExpr]：
+///   值位置求值（`{"$bind": …}` 表达式在前，变量与插值在后；与 C++ 侧同名同义）
 /// - [collectValueRefs] / [broadcastTableOfJson]：一份界面引用到的值（订阅与重画）
+/// - [runsAnimation]：一份界面 JSON 里有没有随时间变化的内容（要不要按帧重绘）
 /// - [resolveTextValue]：文本取值 → 屏幕上的文本
 /// - [resolveSize] / [resolveEdges] / [sizeInCells]：尺寸与边距换算
 /// - [valueVar] / [valueText] / [valueBind] / [valueNode]：值位置的快捷构造（JSON 形态，

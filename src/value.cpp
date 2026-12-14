@@ -219,7 +219,7 @@ public:
             if (readScopeValue(context_.scope, name, out)) {
                 return true;
             }
-            // `scope:agentxx.data.song.title` 这类写法：先找出能被认出来的作用域 id，
+            // `scope:demo.data.song.title` 这类写法：先找出能被认出来的作用域 id，
             // 再把后面几段当成员逐层取
             return readScopePath(name, out);
         }
@@ -235,7 +235,7 @@ public:
 
     /// 表达式里可用的名字：广播表里的每个名字 + `local` + 作用域的三段
     ///
-    /// 作用域只给出三段固定名字（与 musicxx 的写法一致）：
+    /// 作用域只给出三段固定名字（与 Dart 侧一致）：
     /// - `args`：主程序给这份界面的参数对象（工具行是 `args.tool`）；
     /// - `data`：插件自己带的常量数据；
     /// - `values`：主程序按完整 id 填的作用域变量（`values["scope:<命名空间>.x"]`）。
@@ -706,7 +706,7 @@ ValueRefs collectValueRefs(const utilxx_base::Json& raw, const BroadcastTable& t
     return out;
 }
 
-BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw) {
+BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw, std::vector<std::string>* notes) {
     BroadcastTable table;
     if (!raw.is_object()) {
         return table;
@@ -717,23 +717,69 @@ BroadcastTable broadcastTableOfJson(const utilxx_base::Json& raw) {
     } else if (raw.contains("vars")) { // 旧键
         source = &raw["vars"];
     }
-    if (source == nullptr || !source->is_object()) {
+    if (source == nullptr) {
+        return table;
+    }
+    if (!source->is_object()) {
+        if (notes != nullptr) {
+            notes->emplace_back("broadcasts 必须是对象，已忽略");
+        }
         return table;
     }
     for (auto it = source->begin(); it != source->end(); ++it) {
         // `local` 是表达式里的固定名字，不是广播短名（`applyValues` 里也是先认它）
         if (it.key() == "local") {
+            if (notes != nullptr) {
+                notes->emplace_back("broadcasts.local 是保留名，已忽略");
+            }
             continue;
         }
-        if (!it.value().is_string()) {
+        if (it.key().empty() || !it.value().is_string()) {
+            if (notes != nullptr) {
+                notes->emplace_back(
+                    "broadcasts." + it.key() + " 必须是广播 id（字符串），已忽略"
+                );
+            }
             continue;
         }
         const std::string id{it.value().get_string_view()};
-        if (!id.empty()) {
-            table[it.key()] = id;
+        if (id.empty()) {
+            if (notes != nullptr) {
+                notes->emplace_back(
+                    "broadcasts." + it.key() + " 必须是广播 id（字符串），已忽略"
+                );
+            }
+            continue;
         }
+        table[it.key()] = id;
     }
     return table;
+}
+
+utilxx_base::Json blocksOf(const utilxx_base::Json& payload) {
+    if (payload.is_array()) {
+        return payload;
+    }
+    if (!payload.is_object()) {
+        return utilxx_base::Json::array();
+    }
+    if (payload.contains("blocks") && payload["blocks"].is_array()) {
+        return payload["blocks"];
+    }
+    // 单个块对象也接受（等价于一块的数组）
+    if (payload.contains("kind")) {
+        utilxx_base::Json one = utilxx_base::Json::array();
+        one.push_back(payload);
+        return one;
+    }
+    return utilxx_base::Json::array();
+}
+
+utilxx_base::Json dataOf(const utilxx_base::Json& payload) {
+    if (payload.is_object() && payload.contains("data") && payload["data"].is_object()) {
+        return payload["data"];
+    }
+    return utilxx_base::Json::object();
 }
 
 bool hasPerFrameValues(const Item& item) {

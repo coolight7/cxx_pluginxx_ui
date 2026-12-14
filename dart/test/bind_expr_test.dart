@@ -330,4 +330,75 @@ void main() {
       expect(result.problems.length, 1);
     });
   });
+
+  group('applyDocumentValues', () {
+    test('没有值位置时原样返回（广播表留着）', () {
+      final Object? raw = <String, Object?>{
+        'broadcasts': <String, Object?>{'vol': 'plugin.demo.vol'},
+        'blocks': <Object?>[
+          <String, Object?>{'kind': 'Text', 'text': '5'},
+        ],
+      };
+      final ApplyValuesResult result = applyDocumentValues(
+        raw,
+        const <String, Object?>{},
+      );
+      expect(identical(result.value, raw), isTrue);
+      expect(result.missing, isEmpty);
+      expect(result.refs, isEmpty);
+    });
+
+    test('有值位置时求值并去掉顶层的 broadcasts 与 vars', () {
+      final ApplyValuesResult result = applyDocumentValues(
+        <String, Object?>{
+          'broadcasts': <String, Object?>{'vol': 'plugin.demo.vol'},
+          'vars': <String, Object?>{'old': 'plugin.demo.vol'},
+          'blocks': <Object?>[
+            <String, Object?>{
+              'kind': 'Text',
+              'text': <String, Object?>{'var': 'plugin.demo.vol'},
+            },
+            <String, Object?>{
+              'kind': 'Text',
+              'text': <String, Object?>{r'$bind': 'vol'},
+            },
+          ],
+        },
+        <String, Object?>{'plugin.demo.vol': 5},
+        broadcasts: <String, String>{'vol': 'plugin.demo.vol'},
+      );
+      expect(result.value, <String, Object?>{
+        'blocks': <Object?>[
+          <String, Object?>{
+            'kind': 'Text',
+            'text': 5,
+          },
+          <String, Object?>{
+            'kind': 'Text',
+            'text': 5,
+          },
+        ],
+      });
+      expect(result.refs, <String>['plugin.demo.vol']);
+      expect(result.missing, isEmpty);
+    });
+
+    test('块数组仍是数组，不求值以外的形态', () {
+      final ApplyValuesResult result = applyDocumentValues(
+        <Object?>[
+          <String, Object?>{
+            'kind': 'Text',
+            'text': <String, Object?>{'var': 'plugin.demo.vol'},
+          },
+        ],
+        <String, Object?>{'plugin.demo.vol': 5},
+      );
+      expect(result.value, <Object?>[
+        <String, Object?>{
+          'kind': 'Text',
+          'text': 5,
+        },
+      ]);
+    });
+  });
 }

@@ -337,22 +337,19 @@ class DefaultContentPipeline implements ContentPipeline {
     if (null == json) {
       return null;
     }
-    // 没有值位置：原文直接解析（字段顺序与未知字段不变）
-    Object? bound = json;
-    if (hasValuePositions(json)) {
-      final ApplyValuesResult result = applyValues(
-        json,
-        values,
-        broadcasts: broadcastTableOfJson(json),
-      );
-      missing.addAll(result.missing);
-      if (result.hasProblems) {
-        parseProblems?.call(<String>[...result.problems]);
-      }
-      bound = result.value;
+    // 求值与去表（`broadcasts` / `vars` 用完就不留在文档里）走库里的文档求值：
+    // 没有值位置时原文原样交出（字段顺序与未知字段不变）
+    final ApplyValuesResult result = applyDocumentValues(
+      json,
+      values,
+      broadcasts: broadcastTableOfJson(json),
+    );
+    missing.addAll(result.missing);
+    if (result.hasProblems) {
+      parseProblems?.call(<String>[...result.problems]);
     }
     final ParseReport report = ParseReport();
-    final UiDocument doc = parseDocument(bound, report: report);
+    final UiDocument doc = parseDocument(result.value, report: report);
     if (report.warnings.isNotEmpty) {
       parseProblems?.call(<String>[...report.warnings]);
     }
