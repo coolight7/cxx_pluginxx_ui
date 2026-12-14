@@ -540,3 +540,99 @@ PLUGINXX_UI_TEST(JSON取值器把值直接交给值层) {
         "值层直接用 JSON 取值器"
     );
 }
+
+PLUGINXX_UI_TEST(文档求值保留原文形态) {
+    auto values                  = std::make_shared<Values>();
+    (*values)["plugin.demo.vol"] = Json(5);
+    const auto reader            = readerOf(values);
+
+    // 没有值位置: 原样返回（字段顺序与两张表都不动）
+    const utilxx_base::Json plain = utilxx_base::Json::parse(
+        R"({"broadcasts":{"vol":"plugin.demo.vol"},"blocks":[{"kind":"Text","text":"5"}]})"
+    );
+    PLUGINXX_UI_CHECK(!pluginxx::ui::hasValuePositions(plain), "没有值位置");
+    ValueContext context;
+    context.reader                = &reader;
+    const utilxx_base::Json same  = pluginxx::ui::applyDocumentValues(plain, context);
+    PLUGINXX_UI_CHECK_EQ(same.dump(), plain.dump(), "没有值位置时原样返回");
+
+    // 有值位置: 求值并去掉顶层的两张表
+    const utilxx_base::Json doc = utilxx_base::Json::parse(
+        R"({"broadcasts":{"vol":"plugin.demo.vol"},)"
+        R"("vars":{"old":"plugin.demo.vol"},)"
+        R"("blocks":[{"kind":"Text","text":{"var":"vol"}}]})"
+    );
+    PLUGINXX_UI_CHECK(pluginxx::ui::hasValuePositions(doc), "有值位置");
+    const BroadcastTable    table = pluginxx::ui::broadcastTableOfJson(doc);
+    const utilxx_base::Json out   = pluginxx::ui::applyDocumentValues(doc, context, table);
+    PLUGINXX_UI_CHECK(out.find("broadcasts") == out.end(), "去掉 broadcasts");
+    PLUGINXX_UI_CHECK(out.find("vars") == out.end(), "去掉旧键 vars");
+    PLUGINXX_UI_CHECK_EQ(out["blocks"][0]["text"].get<double>(), 5.0, "值位置已求值");
+
+    // 块数组: 不按文档对象去表
+    const utilxx_base::Json blocks = utilxx_base::Json::parse(
+        R"([{"kind":"Text","text":{"var":"plugin.demo.vol"}}])"
+    );
+    const utilxx_base::Json resolved = pluginxx::ui::applyDocumentValues(blocks, context);
+    PLUGINXX_UI_CHECK(resolved.is_array(), "数组仍是数组");
+    PLUGINXX_UI_CHECK_EQ(resolved[0]["text"].get<double>(), 5.0, "数组里的值位置已求值");
+}
+
+PLUGINXX_UI_TEST(随时间变化的内容判定) {
+    // 只有字面量: 不按帧重绘
+    PLUGINXX_UI_CHECK(
+        !pluginxx::ui::runsAnimation(
+            utilxx_base::Json::parse(R"({"blocks":[{"kind":"Text","text":"ok"}]})")
+        ),
+        "字面量不算动画"
+    );
+    // 每帧值节点可以写在任意值位置
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::runsAnimation(utilxx_base::Json::parse(
+            R"({"blocks":[{"kind":"Text","text":"x",)"
+            R"("visible":{"kind":"tween","of":0.5}}]})"
+        )),
+        "tween 节点算动画"
+    );
+    // Spinner: 没写 active 时按 true; 显式关掉不算
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::runsAnimation(
+            utilxx_base::Json::parse(R"({"blocks":[{"kind":"Spinner","size":20}]})")
+        ),
+        "Spinner 缺省在转"
+    );
+    PLUGINXX_UI_CHECK(
+        !pluginxx::ui::runsAnimation(utilxx_base::Json::parse(
+            R"({"blocks":[{"kind":"Spinner","size":20,"active":false}]})"
+        )),
+        "Spinner 关掉后不算"
+    );
+    // Collapse: 只有 loading 为真才算
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::runsAnimation(utilxx_base::Json::parse(
+            R"({"blocks":[{"kind":"Collapse","loading":true,)"
+            R"("header":[{"kind":"Text","text":"x"}]}]})"
+        )),
+        "Collapse 正在加载"
+    );
+    PLUGINXX_UI_CHECK(
+        !pluginxx::ui::runsAnimation(
+            utilxx_base::Json::parse(R"({"blocks":[{"kind":"Collapse","loading":false}]})")
+        ),
+        "Collapse 没在加载不算"
+    );
+    // 顶层数组同样认得（界面可能是裸块数组）
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::runsAnimation(
+            utilxx_base::Json::parse(R"([{"kind":"Column","children":[{"kind":"Spinner"}]}])")
+        ),
+        "嵌套里的 Spinner 也算"
+    );
+
+    // 解析后的文档判定与 JSON 一致
+    const utilxx_base::Json animated = utilxx_base::Json::parse(
+        R"({"blocks":[{"kind":"Column","children":[{"kind":"Spinner"}]}]})"
+    );
+    const auto doc = pluginxx::ui::parseDocument(animated);
+    PLUGINXX_UI_CHECK(pluginxx::ui::runsAnimation(doc), "文档判定同样命中");
+}

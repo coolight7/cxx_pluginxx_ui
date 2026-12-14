@@ -69,7 +69,10 @@ ContentChange ContentChange::allDetached() {
 
 // ===== 默认渲染管线 =====
 
-DefaultContentPipeline::DefaultContentPipeline(const ValueReader* reader) : reader_(reader) {}
+DefaultContentPipeline::DefaultContentPipeline(
+    const ValueReader*                    reader,
+    std::function<void(std::string_view)> log
+) : reader_(reader), log_(std::move(log)) {}
 
 std::optional<Document> DefaultContentPipeline::render(
     const utilxx_base::Json&  json,
@@ -77,6 +80,8 @@ std::optional<Document> DefaultContentPipeline::render(
     const UiScope*            scope,
     std::vector<std::string>* missing
 ) {
+    resolvedText_.clear();
+    ++calls_;
     if (json.is_null()) {
         return std::nullopt;
     }
@@ -100,10 +105,22 @@ std::optional<Document> DefaultContentPipeline::render(
     context.reader = &overlay;
     context.scope  = scope;
 
-    ValueReport report;
-    // 短名按文档自己的 `broadcasts` 表换成广播 id（与 `collectValueRefs` 同一张表）
-    const BroadcastTable   table = broadcastTableOfJson(json);
-    const utilxx_base::Json bound = applyValues(json, context, table, &report);
+    ValueReport       report;
+    utilxx_base::Json bound = json;
+    if (hasValuePositions(json)) {
+        // 短名按文档自己的 `broadcasts` 表换成广播 id（与 `collectValueRefs` 同一张表）
+        const BroadcastTable table = broadcastTableOfJson(json);
+        bound = applyDocumentValues(json, context, table, &report);
+        if (log_) {
+            for (const std::string& warning : report.warnings) {
+                log_(warning);
+            }
+        }
+        // 原文与求值结果不同时才留文本（相同时快照沿用原文本，字节不变）
+        if (bound.dump() != json.dump()) {
+            resolvedText_ = bound.dump();
+        }
+    }
     if (missing != nullptr) {
         for (const auto& id : report.missing) {
             missing->push_back(id);

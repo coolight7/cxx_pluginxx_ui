@@ -226,11 +226,18 @@ public:
 ///
 /// 名字解析用文档顶层的 `broadcasts` 表（旧键 `vars` 也读）：`{"$bind": "短名"}` 里的短名
 /// 按它换成广播 id 再从 `values` / `reader` 取值。
+///
+/// 求值后的 JSON 文本留给调用方（[resolvedText]）：内容运行时按版本、值与作用域记忆化，
+/// 只有它真的调了 [render]（看 [calls] 变没变）文本才是刚算出来的。
 class DefaultContentPipeline final : public ContentPipeline {
 public:
 
     /// `reader` 为空时 `var` / `$bind` 取不到值，按缺值处理
-    explicit DefaultContentPipeline(const ValueReader* reader = nullptr);
+    /// `log` 非空时求值告警逐条交给它（例如表达式写错）
+    explicit DefaultContentPipeline(
+        const ValueReader*                    reader = nullptr,
+        std::function<void(std::string_view)> log    = nullptr
+    );
 
     std::optional<Document> render(
         const utilxx_base::Json&  json,
@@ -239,9 +246,22 @@ public:
         std::vector<std::string>* missing
     ) override;
 
+    /// 最近一次 render 求值后的 JSON 文本（与原文相同、或还没求值时为空串）
+    const std::string& resolvedText() const noexcept {
+        return resolvedText_;
+    }
+
+    /// render 一共被调了几次（调用方拿它判断“这次渲染是不是真的重算过”）
+    std::uint64_t calls() const noexcept {
+        return calls_;
+    }
+
 private:
 
-    const ValueReader* reader_ = nullptr;
+    const ValueReader*                    reader_ = nullptr;
+    std::function<void(std::string_view)> log_;
+    std::string                           resolvedText_;
+    std::uint64_t                         calls_ = 0;
 };
 
 /// 内容运行时

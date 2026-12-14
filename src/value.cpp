@@ -1,6 +1,7 @@
 #include "pluginxx/ui/value.h"
 
 #include "pluginxx/ui/client.h"
+#include "pluginxx/ui/value_node.h"
 
 #include <algorithm>
 #include <cmath>
@@ -763,6 +764,204 @@ const AttrNode* nodeOf(const Item& item, const std::string_view attr) {
         }
     }
     return nullptr;
+}
+
+// ===== 文档求值（保持原文形态）=====
+
+bool hasValuePositions(const utilxx_base::Json& node) {
+    if (node.is_string()) {
+        const std::string_view text = node.get_string_view();
+        std::size_t            index = 0;
+        while ((index = text.find('{', index)) != std::string_view::npos) {
+            const std::size_t close = text.find('}', index + 1);
+            if (close == std::string_view::npos) {
+                return false;
+            }
+            const std::string_view name = text.substr(index + 1, close - index - 1);
+            if (isValueId(name)) {
+                return true;
+            }
+            index = close + 1;
+        }
+        return false;
+    }
+    if (node.is_array()) {
+        for (const utilxx_base::Json& child : node) {
+            if (hasValuePositions(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!node.is_object()) {
+        return false;
+    }
+    if (node.contains("$bind")) {
+        return true;
+    }
+    // 变量写法：`{"var": "<id>"}`
+    if (node.contains("var") && node["var"].is_string()) {
+        return true;
+    }
+    for (auto it = node.begin(); it != node.end(); ++it) {
+        if (hasValuePositions(it.value())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+utilxx_base::Json applyDocumentValues(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table,
+    ValueReport*             report
+) {
+    // 没有值位置：原文就是结果（保留字段顺序与未知字段，不做多余的序列化）
+    if (!hasValuePositions(raw)) {
+        return raw;
+    }
+    utilxx_base::Json resolved = applyValues(raw, context, table, report);
+    // 文档对象的广播表是输入，不是展示内容：求值后的结果里去掉
+    if (raw.is_object() && resolved.is_object()) {
+        resolved.erase("broadcasts");
+        resolved.erase("vars");
+    }
+    return resolved;
+}
+
+// ===== 随时间变化的内容 =====
+
+namespace {
+
+/// 块树里有没有随时间变化的内容（每帧值 / 加载动画）
+bool itemRunsAnimation(const Item& item) {
+    if (!item.valueNodes.empty()) {
+        return true; // 每帧值（tween / lfo / smooth…）
+    }
+    if (item.kind == "Spinner" && item.active) {
+        return true;
+    }
+    if (item.kind == "Collapse" && item.loading) {
+        return true;
+    }
+    for (const Item& child : item.children) {
+        if (itemRunsAnimation(child)) {
+            return true;
+        }
+    }
+    for (const Item& child : item.headerBlocks) {
+        if (itemRunsAnimation(child)) {
+            return true;
+        }
+    }
+    for (const Item& child : item.footerBlocks) {
+        if (itemRunsAnimation(child)) {
+            return true;
+        }
+    }
+    for (const Item& child : item.toolbar) {
+        if (itemRunsAnimation(child)) {
+            return true;
+        }
+    }
+    for (const Item& child : item.slotFallback) {
+        if (itemRunsAnimation(child)) {
+            return true;
+        }
+    }
+    for (const auto& listItem : item.items) {
+        for (const Item& child : listItem.custom) {
+            if (itemRunsAnimation(child)) {
+                return true;
+            }
+        }
+    }
+    for (const auto& entry : item.client) {
+        for (const Item& child : entry.second.blocks) {
+            if (itemRunsAnimation(child)) {
+                return true;
+            }
+        }
+        for (const auto& listItem : entry.second.listItems) {
+            for (const Item& child : listItem.custom) {
+                if (itemRunsAnimation(child)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool runsAnimation(const utilxx_base::Json& node) {
+    if (node.is_array()) {
+        for (const utilxx_base::Json& child : node) {
+            if (runsAnimation(child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!node.is_object()) {
+        return false;
+    }
+    if (node.contains("kind") && node["kind"].is_string()) {
+        // 每帧值：`tween` / `lfo` / `smooth` 会随时间变，其它节点只看广播
+        if (isPerFrameKindName(node["kind"].get_string_view())) {
+            return true;
+        }
+        const std::string kind = node["kind"].get<std::string>();
+        if (kind == "Spinner") {
+            // 没写 `active` 时按默认 true 算（与解析规则一致）
+            if (!node.contains("active") || !node["active"].is_boolean()
+                || node["active"].get<bool>()) {
+                return true;
+            }
+        }
+        if (kind == "Collapse" && node.contains("loading") && node["loading"].is_boolean()
+            && node["loading"].get<bool>()) {
+            return true;
+        }
+    }
+    for (const char* key :
+         {"blocks", "child", "children", "custom", "header", "footer", "toolbar", "fallback"}) {
+        if (node.contains(key) && runsAnimation(node[key])) {
+            return true;
+        }
+    }
+    // 客户端专属块的块字段：字段名由客户端定义，类型为块数组，逐个值看
+    if (node.contains("client")) {
+        const auto& client = node["client"];
+        if (client.is_object()) {
+            for (auto it = client.begin(); it != client.end(); ++it) {
+                if (runsAnimation(it.value())) {
+                    return true;
+                }
+            }
+        }
+    }
+    // 每帧值可以写在任意值位置（`visible` / `width` / `value` …）：把剩下的成员也看一眼
+    for (auto it = node.begin(); it != node.end(); ++it) {
+        const utilxx_base::Json& value = it.value();
+        if (value.is_object() || value.is_array()) {
+            if (runsAnimation(value)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool runsAnimation(const Document& document) {
+    for (const Item& block : document.blocks) {
+        if (itemRunsAnimation(block)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ui

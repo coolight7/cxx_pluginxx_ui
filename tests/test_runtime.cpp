@@ -1110,3 +1110,65 @@ PLUGINXX_UI_TEST(订阅与退订按批交给取值方) {
     );
     PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.a"), 0, "a 已退订");
 }
+
+PLUGINXX_UI_TEST(默认管线留下求值文本与调用次数) {
+    std::vector<std::string>      logged;
+    pluginxx::ui::DefaultContentPipeline pipeline(
+        nullptr,
+        [&logged](std::string_view message) { logged.emplace_back(message); }
+    );
+    PLUGINXX_UI_CHECK_EQ(pipeline.calls(), std::uint64_t{0}, "没调过是 0 次");
+    PLUGINXX_UI_CHECK(pipeline.resolvedText().empty(), "没调过没有文本");
+
+    const Json doc = Json::parse(
+        R"({"broadcasts":{"title":"plugin.demo.title"},)"
+        R"("blocks":[{"kind":"Text","text":{"var":"title"}}]})"
+    );
+    Json                     values = Json::object();
+    values["plugin.demo.title"]     = Json("晴天");
+    std::vector<std::string> missing;
+    const auto               rendered = pipeline.render(doc, values, nullptr, &missing);
+    PLUGINXX_UI_CHECK(rendered.has_value(), "应解析成文档");
+    PLUGINXX_UI_CHECK_EQ(pipeline.calls(), std::uint64_t{1}, "调过 1 次");
+    PLUGINXX_UI_CHECK(!pipeline.resolvedText().empty(), "有值位置时留下求值文本");
+    PLUGINXX_UI_CHECK(
+        pipeline.resolvedText().find("broadcasts") == std::string::npos,
+        ("文本里不带广播表: " + pipeline.resolvedText()).c_str()
+    );
+    PLUGINXX_UI_CHECK(
+        pipeline.resolvedText().find("晴天") != std::string::npos,
+        ("文本里是求值后的值: " + pipeline.resolvedText()).c_str()
+    );
+
+    // 值变了再渲染: 文本跟着变，调用次数加一
+    values["plugin.demo.title"] = Json("阴天");
+    const auto again            = pipeline.render(doc, values, nullptr, &missing);
+    PLUGINXX_UI_CHECK(again.has_value(), "再渲染也能成");
+    PLUGINXX_UI_CHECK_EQ(pipeline.calls(), std::uint64_t{2}, "调过 2 次");
+    PLUGINXX_UI_CHECK(
+        pipeline.resolvedText().find("阴天") != std::string::npos,
+        "文本跟着新值变"
+    );
+
+    // 没有值位置的文档: 原文直接用，不留文本
+    const Json plain    = Json::parse(R"({"blocks":[{"kind":"Text","text":"ok"}]})");
+    const auto plainDoc = pipeline.render(plain, values, nullptr, &missing);
+    PLUGINXX_UI_CHECK(plainDoc.has_value(), "没值位置照样解析");
+    PLUGINXX_UI_CHECK_EQ(pipeline.calls(), std::uint64_t{3}, "调过 3 次");
+    PLUGINXX_UI_CHECK(pipeline.resolvedText().empty(), "没值位置时文本为空");
+
+    // 空 JSON 给空文档，但调用次数照记
+    PLUGINXX_UI_CHECK(
+        !pipeline.render(Json{}, values, nullptr, &missing).has_value(),
+        "空 JSON 给空文档"
+    );
+    PLUGINXX_UI_CHECK_EQ(pipeline.calls(), std::uint64_t{4}, "空 JSON 也计一次");
+
+    // 求值告警交给日志出口（表达式里的 local 已经不再取值）
+    const Json warned = Json::parse(
+        R"({"blocks":[{"kind":"Text","text":"ok","visible":{"$bind":"local.data.cid"}}]})"
+    );
+    const Json warnValues = Json::object();
+    (void)pipeline.render(warned, warnValues, nullptr, &missing);
+    PLUGINXX_UI_CHECK(!logged.empty(), "表达式里的 local 给出告警");
+}

@@ -156,6 +156,23 @@ PLUGINXX_UI_API utilxx_base::Json applyValues(
     ValueReport*             report = nullptr
 );
 
+/// 一份界面 JSON 里有没有任何值位置（`$bind` / `{"var": …}` / `{<值 id>}` 插值）
+///
+/// 没有时求值只是把原文重新序列化一遍；调用方可以据此跳过求值、保留原文。
+PLUGINXX_UI_API bool hasValuePositions(const utilxx_base::Json& node);
+
+/// 求值一份界面文档（保持原文形态）
+///
+/// - 没有值位置：原样返回（字段顺序与未知字段不变）；
+/// - 有：按 [applyValues] 求值；原文是对象时去掉顶层的 `broadcasts` / `vars`
+///   （它们是输入，不是展示内容），数组原样。
+PLUGINXX_UI_API utilxx_base::Json applyDocumentValues(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table  = {},
+    ValueReport*             report = nullptr
+);
+
 /// 绑定一段文本里的 `{…}`（[applyValues] 的字符串部分）
 ///
 /// `keepUnknown` 为真时，既不是值 id、也不在 `args` 里的占位原样保留。
@@ -200,6 +217,16 @@ PLUGINXX_UI_API bool hasPerFrameValues(const Item& item);
 
 /// 一组块里有没有每帧值
 PLUGINXX_UI_API bool hasPerFrameValues(const std::vector<Item>& items);
+
+// ===== 随时间变化的内容 =====
+
+/// 一份界面 JSON 里有没有随时间变化的内容（每帧值节点、`Spinner.active`、`Collapse.loading`）
+///
+/// 客户端用它决定要不要按帧重绘：只有字面量与 `$bind` 的界面只在广播变化时重算。
+PLUGINXX_UI_API bool runsAnimation(const utilxx_base::Json& node);
+
+/// 同 [runsAnimation(Json)]，按解析后的文档判定（不再回到 JSON）
+PLUGINXX_UI_API bool runsAnimation(const Document& document);
 
 /// 找某个属性的每帧值（没有返回 nullptr）
 ///
