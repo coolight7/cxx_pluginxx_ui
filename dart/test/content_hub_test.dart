@@ -543,6 +543,50 @@ void main() {
       scope.dispose();
     });
 
+    test('refsOf 取回最近结果的引用集', () async {
+      transport.emit(
+        const ContentRegistered(
+          ContentRegistration(
+            slot: 'slot.insert',
+            itemId: 'plugin.a.row',
+            plugin: 'a',
+            id: 'row',
+          ),
+        ),
+      );
+      final SlotScope scope = hub.activate('slot.insert');
+      await Future<void>.delayed(Duration.zero);
+      expect(hub.refsOf('plugin.a.row'), isNull, reason: '还没结果时没有引用集');
+      transport.emit(
+        const ContentResultChange(
+          slot: 'slot.insert',
+          itemId: 'plugin.a.row',
+          rev: 1,
+          json: <String, Object?>{
+            'broadcasts': <String, Object?>{'title': 'demo.song.name'},
+            'blocks': <Object?>[
+              <String, Object?>{
+                'kind': 'Text',
+                'text': <String, Object?>{r'$bind': 'title'},
+              },
+            ],
+          },
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final ValueRefs? refs = hub.refsOf('plugin.a.row');
+      expect(refs, isNotNull);
+      expect(refs!.all, <String>['demo.song.name']);
+      expect(refs.live, <String>['demo.song.name']);
+      expect(hub.refsOf('plugin.a.none'), isNull, reason: '不存在的名字没有引用集');
+      transport.emit(
+        const ContentUnregistered(slot: 'slot.insert', itemId: 'plugin.a.row'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(hub.refsOf('plugin.a.row'), isNull, reason: '注销后没有引用集');
+      scope.dispose();
+    });
+
     test('注销一条内容不影响同槽位的其它内容', () async {
       transport.emit(
         const ContentRegistered(

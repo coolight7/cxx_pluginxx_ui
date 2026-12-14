@@ -578,6 +578,12 @@ class ContentHub {
   ContentRegistration? registrationOf(String slot, String id) =>
       _resolveRegistration(slot, id);
 
+  /// 一条内容最近一次结果引用到的值（[itemId] 必须是全名）
+  ///
+  /// 结果写进缓存后自动算；还没结果 / 已注销 / 插件已卸载时返回 null。
+  /// 与 C++ 侧的 `ContentRuntime::refsOf` 同名同义。
+  ValueRefs? refsOf(String itemId) => _refs[itemId];
+
   /// 某个槽位上的内容（按 order 与注册顺序排好）
   ///
   /// `insert` 返回全部；`replace` 只返回生效的那一份（`order` 最小）；`selectable` 只返回

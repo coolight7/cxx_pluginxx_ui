@@ -333,12 +333,13 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 补充（2026-12）：**两端共同部分与差异**
 
 - 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/
-  脏标记 / 插槽形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护；
+  脏标记 / 插槽形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护 /
+  `valuesOf`（一条内容当前这套输入值）/ `refsOf`（最近结果的引用集）；
 - 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
   `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
-- 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动、`valuesOf`、
-  `refsOf`（最近结果的引用集，供主程序拼远端需求）；只有 C++ 求值（`value.h`）有：
-  `applyDocumentValues`（去顶层广播表）、`runsAnimation`（动画判定）；
+- 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动；
+  只有 C++ 求值（`value.h`）有：`applyDocumentValues`（去顶层广播表）、`runsAnimation`
+  （动画判定）；
 - 只有 C++ `DefaultContentPipeline` 有：`resolvedText()` / `calls()`（快照拿求值后的文本）与
   构造时的告警出口；只有 Dart `applyBinds` / `applyValues` 有 `enabled` 开关（能力段
   `values.bind` 为假时不求值）；
