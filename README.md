@@ -128,6 +128,11 @@ dart run tools/gen_ui.dart --ext-kit <客户端 kit 定义> \
     --source-note '<定义文件的仓库内相对路径>'
 ```
 
+客户端仓库里用库里的 `tools/gen_ui_kit.ps1` 包一层（切到库根目录、生成到临时目录、按客户端给的
+目录摆成仓库里的文件名，文档名用连字符）：`-KitDef` / `-BlocksDef` / `-Prefix` / `-Namespace` /
+`-BlocksNamespace` / `-SdkDir` / `-JsDir` / `-DocsDir`，可选 `-Targets` / `-DartDir` / `-FixtureDir` /
+`-SourceNote`（详表见 [docs/integration.md](docs/integration.md) §5）。
+
 产出 `<前缀>_ui_kit.g.h` / `<前缀>_ui_kit.js` / `<前缀>_ui_kit.md`（合并了基础 kit 的全部组件，
 自包含，不引用基础 kit 头文件），头部会写上"扩展 kit 定义：`<source-note>`"，便于追溯是哪份
 定义产出的（`--source-note` 缺省取定义文件名）。

@@ -390,8 +390,22 @@ dart run tools/gen_ui.dart --ext-kit <客户端 kit 定义> \
 | `--prefix` | 产物文件名前缀（`<前缀>_ui_kit.g.h` / `<前缀>_ui_kit.js` / `<前缀>_ui_kit.md`） |
 | `--namespace` | C++ 命名空间（`<client>::ui::kit` 这类），只影响 C++；JS 统一写全局 `pluginxx.ui.kit` |
 | `--targets` | `cpp,js`（Dart 侧由基础包提供 `KitRuntime` 与模板，不单独生成客户端 kit） |
-| `--out` | 输出目录（生成器只往一个目录写，多目录时用脚本搬运，见两个项目的 `tools/gen_ui_kit.ps1`） |
+| `--out` | 输出目录（生成器只往一个目录写；要摆到多个目录就用库里的 `tools/gen_ui_kit.ps1`，见下） |
 | `--source-note` | 可选：写进生成物头部的"扩展 kit 定义"注释。用**仓库内相对路径**（如 `schema/<client>-ui-kit.def.json`），不要用绝对路径，否则换台机器重新生成就是整文件 diff；缺省取定义文件名 |
+
+客户端仓库用库里的 `tools/gen_ui_kit.ps1` 调用生成器（包一层：切到库根目录、生成到临时目录、按客户端给的目录摆放成仓库里的文件名，文档名用连字符）：
+
+```powershell
+pwsh -NoProfile -File <本库>/tools/gen_ui_kit.ps1 `
+    -KitDef <扩展 kit 定义> -BlocksDef <客户端块定义> -Prefix <前缀> `
+    -Namespace <C++ kit 命名空间> -BlocksNamespace <C++ 块表命名空间> `
+    -SdkDir <C++ 头目录> -JsDir <JS 目录> -DocsDir <文档目录> `
+    -Targets cpp,js,dart -DartDir <Dart 目录> -FixtureDir <样例目录> `
+    -SourceNote '<定义文件的仓库内相对路径>'
+```
+
+- `-Targets` 默认 `cpp,js`；没给 `-DartDir` 就不摆 Dart 块表，没给 `-FixtureDir` 就不摆样例；
+- 客户端仓库自己的 `gen_ui_kit.ps1` 只传参数调它（不要另写一份摆放逻辑）。
 
 三条纪律：**只写数值 u**（取 8 / 12 / 20 这类贴近格整数倍的值）、**不引用客户端专属块以外的库外概念**、
 **只加载不含逻辑**。需要"目标不支持时的替代形态"就写变体：
