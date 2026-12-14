@@ -201,6 +201,27 @@ void main() {
       expect(result.problems.length, 1);
     });
 
+    test('带点的变量 id 按点铺成嵌套对象', () {
+      final ApplyBindsResult result = applyBinds(
+        <String, Object?>{
+          'text': <String, Object?>{r'$bind': 'musicxx.song.name'},
+        },
+        <String, Object?>{'musicxx.song.name': '夜曲'},
+      );
+      expect(result.value, <String, Object?>{'text': '夜曲'});
+      expect(result.missing, isEmpty);
+    });
+
+    test('同一前缀的对象与更长的 id 合并', () {
+      final ApplyBindsResult result = applyBinds(
+        <String, Object?>{r'$bind': 'a.x + a.y'},
+        <String, Object?>{
+          'a': <String, Object?>{'x': 1},
+          'a.y': 2,
+        },
+      );
+      expect(result.value, 3);
+    });
     test(r'先求 $bind 再绑 var：default 里可以写 var', () {
       final ApplyBindsResult bound = applyBinds(
         <String, Object?>{

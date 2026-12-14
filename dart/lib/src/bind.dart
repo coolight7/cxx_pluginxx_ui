@@ -338,6 +338,8 @@ class ApplyBindsResult {
 /// [enabled] 为假（客户端能力段没声明支持 `$bind`）时只铺 `default`，不求值；
 /// 表达式语法错时同样用 `default`，并记一条 [ApplyBindsResult.problems]。
 ///
+/// [values] 的键是变量 id，可以带点（`musicxx.song.name`）：求值前会按点铺成嵌套
+/// 对象，所以表达式里写 `musicxx.song.name` 就能直接取到（与 `{"var": …}` 的 id 一致）。
 /// 作用域里的名字（`args` / `data` / 作用域变量）由调用方并进 [values]。
 ApplyBindsResult applyBinds(
   Object? raw,
@@ -423,7 +425,8 @@ class _BindWalk {
     if (!expr.valid) {
       return fallback;
     }
-    final Map<String, Object?> vars = <String, Object?>{..._values};
+    // 变量 id 本身带点，而表达式里的 `.` 是取成员：先按点把 id 铺成嵌套对象
+    final Map<String, Object?> vars = _nestedVars(_values);
     if (parsed.src.isNotEmpty) {
       // 旧写法：表达式里用 `payload` 拿这条广播的当前值
       vars['payload'] = _values[parsed.src];
@@ -481,4 +484,62 @@ class _BindWalk {
     }
     return true;
   }
+}
+/// 把扁平的“完整 id → 值”表补成嵌套结构，供表达式按 `musicxx.song.name` 这样读
+///
+/// 表达式里的 `.` 是取成员，而变量 id 本身带点（`musicxx.song.name`）。所以先按点把 id
+/// 铺成嵌套对象：`musicxx.song.name` → `{"musicxx": {"song": {"name": …}}}`。
+/// 同一个前缀既有对象又有更长的 id 时合并成员；前缀已经是标量时保留标量、跳过更长的 id。
+Map<String, Object?> _nestedVars(Map<String, Object?> values) {
+  final Map<String, Object?> out = <String, Object?>{};
+  for (final MapEntry<String, Object?> entry in values.entries) {
+    final List<String> parts = entry.key.split('.');
+    if (parts.length <= 1) {
+      out[entry.key] = _mergeMember(out[entry.key], entry.value);
+      continue;
+    }
+    Map<String, Object?> node = out;
+    bool blocked = false;
+    for (int i = 0; i < parts.length - 1; ++i) {
+      final Object? existing = node[parts[i]];
+      if (null == existing) {
+        final Map<String, Object?> created = <String, Object?>{};
+        node[parts[i]] = created;
+        node = created;
+        continue;
+      }
+      if (existing is Map) {
+        // 复制一份再往里塞：不改调用方传进来的对象
+        final Map<String, Object?> copy = <String, Object?>{};
+        for (final MapEntry<Object?, Object?> item in existing.entries) {
+          copy['${item.key}'] = item.value;
+        }
+        node[parts[i]] = copy;
+        node = copy;
+        continue;
+      }
+      blocked = true;
+      break;
+    }
+    if (blocked) {
+      continue;
+    }
+    node[parts.last] = _mergeMember(node[parts.last], entry.value);
+  }
+  return out;
+}
+
+/// 同一个键上先有对象、后又来对象时合并成员
+Object? _mergeMember(Object? existing, Object? value) {
+  if (existing is Map && value is Map) {
+    final Map<String, Object?> merged = <String, Object?>{};
+    for (final MapEntry<Object?, Object?> item in existing.entries) {
+      merged['${item.key}'] = item.value;
+    }
+    for (final MapEntry<Object?, Object?> item in value.entries) {
+      merged['${item.key}'] = item.value;
+    }
+    return merged;
+  }
+  return value;
 }
