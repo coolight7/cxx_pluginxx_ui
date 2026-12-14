@@ -497,3 +497,198 @@ PLUGINXX_UI_TEST(作用域值不进订阅) {
         "作用域值按完整 id 从作用域取"
     );
 }
+
+/* ==================== 与 Dart 共用的夹具 ==================== */
+
+namespace {
+
+/// 从夹具里的 kind 字符串造一个位置形态
+SlotInfo slotInfoOf(const std::string& kind) {
+    SlotInfo info;
+    info.kind     = kind;
+    info.nestable = kind == "insert" || kind == "page" || kind == "overlay";
+    info.single   = kind == "replace" || kind == "selectable" || kind == "pageBackground";
+    return info;
+}
+
+/// 第一块文本（`texts` 断言用）
+std::string firstTextOf(const Json& json) {
+    if (!json.is_object() || !json.contains("blocks") || !json["blocks"].is_array()) {
+        return {};
+    }
+    const Json& blocks = json["blocks"];
+    if (blocks.empty() || !blocks[0].is_object() || !blocks[0].contains("text")) {
+        return {};
+    }
+    const Json& text = blocks[0]["text"];
+    return text.is_string() ? text.get<std::string>() : std::string{};
+}
+
+} // namespace
+
+PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
+    const std::string text = pluginxx_ui_test::readFixture("content-runtime-basic.json");
+    PLUGINXX_UI_CHECK(!text.empty(), "缺少 fixtures/content-runtime-basic.json");
+    const Json root = Json::parse(text);
+    PLUGINXX_UI_CHECK(root.contains("cases"), "夹具要有 cases 一段");
+    const Json& cases = root["cases"];
+    PLUGINXX_UI_CHECK(cases.is_array() && !cases.empty(), "夹具里没有用例");
+
+    for (const Json& item : cases) {
+        const std::string name = item.contains("name") && item["name"].is_string()
+                                     ? item["name"].get<std::string>()
+                                     : std::string{"(未命名)"};
+        Fixture fixture;
+        if (item.contains("slots") && item["slots"].is_object()) {
+            for (auto it = item["slots"].begin(); it != item["slots"].end(); ++it) {
+                const std::string kind = it.value().contains("kind") && it.value()["kind"].is_string()
+                                             ? it.value()["kind"].get<std::string>()
+                                             : std::string{"insert"};
+                fixture.slots[it.key()] = slotInfoOf(kind);
+            }
+        }
+        if (item.contains("values") && item["values"].is_object()) {
+            for (auto it = item["values"].begin(); it != item["values"].end(); ++it) {
+                fixture.variables.values[it.key()] = it.value();
+            }
+        }
+        std::map<std::string, std::string>  slotOf;    // itemId → slot
+        std::map<std::string, std::uint64_t> handles;  // slot → 最近一次激活
+        std::map<std::string, std::vector<std::string>> acted;
+
+        const Json& steps = item["steps"];
+        for (const Json& step : steps) {
+            const std::string op = step["op"].get<std::string>();
+            if (op == "register") {
+                const std::string slot   = step["slot"].get<std::string>();
+                const std::string plugin = step["plugin"].get<std::string>();
+                const std::string id     = step["id"].get<std::string>();
+                const std::string itemId = "plugin." + plugin + "." + id;
+                std::vector<std::string> inputs;
+                if (step.contains("inputs") && step["inputs"].is_array()) {
+                    for (const Json& value : step["inputs"]) {
+                        inputs.push_back(value.get<std::string>());
+                    }
+                }
+                ContentRegistration reg;
+                reg.slot   = slot;
+                reg.plugin = plugin;
+                reg.id     = id;
+                reg.itemId = itemId;
+                reg.inputs = inputs;
+                reg.order  = step.contains("order") ? step["order"].get<int>() : 0;
+                slotOf[itemId] = slot;
+                fixture.runtime.applyChange(ContentChange::registered(std::move(reg)));
+            } else if (op == "activate") {
+                const std::string slot = step["slot"].get<std::string>();
+                ContentRuntime::ActivateRequest request;
+                request.slot = slot;
+                if (step.contains("ids") && step["ids"].is_array()) {
+                    for (const Json& value : step["ids"]) {
+                        request.ids.push_back(value.get<std::string>());
+                    }
+                }
+                handles[slot] = fixture.runtime.activate(request);
+                PLUGINXX_UI_CHECK(
+                    fixture.runtime.isActive(slot),
+                    name + "：激活后这个位置应该在激活中"
+                );
+            } else if (op == "result") {
+                const std::string itemId = step["itemId"].get<std::string>();
+                const std::string slot   = slotOf[itemId];
+                fixture.runtime.applyChange(ContentChange::result(
+                    slot,
+                    itemId,
+                    static_cast<std::uint64_t>(step["rev"].get<long long>()),
+                    step["json"]
+                ));
+            } else if (op == "fail") {
+                const std::string itemId = step["itemId"].get<std::string>();
+                const std::string slot   = slotOf[itemId];
+                fixture.runtime.applyChange(ContentChange::failure(
+                    slot,
+                    itemId,
+                    step["error"].get<std::string>()
+                ));
+            } else if (op == "value") {
+                const std::string id = step["id"].get<std::string>();
+                fixture.variables.values[id] = step["value"];
+                fixture.runtime.notifyVariableChanged(id);
+            } else if (op == "deactivate") {
+                const std::string slot = step["slot"].get<std::string>();
+                const auto it = handles.find(slot);
+                if (it != handles.end()) {
+                    fixture.runtime.deactivate(it->second);
+                    handles.erase(it);
+                }
+            } else if (op == "expect") {
+                if (step.contains("requestCount")) {
+                    for (auto it = step["requestCount"].begin();
+                         it != step["requestCount"].end(); ++it) {
+                        PLUGINXX_UI_CHECK_EQ(
+                            static_cast<int>(fixture.runtime.requestCount(it.key())),
+                            static_cast<int>(it.value().get<long long>()),
+                            name + "：" + it.key() + " 的请求次数"
+                        );
+                    }
+                }
+                if (step.contains("activeCount")) {
+                    for (auto it = step["activeCount"].begin(); it != step["activeCount"].end(); ++it) {
+                        PLUGINXX_UI_CHECK_EQ(
+                            static_cast<int>(fixture.runtime.activeCount(it.key())),
+                            static_cast<int>(it.value().get<long long>()),
+                            name + "：" + it.key() + " 的激活数"
+                        );
+                    }
+                }
+                if (step.contains("hasContent")) {
+                    for (auto it = step["hasContent"].begin(); it != step["hasContent"].end(); ++it) {
+                        const auto entry = fixture.runtime.entryOf(slotOf[it.key()], it.key());
+                        PLUGINXX_UI_CHECK(entry.has_value(), name + "：" + it.key() + " 应该注册过");
+                        PLUGINXX_UI_CHECK_EQ(
+                            entry.has_value() && entry->hasContent(),
+                            it.value().get<bool>(),
+                            name + "：" + it.key() + " 有没有内容"
+                        );
+                    }
+                }
+                if (step.contains("hasError")) {
+                    for (auto it = step["hasError"].begin(); it != step["hasError"].end(); ++it) {
+                        const auto entry = fixture.runtime.entryOf(slotOf[it.key()], it.key());
+                        PLUGINXX_UI_CHECK_EQ(
+                            entry.has_value() && entry->hasError(),
+                            it.value().get<bool>(),
+                            name + "：" + it.key() + " 有没有记下失败原因"
+                        );
+                    }
+                }
+                if (step.contains("texts")) {
+                    for (auto it = step["texts"].begin(); it != step["texts"].end(); ++it) {
+                        const auto entry = fixture.runtime.entryOf(slotOf[it.key()], it.key());
+                        PLUGINXX_UI_CHECK(entry.has_value(), name + "：" + it.key() + " 应该注册过");
+                        PLUGINXX_UI_CHECK_EQ(
+                            entry.has_value() ? firstTextOf(entry->json) : std::string{},
+                            it.value().get<std::string>(),
+                            name + "：" + it.key() + " 的第一块文本"
+                        );
+                    }
+                }
+                if (step.contains("contents")) {
+                    for (auto it = step["contents"].begin(); it != step["contents"].end(); ++it) {
+                        std::vector<std::string> ids;
+                        for (const ContentEntry& entry : fixture.runtime.contentsOf(it.key())) {
+                            ids.push_back(entry.itemId);
+                        }
+                        std::vector<std::string> want;
+                        for (const Json& value : it.value()) {
+                            want.push_back(value.get<std::string>());
+                        }
+                        PLUGINXX_UI_CHECK(ids == want, name + "：" + it.key() + " 上画的内容");
+                    }
+                }
+            } else {
+                PLUGINXX_UI_CHECK(false, name + "：认不出的步骤 " + op);
+            }
+        }
+    }
+}

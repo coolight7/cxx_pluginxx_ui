@@ -1,0 +1,373 @@
+{
+  "comment": "内容运行时的共用用例：C++ 的 ContentRuntime（tests/test_runtime.cpp 的“运行时夹具与Dart同一份”）与 Dart 的 ContentHub（test/content_runtime_fixture_test.dart）跑同一份。步骤只用到两端同名的动作（注册 / 激活 / 结果 / 改值 / 取消激活），断言“请求了几次、有没有内容、槽位上画哪几份、激活了几个”。结果的下发方式两端不同（C++ 走 applyChange，Dart 走传输层的 changes + requestContent 的 Future），由各自的运行器负责，夹具不关心。",
+  "cases": [
+    {
+      "name": "激活时每个内容各请求一次",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "inputs": ["musicxx.song.name"],
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1,
+            "plugin.demo.b": 1
+          },
+          "activeCount": {
+            "musicxx.ui.panel": 1
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "A"
+              }
+            ]
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "B"
+              }
+            ]
+          }
+        },
+        {
+          "op": "expect",
+          "hasContent": {
+            "plugin.demo.a": true,
+            "plugin.demo.b": true
+          },
+          "contents": {
+            "musicxx.ui.panel": ["plugin.demo.a", "plugin.demo.b"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "输入变了各重发一次，同一个值不重复发",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲",
+        "musicxx.other": 1
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "inputs": ["musicxx.other"],
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "晴天"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2,
+            "plugin.demo.b": 1
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 2,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.other",
+          "value": 3
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2,
+            "plugin.demo.b": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "晚到的结果丢弃，失败保留上一次内容",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {},
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "order": 10
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 2,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "第二版"
+              }
+            ]
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "旧版"
+              }
+            ]
+          }
+        },
+        {
+          "op": "expect",
+          "texts": {
+            "plugin.demo.a": "第二版"
+          }
+        },
+        {
+          "op": "fail",
+          "itemId": "plugin.demo.a",
+          "error": "示例失败"
+        },
+        {
+          "op": "expect",
+          "texts": {
+            "plugin.demo.a": "第二版"
+          },
+          "hasError": {
+            "plugin.demo.a": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "只看指定内容时其余不发请求，取消激活后改值也不发",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "inputs": ["musicxx.song.name"],
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel",
+          "ids": ["plugin.demo.a"]
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1,
+            "plugin.demo.b": 0
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "晴天"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2,
+            "plugin.demo.b": 0
+          }
+        },
+        {
+          "op": "deactivate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "稻香"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2,
+            "plugin.demo.b": 0
+          },
+          "activeCount": {
+            "musicxx.ui.panel": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "替换型槽位只留一份",
+      "slots": {
+        "musicxx.ui.playing.controlBar": {
+          "kind": "replace"
+        }
+      },
+      "values": {},
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.playing.controlBar",
+          "plugin": "demo",
+          "id": "a",
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.playing.controlBar",
+          "plugin": "demo",
+          "id": "b",
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.playing.controlBar"
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "expect",
+          "contents": {
+            "musicxx.ui.playing.controlBar": ["plugin.demo.a"]
+          }
+        }
+      ]
+    }
+  ]
+}
