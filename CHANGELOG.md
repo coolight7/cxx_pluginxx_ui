@@ -12,6 +12,9 @@
 - **`minIntervalMs` 在内容运行时里生效**：同一内容两次请求的开始时刻至少隔这么久，
   没到点只留最新一份待发；C++ 用 `nextDueInMs()` + `pump()`（`Options::now` 可注入），
   Dart `ContentHub` 用 `autoPump` + `Timer`，测试与夹具手动 `pump()`。
+- **只重画的订阅**（`ContentRegistration.watched` / `setWatchedInputs`）：文档直接引用、
+  生成函数不读的值放这里。值变了只通知挂载点重画，不进请求的 `context`、不重新生成；
+  渲染时这些值照常参与绑定求值。内容里的 `broadcasts` 表变了，主程序按差集订阅 / 退订。
 - **`ExprValue::toJson()`**：`fromJson` 的反向，作用域值取出来要求变成 JSON 时用。
 - **Dart 侧 `$bind` 求值**（新增 `dart/lib/src/expr.dart` 与 `applyBinds`）：表达式语法 /
   求值规则与 C++ 的 `expr.h` 一致，两端跑同一份 `fixtures/bind-expr.json`；

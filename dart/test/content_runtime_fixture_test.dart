@@ -30,6 +30,9 @@ class _Variables implements VariableReader {
     callbacks[id]?.remove(onChange);
   }
 
+  /// 现在还在订阅的数量
+  int watchCountOf(String id) => callbacks[id]?.length ?? 0;
+
   /// 改值并按订阅关系通知（等价于主程序收到一条广播）
   void change(String id, Object? value) {
     values[id] = value;
@@ -79,6 +82,23 @@ class _Transport implements ContentTransport {
 
 Map<String, Object?> _asMap(Object? value) => (value as Map).cast<String, Object?>();
 
+/// 数解析次数的渲染管线（记忆化用例）：其余行为交给默认管线
+class _CountingPipeline implements ContentPipeline {
+  final ContentPipeline _inner = const DefaultContentPipeline();
+  int calls = 0;
+
+  @override
+  UiDocument? render({
+    required Object? json,
+    required Map<String, Object?> values,
+    required SlotScope scope,
+    required List<String> missing,
+  }) {
+    calls++;
+    return _inner.render(json: json, values: values, scope: scope, missing: missing);
+  }
+}
+
 /// 夹具里的第一块文本（与 C++ 运行器同一个取法）
 String _firstTextOf(Object? json) {
   if (json is! Map) {
@@ -120,10 +140,12 @@ void main() {
       final Map<String, String> slotOf = <String, String>{};
       final Map<String, SlotScope> scopes = <String, SlotScope>{};
       final List<String> steps = <String>[];
+      final _CountingPipeline pipeline = _CountingPipeline();
       final ContentHub hub = ContentHub(
         slots: SlotCatalogue(specs: specs.values),
         variables: variables,
         transport: transport,
+        pipeline: pipeline,
         // 夹具用假时钟手动推进：advance 之后调 pump()
         now: () => fakeNow,
         autoPump: false,
@@ -153,6 +175,11 @@ void main() {
                       if (step['inputs'] is List)
                         for (final Object? input in step['inputs']! as List<Object?>)
                           '$input',
+                    ],
+                    watched: <String>[
+                      if (step['watched'] is List)
+                        for (final Object? id in step['watched']! as List<Object?>)
+                          '$id',
                     ],
                   ),
                 ),
@@ -189,6 +216,23 @@ void main() {
                   error: step['error']! as String,
                 ),
               );
+            case 'watch':
+              final String itemId = step['itemId']! as String;
+              expect(
+                hub.setWatchedInputs(slotOf[itemId]!, itemId, <String>[
+                  if (step['ids'] is List)
+                    for (final Object? id in step['ids']! as List<Object?>)
+                      '$id',
+                ]),
+                isTrue,
+                reason: '$name：$itemId 应该注册过',
+              );
+            case 'render':
+              for (final MapEntry<String, SlotScope> entry in scopes.entries) {
+                for (final ContentEntry view in hub.contentsOf(entry.key)) {
+                  hub.renderDocument(view, entry.value);
+                }
+              }
             case 'value':
               variables.change(step['id']! as String, step['value']);
               await Future<void>.delayed(Duration.zero);
@@ -214,6 +258,22 @@ void main() {
                   hub.isActive(entry.key),
                   (entry.value! as num).toInt() > 0,
                   reason: '$name：${entry.key} 的激活状态',
+                );
+              }
+              final Map<String, Object?> watchCount =
+                  _asMap(step['watchCount'] ?? <String, Object?>{});
+              for (final MapEntry<String, Object?> entry in watchCount.entries) {
+                expect(
+                  variables.watchCountOf(entry.key),
+                  (entry.value! as num).toInt(),
+                  reason: '$name：${entry.key} 的订阅数',
+                );
+              }
+              if (step.containsKey('renderCalls')) {
+                expect(
+                  pipeline.calls,
+                  (step['renderCalls']! as num).toInt(),
+                  reason: '$name：渲染次数',
                 );
               }
               final Map<String, Object?> hasContent =

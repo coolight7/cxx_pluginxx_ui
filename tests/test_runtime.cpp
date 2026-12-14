@@ -57,6 +57,11 @@ public:
         const auto it = unwatches.find(id);
         return it == unwatches.end() ? 0 : it->second;
     }
+
+    /// 现在还在订阅的数量（订阅次数减掉退订次数）
+    int liveWatchCount(const std::string& id) const {
+        return watchCount(id) - unwatchCount(id);
+    }
 };
 
 /// 数调用次数的渲染管线（记忆化用例）
@@ -444,6 +449,70 @@ PLUGINXX_UI_TEST(渲染按版本与输入值记忆化) {
     PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "解析不触发插件请求");
 }
 
+PLUGINXX_UI_TEST(只重画的订阅值变了只通知不请求) {
+    Fixture f;
+    f.runtime.setPipeline(&f.pipeline);
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.variables.values["plugin.demo.theme"] = Json("dark");
+    ContentRegistration reg = registrationOf("panel", "demo", "card", {});
+    reg.watched = {"plugin.demo.theme"};
+    f.runtime.applyChange(ContentChange::registered(reg));
+
+    std::size_t notified = 0;
+    f.runtime.addSlotListener("panel", [&notified] { ++notified; });
+    const auto handle = f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "激活时请求一次");
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 1, "只重画的值也要订阅");
+    PLUGINXX_UI_CHECK(
+        !f.requests[0].context.contains("plugin.demo.theme"),
+        "只重画的值不进请求的 context"
+    );
+
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(R"({"blocks":[{"kind":"Text","text":"ok"}]})")
+    ));
+    const auto entry = *f.runtime.entryOf("panel", "plugin.demo.card");
+    const std::size_t before = notified;
+    f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 1, "首次渲染解析一次");
+
+    // 值变了: 只通知挂载点重画，不再请求插件
+    f.variables.values["plugin.demo.theme"] = Json("light");
+    f.runtime.notifyVariableChanged("plugin.demo.theme");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "只重画的值变了不请求");
+    PLUGINXX_UI_CHECK(notified > before, "应通知挂载点重画");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 1, "通知本身不解析，等调用方重画");
+    f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "值变了应重新解析");
+    f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "值没变时不再解析");
+
+    // 换成空集合: 退订，值再变也不通知
+    PLUGINXX_UI_CHECK(
+        f.runtime.setWatchedInputs("panel", "plugin.demo.card", {}),
+        "内容注册过就应更新成功"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 0, "换掉后应退订");
+    const std::size_t afterUpdate = notified;
+    f.variables.values["plugin.demo.theme"] = Json("sepia");
+    f.runtime.notifyVariableChanged("plugin.demo.theme");
+    PLUGINXX_UI_CHECK_EQ(notified, afterUpdate, "退订后值变了不再通知");
+
+    // 换成生成时也要读的 id: 订阅保留，值变了照常请求
+    PLUGINXX_UI_CHECK(
+        f.runtime.setWatchedInputs("panel", "plugin.demo.card", {"plugin.demo.theme"}),
+        "换成已有输入也应成功"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.theme"), 1, "订阅仍是一份");
+    PLUGINXX_UI_CHECK(
+        !f.runtime.setWatchedInputs("panel", "plugin.missing.card", {}),
+        "没注册过的内容返回 false"
+    );
+}
+
 PLUGINXX_UI_TEST(插件卸载与全部失效清掉订阅) {
     Fixture f;
     f.slots["panel"] = SlotInfo{"replace", true, true};
@@ -584,6 +653,7 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                                      ? item["name"].get<std::string>()
                                      : std::string{"(未命名)"};
         Fixture fixture;
+        fixture.runtime.setPipeline(&fixture.pipeline);
         if (item.contains("slots") && item["slots"].is_object()) {
             for (auto it = item["slots"].begin(); it != item["slots"].end(); ++it) {
                 const std::string kind = it.value().contains("kind") && it.value()["kind"].is_string()
@@ -615,13 +685,20 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                         inputs.push_back(value.get<std::string>());
                     }
                 }
+                std::vector<std::string> watched;
+                if (step.contains("watched") && step["watched"].is_array()) {
+                    for (const Json& value : step["watched"]) {
+                        watched.push_back(value.get<std::string>());
+                    }
+                }
                 ContentRegistration reg;
-                reg.slot   = slot;
-                reg.plugin = plugin;
-                reg.id     = id;
-                reg.itemId = itemId;
-                reg.inputs = inputs;
-                reg.order  = step.contains("order") ? step["order"].get<int>() : 0;
+                reg.slot    = slot;
+                reg.plugin  = plugin;
+                reg.id      = id;
+                reg.itemId  = itemId;
+                reg.inputs  = inputs;
+                reg.watched = watched;
+                reg.order   = step.contains("order") ? step["order"].get<int>() : 0;
                 reg.minIntervalMs =
                     step.contains("minIntervalMs") ? step["minIntervalMs"].get<int>() : 0;
                 slotOf[itemId] = slot;
@@ -657,6 +734,26 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                     itemId,
                     step["error"].get<std::string>()
                 ));
+            } else if (op == "watch") {
+                // 主程序算出内容里的 `broadcasts` 后换掉“只重画”订阅
+                const std::string itemId = step["itemId"].get<std::string>();
+                std::vector<std::string> ids;
+                if (step.contains("ids") && step["ids"].is_array()) {
+                    for (const Json& value : step["ids"]) {
+                        ids.push_back(value.get<std::string>());
+                    }
+                }
+                PLUGINXX_UI_CHECK(
+                    fixture.runtime.setWatchedInputs(slotOf[itemId], itemId, ids),
+                    name + "：" + itemId + " 应该注册过"
+                );
+            } else if (op == "render") {
+                // 渲染所有激活中的位置：走记忆化，没变就不重解析
+                for (const auto& [slot, handle] : handles) {
+                    for (const ContentEntry& entry : fixture.runtime.contentsOf(slot)) {
+                        fixture.runtime.render(entry, handle);
+                    }
+                }
             } else if (op == "value") {
                 const std::string id = step["id"].get<std::string>();
                 fixture.variables.values[id] = step["value"];
@@ -690,6 +787,23 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                             name + "：" + it.key() + " 的激活数"
                         );
                     }
+                }
+                if (step.contains("watchCount")) {
+                    for (auto it = step["watchCount"].begin();
+                         it != step["watchCount"].end(); ++it) {
+                        PLUGINXX_UI_CHECK_EQ(
+                            fixture.variables.liveWatchCount(it.key()),
+                            static_cast<int>(it.value().get<long long>()),
+                            name + "：" + it.key() + " 的订阅数"
+                        );
+                    }
+                }
+                if (step.contains("renderCalls")) {
+                    PLUGINXX_UI_CHECK_EQ(
+                        fixture.pipeline.calls,
+                        static_cast<int>(step["renderCalls"].get<long long>()),
+                        name + "：渲染次数"
+                    );
                 }
                 if (step.contains("hasContent")) {
                     for (auto it = step["hasContent"].begin(); it != step["hasContent"].end(); ++it) {

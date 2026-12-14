@@ -69,6 +69,12 @@ struct ContentRegistration {
     /// 生成时要读的值 id（只有这些被订阅、也只有这些进请求的 `context`）
     std::vector<std::string> inputs;
 
+    /// 只用于重画的订阅 id（不进请求的 `context`）
+    ///
+    /// 文档里直接引用、但生成函数不需要的值放这里：值变了只通知挂载点重画，
+    /// 不请求插件重新生成。
+    std::vector<std::string> watched;
+
     int          order         = 0; ///< 排序权重（小者靠前）
     /// 插件要求的最短刷新间隔（0 = 不按时间节流）
     ///
@@ -337,6 +343,17 @@ public:
         std::string_view              slot,
         const std::vector<std::string>& ids    = {},
         std::string_view              plugin = {}
+    );
+
+    /// 更新一条内容的“只重画”订阅 id（不触发重新生成）
+    ///
+    /// 内容里的 `broadcasts` 表会随生成结果变化，主程序算出新的集合后调这里；
+    /// 已激活的位置会按差集订阅 / 退订。
+    /// 返回 false 表示这条内容没注册。
+    bool setWatchedInputs(
+        std::string_view         slot,
+        std::string_view         itemId,
+        std::vector<std::string> ids
     );
 
     /// 设置可选样式位置当前选中的内容（全名；空 = 都不选）

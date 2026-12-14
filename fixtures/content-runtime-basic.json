@@ -486,6 +486,133 @@
           }
         }
       ]
+    },
+    {
+      "name": "只重画的订阅值变了不重新生成",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲",
+        "musicxx.play.state": "playing"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "watched": ["musicxx.play.state"],
+          "order": 10
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          },
+          "watchCount": {
+            "musicxx.song.name": 1,
+            "musicxx.play.state": 1
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "A"
+              }
+            ]
+          }
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 1
+        },
+        {
+          "op": "value",
+          "id": "musicxx.play.state",
+          "value": "paused"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          }
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 2
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 2
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "晴天"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2
+          }
+        },
+        {
+          "op": "watch",
+          "itemId": "plugin.demo.a",
+          "ids": ["musicxx.song.name"]
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.play.state": 0,
+            "musicxx.song.name": 1
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.play.state",
+          "value": "stopped"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2
+          }
+        },
+        {
+          "op": "deactivate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.song.name": 0,
+            "musicxx.play.state": 0
+          }
+        }
+      ]
     }
   ]
 }

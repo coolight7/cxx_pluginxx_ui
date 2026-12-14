@@ -37,6 +37,7 @@ class ContentRegistration {
     this.subtitle = '',
     this.routes = const <String>[],
     this.inputs = const <String>[],
+    this.watched = const <String>[],
     this.order = 0,
     this.minIntervalMs = 0,
     this.seq = 0,
@@ -73,8 +74,28 @@ class ContentRegistration {
   /// 生成时要读的值 id（只有这些被订阅、也只有这些进 `context`）
   final List<String> inputs;
 
+  /// 只用于重画的订阅 id（不进请求的 `context`）
+  final List<String> watched;
+
   /// 旧名，等同 [inputs]
   List<String> get deps => inputs;
+
+  ContentRegistration copyWith({List<String>? watched}) {
+    return ContentRegistration(
+      slot: slot,
+      itemId: itemId,
+      plugin: plugin,
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      routes: routes,
+      inputs: inputs,
+      watched: watched ?? this.watched,
+      order: order,
+      minIntervalMs: minIntervalMs,
+      seq: seq,
+    );
+  }
 
   /// 排序权重（小者靠前）
   final int order;
@@ -769,17 +790,27 @@ class ContentHub {
     }
     final Set<String> only = ids.isNotEmpty ? ids : _onlyIdsOf(slot);
     final List<String> watched = _slotWatchedDeps.putIfAbsent(slot, () => <String>[]);
+    void addWatch(String id) {
+      // 作用域变量由作用域自己给（激活时就有了），插件变量要订阅广播；同一 id 只记一次
+      if (id.startsWith('scope:')) {
+        return;
+      }
+      if (watched.contains(id)) {
+        return;
+      }
+      _watchVariable(id, slot);
+      watched.add(id);
+    }
+
     for (final ContentRegistration reg in registered.values) {
       if (only.isNotEmpty && !only.contains(reg.itemId)) {
         continue;
       }
       for (final String input in reg.inputs) {
-        // 作用域变量由作用域自己给（激活时就有了），插件变量要订阅广播
-        if (input.startsWith('scope:')) {
-          continue;
-        }
-        _watchVariable(input, slot);
-        watched.add(input);
+        addWatch(input);
+      }
+      for (final String id in reg.watched) {
+        addWatch(id);
       }
     }
   }
@@ -821,16 +852,21 @@ class ContentHub {
   }
 
   void _onVariableChanged(String id) {
-    // 1) 先让绑定立刻拿到新值（用户马上看到数值 / 文案变了）
-    for (final MapEntry<String, List<SlotScope>> entry in _active.entries) {
-      final Set<String> inputs = _inputsOf(entry.key);
-      if (!inputs.contains(id)) {
+    for (final String slot in _active.keys.toList()) {
+      final bool isInput = _inputsOf(slot).contains(id);
+      final bool isWatched = !isInput && _watchedOf(slot).contains(id);
+      if (!isInput && !isWatched) {
         continue;
       }
-      _invalidateSlotMemo(entry.key);
-      _notifySlot(entry.key);
+      // 1) 先让绑定立刻拿到新值（用户马上看到数值 / 文案变了）
+      _invalidateSlotMemo(slot);
+      _notifySlot(slot);
+      if (!isInput) {
+        // 只重画：生成函数不读这个值，不用再问插件要新结构
+        continue;
+      }
       // 2) 再让插件有机会改结构（串行 + 只保留最新）
-      _requestSlot(entry.key);
+      _requestSlot(slot);
     }
   }
 
@@ -848,6 +884,72 @@ class ContentHub {
       out.addAll(reg.inputs);
     }
     return out;
+  }
+
+  /// 某个位置只用于重画的订阅 id（不进请求的 `context`）
+  Set<String> _watchedOf(String slot) {
+    final Set<String> out = <String>{};
+    final Map<String, ContentRegistration>? registered = _registry[slot];
+    if (null == registered) {
+      return out;
+    }
+    final Set<String> only = _onlyIdsOf(slot);
+    for (final ContentRegistration reg in registered.values) {
+      if (only.isNotEmpty && !only.contains(reg.itemId)) {
+        continue;
+      }
+      out.addAll(reg.watched);
+    }
+    return out;
+  }
+
+  /// 更新一条内容的“只重画”订阅 id（不触发重新生成）
+  ///
+  /// 内容里的 `broadcasts` 表会随生成结果变化，主程序算出新的集合后调这里；
+  /// 已激活的位置会按差集订阅 / 退订。返回 false 表示这条内容没注册。
+  bool setWatchedInputs(String slot, String itemId, List<String> ids) {
+    final ContentRegistration? reg = _registry[slot]?[itemId];
+    if (null == reg) {
+      return false;
+    }
+    if (_sameIds(reg.watched, ids)) {
+      return true;
+    }
+    final Set<String> only = _onlyIdsOf(slot);
+    if (_isActive(slot) && (only.isEmpty || only.contains(itemId))) {
+      final List<String> watched = _slotWatchedDeps.putIfAbsent(slot, () => <String>[]);
+      for (final String id in reg.watched) {
+        // 还在新集合里、或生成时仍要读（inputs）的 id 继续留着
+        if (id.startsWith('scope:') || ids.contains(id) || reg.inputs.contains(id)) {
+          continue;
+        }
+        _unwatchVariable(id, slot);
+        watched.remove(id);
+      }
+      for (final String id in ids) {
+        if (id.startsWith('scope:') ||
+            reg.watched.contains(id) ||
+            watched.contains(id)) {
+          continue;
+        }
+        _watchVariable(id, slot);
+        watched.add(id);
+      }
+    }
+    _registry[slot]![itemId] = reg.copyWith(watched: List<String>.of(ids));
+    return true;
+  }
+
+  static bool _sameIds(List<String> a, List<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // ---------- 请求 ----------
@@ -1152,9 +1254,15 @@ class ContentHub {
     SlotScope scope,
   ) {
     final Map<String, Object?> values = <String, Object?>{};
-    final List<String> inputs = reg?.inputs ?? const <String>[];
-    for (final String input in inputs) {
-      values[input] = variables.read(input, scope);
+    if (null == reg) {
+      return values;
+    }
+    // 生成时读的值和只用于重画的值都给出来：文档里的绑定可能引用任意一个
+    for (final String id in <String>[...reg.inputs, ...reg.watched]) {
+      if (values.containsKey(id)) {
+        continue;
+      }
+      values[id] = variables.read(id, scope);
     }
     return values;
   }
@@ -1228,6 +1336,21 @@ class ContentHub {
       () => <String, ContentRegistration>{},
     );
     final ContentRegistration? previous = map[reg.itemId];
+    // 重新注册时 watched 可能变了: 先退掉不再需要的订阅（输入仍保留的跳过）
+    if (null != previous && _isActive(reg.slot)) {
+      final List<String> watched =
+          _slotWatchedDeps.putIfAbsent(reg.slot, () => <String>[]);
+      for (final String id in previous.watched) {
+        if (id.startsWith('scope:') ||
+            reg.watched.contains(id) ||
+            previous.inputs.contains(id) ||
+            reg.inputs.contains(id)) {
+          continue;
+        }
+        _unwatchVariable(id, reg.slot);
+        watched.remove(id);
+      }
+    }
     map[reg.itemId] = reg;
     if (null != previous) {
       // 覆盖这一条：inputs / order 都换了，内容等下一次请求或推送

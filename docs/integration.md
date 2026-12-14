@@ -291,6 +291,17 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
   测试 / 夹具传 `autoPump: false`，推进假时钟后手动 `pump()`；
 - `force`（激活 / 显式 `slot.update`）不绕过这个间隔：只会让待发那一份在到点后一定发出。
 
+补充（2026-12）：**只重画的订阅 `watched`**
+
+- 文档里直接引用、但生成函数不读的值（例如只影响显示的播放状态、主题）放
+  `ContentRegistration.watched`：值变了只通知挂载点重画，**不**请求插件重新生成，也不进
+  请求的 `context`；
+- `inputs` 与 `watched` 都会在渲染时参与绑定求值，区别只在"值变了要不要重新问插件"；
+- 内容里的 `broadcasts` 表会随生成结果变化，主程序算出新的集合后调
+  `ContentRuntime::setWatchedInputs(slot, itemId, ids)` / `ContentHub.setWatchedInputs`：
+  已激活的位置按差集订阅 / 退订，返回 false 表示这条内容没注册；
+- 两个集合都按 id 去重：同一个 id 既在 `inputs` 又在 `watched` 时只订阅一次，退订也只退一次。
+
 ---
 
 ## 3. 插件框架接入（转发方，不渲染）
