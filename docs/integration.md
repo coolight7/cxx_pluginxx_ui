@@ -137,6 +137,23 @@ for (const auto& w : report.warnings) { log(w); }
 解析不会让整份描述失效：未知组件（`known == false`，客户端显示 `fallback` 或跳过）、未知字段、
 未知枚举值、超限内容都各自降级处理。**不要因为一条 warning 就把整页丢掉。**
 
+### 2.3.1 解析前先把值位置换成当前值
+
+插件给的是 JSON 骨架，`{"var": …}` / 字符串插值 / `$bind` 要客户端在解析前换一次
+（写法与语法见 `docs/ui-schema.md` 的“值位置”与“属性表达式”）：
+
+| 步骤 | C++ | Dart |
+|---|---|---|
+| 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values)`：纯 JSON 变换 |
+| 2. `{"var": …}` 与 `{id}` 插值 | `applyValues(raw, context, table, report)` | `bindVariables(raw, values)` |
+| 3. 解析 | `parseDocument` | `parseDocument` |
+
+- 顺序固定：先 `$bind` 再 `var` / 插值 —— 绑定的 `default` 里可以写 `{"var": …}`，
+  由第二步换成真正的值；
+- `$bind` 返回的 `refs` 是表达式引用的名字，`follow: false` 的也在里面（只是不参与
+  “因它触发重算”）；缺值的名字在 `missing` 里，跟 `var` 的 `missing` 一起记日志；
+- 能力段 `values.bind` 为假时不要求值，只铺 `default`（`applyBinds(..., enabled: false)`）。
+
 ### 2.4 适配
 
 ```cpp

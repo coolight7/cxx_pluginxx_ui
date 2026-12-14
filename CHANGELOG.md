@@ -10,6 +10,10 @@
   主程序实现 `ContentVariableReader`（取值与订阅）、`ContentPipeline`（结果 → 文档，
   默认实现 `DefaultContentPipeline`）与 `Options::send`（让插件生成内容）。
 - **`ExprValue::toJson()`**：`fromJson` 的反向，作用域值取出来要求变成 JSON 时用。
+- **Dart 侧 `$bind` 求值**（新增 `dart/lib/src/expr.dart` 与 `applyBinds`）：表达式语法 /
+  求值规则与 C++ 的 `expr.h` 一致，两端跑同一份 `fixtures/bind-expr.json`；
+  `applyBinds(raw, values, {enabled})` 是纯 JSON 变换，返回 `value` / `missing` / `refs` /
+  `problems`（先 `applyBinds` 再 `bindVariables`，`default` 里的 `{"var": …}` 由后者换值）。
 
 - **值位置统一成一层**（新增 `value.h` / `value.cpp`、`scope.h` / `scope.cpp`）：
   - 一个值位置只能写一种写法：字面量 / `{"var": "<id>"}` / `$bind` / 字符串插值 /

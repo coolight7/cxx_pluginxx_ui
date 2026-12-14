@@ -1,8 +1,9 @@
-// 变量绑定（`{"var": …}` 与字符串里的 `{变量 id}`）
+// 变量绑定（`{"var": …}` 与字符串里的 `{变量 id}`）与属性表达式（`{"$bind": …}`）
 //
 // 绑定是**纯 JSON 变换**：在解析（parse）之前做一次，解析 / 适配 / 纯文本 / 检查
 // 都不需要认识变量。每帧才变的值不走这里，用值表达式（value_runtime.dart）。
 import 'client.dart';
+import 'expr.dart';
 import 'model.dart' show TextValue, stringifyValue, uiHostNamespace;
 import 'value_runtime.dart' show UiValueKinds;
 
@@ -292,4 +293,192 @@ TextValue bindTextValue(
     args: boundArgs ?? value.args,
     expr: value.expr,
   );
+}
+
+/* ==================== 属性表达式（$bind） ==================== */
+
+/// `$bind` 求值的结果
+class ApplyBindsResult {
+  const ApplyBindsResult({
+    required this.value,
+    this.missing = const <String>[],
+    this.refs = const <String>[],
+    this.problems = const <String>[],
+  });
+
+  /// 求值后的 JSON（写法认不出 / 客户端不支持时是 `default` 或 null）
+  final Object? value;
+
+  /// 表达式引用了、但 [values] 里没有的名字（同一份内容里去重）
+  final List<String> missing;
+
+  /// 表达式引用的顶层名字（按出现顺序去重；`follow: false` 的也在这里）
+  final List<String> refs;
+
+  /// 写法或语法上的问题（给日志用，不影响其它位置）
+  final List<String> problems;
+
+  bool get hasMissing => missing.isNotEmpty;
+
+  bool get hasProblems => problems.isNotEmpty;
+}
+
+/// 把 `{"$bind": …}` 换成表达式的值
+///
+/// 与 [bindVariables] 一样是纯 JSON 变换，在解析（parse）之前做一次。建议顺序：
+/// 先 [applyBinds] 再 [bindVariables] —— 绑定的 `default` 里可以写 `{"var": …}`，
+/// 由后一步换成真正的值。
+///
+/// 写法（与 C++ 侧 `parse.cpp` 的 `bindingOf` 一致）：
+/// - `{"$bind": "<表达式>"}`：最简写法；
+/// - `{"$bind": {"expr": "…", "default": …, "follow": false}}`：`default` 是求值
+///   失败或取不到值时的字面量（旧键 `fallback` 仍能读），`follow` 表示这条绑定
+///   引用到的名字要不要触发重算（只影响调用方订阅，不影响取值）。
+///
+/// [enabled] 为假（客户端能力段没声明支持 `$bind`）时只铺 `default`，不求值；
+/// 表达式语法错时同样用 `default`，并记一条 [ApplyBindsResult.problems]。
+///
+/// 作用域里的名字（`args` / `data` / 作用域变量）由调用方并进 [values]。
+ApplyBindsResult applyBinds(
+  Object? raw,
+  Map<String, Object?> values, {
+  bool enabled = true,
+}) {
+  final _BindWalk walk = _BindWalk(values, enabled);
+  final Object? value = walk.walk(raw);
+  return ApplyBindsResult(
+    value: value,
+    missing: walk.missing,
+    refs: walk.refs,
+    problems: walk.problems,
+  );
+}
+
+/// 一条 `$bind` 的写法
+class _BindSpec {
+  String expr = '';
+
+  /// 旧写法：内联广播 id（表达式里叫 `payload`）
+  String src = '';
+  Object? fallback;
+  bool hasFallback = false;
+  bool follow = true;
+}
+
+class _BindWalk {
+  _BindWalk(this._values, this._enabled);
+
+  final Map<String, Object?> _values;
+  final bool _enabled;
+  final List<String> missing = <String>[];
+  final List<String> refs = <String>[];
+  final List<String> problems = <String>[];
+
+  Object? walk(Object? raw) {
+    if (raw is List) {
+      return <Object?>[for (final Object? item in raw) walk(item)];
+    }
+    if (raw is! Map) {
+      return raw;
+    }
+    final Object? bind = raw[r'$bind'];
+    if (raw.containsKey(r'$bind')) {
+      return _resolve(bind);
+    }
+    // 值表达式节点（含 `kind`）：原样保留，由值运行时每帧求值
+    final Object? kind = raw['kind'];
+    if (kind is String && UiValueKinds.all.contains(kind)) {
+      return raw;
+    }
+    // 客户端块里“不参与构建期求值”的字段
+    final ClientBlockMeta? clientMeta = installedClientDefinition?.metaOf(
+      kind is String ? kind : '',
+    );
+    final List<String> noBindFields =
+        clientMeta?.noBindFields ?? const <String>[];
+    final Map<String, Object?> out = <String, Object?>{};
+    for (final MapEntry<Object?, Object?> entry in raw.entries) {
+      final String key = '${entry.key}';
+      out[key] = noBindFields.contains(key) ? entry.value : walk(entry.value);
+    }
+    return out;
+  }
+
+  /// 求一条绑定：[spec] 是 `$bind` 里的内容
+  Object? _resolve(Object? spec) {
+    final _BindSpec parsed = _BindSpec();
+    if (!_specOf(spec, parsed)) {
+      return null;
+    }
+    final Object? fallback = parsed.hasFallback ? parsed.fallback : null;
+    if (!_enabled) {
+      return fallback;
+    }
+    final UiExpr expr = UiExpr.parse(
+      parsed.expr,
+      onError: (String error) {
+        problems.add('绑定的表达式有误：$error');
+      },
+    );
+    if (!expr.valid) {
+      return fallback;
+    }
+    final Map<String, Object?> vars = <String, Object?>{..._values};
+    if (parsed.src.isNotEmpty) {
+      // 旧写法：表达式里用 `payload` 拿这条广播的当前值
+      vars['payload'] = _values[parsed.src];
+    }
+    for (final String name in expr.rootNames) {
+      if (!refs.contains(name)) {
+        refs.add(name);
+      }
+      if (!vars.containsKey(name) && !missing.contains(name)) {
+        missing.add(name);
+      }
+    }
+    final UiExprValue value = expr.eval(vars);
+    if (value.isNull) {
+      return fallback;
+    }
+    return value.toJson();
+  }
+
+  /// 读 `$bind` 里的内容；写法认不出时记一条问题并返回 false
+  bool _specOf(Object? spec, _BindSpec out) {
+    if (spec is String) {
+      out.expr = spec;
+      return true;
+    }
+    if (spec is! Map) {
+      problems.add(r'$bind 只能是表达式字符串或对象，已忽略');
+      return false;
+    }
+    final Object? expr = spec['expr'];
+    if (expr is String) {
+      out.expr = expr;
+    }
+    final Object? src = spec['src'];
+    if (src is String) {
+      out.src = src;
+    }
+    if (spec.containsKey('default')) {
+      out.fallback = spec['default'];
+      out.hasFallback = true;
+    } else if (spec.containsKey('fallback')) {
+      // 旧键：只作为读别名
+      out.fallback = spec['fallback'];
+      out.hasFallback = true;
+    }
+    final Object? follow = spec['follow'];
+    if (follow is bool) {
+      out.follow = follow;
+    } else if (null != follow) {
+      problems.add(r'$bind 的 follow 只能是布尔值，按 true 处理');
+    }
+    if (out.expr.isEmpty && out.src.isEmpty) {
+      problems.add(r'$bind 对象里没有 expr，已忽略');
+      return false;
+    }
+    return true;
+  }
 }

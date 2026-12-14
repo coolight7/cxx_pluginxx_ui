@@ -1,0 +1,248 @@
+{
+  "comment": "绑定表达式（{\"$bind\": \"…\"}）的解析与求值用例：C++ 的 tests/test_expr.cpp 与 Dart 的 test/bind_expr_test.dart 跑同一份。加用例时先改这里，两边一起过。变量 values 是表达式里可直接用的名字；value 是期望结果（写成 JSON，数字按数值比），error 为真表示语法错。",
+  "cases": [
+    {
+      "name": "数字与优先级",
+      "expr": "1 + 2 * 3",
+      "value": 7
+    },
+    {
+      "name": "括号改变优先级",
+      "expr": "(1 + 2) * 3",
+      "value": 9
+    },
+    {
+      "name": "取负与取反",
+      "expr": "-3 + 1",
+      "value": -2
+    },
+    {
+      "name": "除零给空值",
+      "expr": "1 / 0",
+      "value": null
+    },
+    {
+      "name": "余数",
+      "expr": "7 % 4",
+      "value": 3
+    },
+    {
+      "name": "文本拼接",
+      "expr": "\"共 \" + 3 + \" 首\"",
+      "value": "共 3 首"
+    },
+    {
+      "name": "数字与文本相加按文本",
+      "expr": "1 + \"2\"",
+      "value": "12"
+    },
+    {
+      "name": "读变量",
+      "expr": "song.name",
+      "vars": {
+        "song": {
+          "name": "夜曲",
+          "artist": "周杰伦"
+        }
+      },
+      "value": "夜曲"
+    },
+    {
+      "name": "变量拼文本",
+      "expr": "song.name + \" - \" + song.artist",
+      "vars": {
+        "song": {
+          "name": "夜曲",
+          "artist": "周杰伦"
+        }
+      },
+      "value": "夜曲 - 周杰伦"
+    },
+    {
+      "name": "取不到的名字给空",
+      "expr": "missing.name",
+      "value": null
+    },
+    {
+      "name": "数组按下标取",
+      "expr": "items[1].name",
+      "vars": {
+        "items": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "value": "b"
+    },
+    {
+      "name": "下标越界给空",
+      "expr": "items[9]",
+      "vars": {
+        "items": [
+          1,
+          2
+        ]
+      },
+      "value": null
+    },
+    {
+      "name": "对象按文本下标取",
+      "expr": "map[\"b\"]",
+      "vars": {
+        "map": {
+          "b": 2
+        }
+      },
+      "value": 2
+    },
+    {
+      "name": "相等与不等",
+      "expr": "a == 1 && b != 2",
+      "vars": {
+        "a": 1,
+        "b": 3
+      },
+      "value": true
+    },
+    {
+      "name": "空值只等于空值",
+      "expr": "a == null && b != null",
+      "vars": {
+        "b": 1
+      },
+      "value": true
+    },
+    {
+      "name": "不同类型不相等",
+      "expr": "a == b",
+      "vars": {
+        "a": 1,
+        "b": "1"
+      },
+      "value": false
+    },
+    {
+      "name": "数字比较",
+      "expr": "a >= 2 && a < 3",
+      "vars": {
+        "a": 2
+      },
+      "value": true
+    },
+    {
+      "name": "文本比较",
+      "expr": "\"abc\" < \"abd\"",
+      "value": true
+    },
+    {
+      "name": "真值判定",
+      "expr": "!empty && !zero && yes",
+      "vars": {
+        "empty": "",
+        "zero": 0,
+        "yes": [
+          1
+        ]
+      },
+      "value": true
+    },
+    {
+      "name": "或运算短路",
+      "expr": "yes || boom.x",
+      "vars": {
+        "yes": true
+      },
+      "value": true
+    },
+    {
+      "name": "len 按字节数",
+      "expr": "len(text)",
+      "vars": {
+        "text": "abcd"
+      },
+      "value": 4
+    },
+    {
+      "name": "lookup 按键找一项",
+      "expr": "lookup(list, \"id\", 2).name",
+      "vars": {
+        "list": [
+          {
+            "id": 1,
+            "name": "一"
+          },
+          {
+            "id": 2,
+            "name": "二"
+          }
+        ]
+      },
+      "value": "二"
+    },
+    {
+      "name": "coalesce 取第一个有值的",
+      "expr": "coalesce(a, b, \"默认\")",
+      "vars": {
+        "b": 5
+      },
+      "value": 5
+    },
+    {
+      "name": "str 把数字变文本",
+      "expr": "str(3) + \" 首\"",
+      "value": "3 首"
+    },
+    {
+      "name": "num 把文本变数字",
+      "expr": "num(\"12\") + 1",
+      "value": 13
+    },
+    {
+      "name": "num 遇到非数字给零",
+      "expr": "num(\"x\")",
+      "value": 0
+    },
+    {
+      "name": "contains 找子串",
+      "expr": "contains(text, \"夜\")",
+      "vars": {
+        "text": "夜曲"
+      },
+      "value": true
+    },
+    {
+      "name": "has 看有没有这个成员",
+      "expr": "has(song, \"name\") && !has(song, \"nope\")",
+      "vars": {
+        "song": {
+          "name": "夜曲"
+        }
+      },
+      "value": true
+    },
+    {
+      "name": "转义写在字符串里",
+      "expr": "\"a\\tb\\u0043\"",
+      "value": "a\tbC"
+    },
+    {
+      "name": "多余字符算语法错",
+      "expr": "1 +",
+      "error": true
+    },
+    {
+      "name": "括号没闭合算语法错",
+      "expr": "(1 + 2",
+      "error": true
+    },
+    {
+      "name": "认不出的字符算语法错",
+      "expr": "a @ b",
+      "error": true
+    }
+  ]
+}

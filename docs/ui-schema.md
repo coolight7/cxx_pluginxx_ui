@@ -63,6 +63,24 @@
 
 变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `inputs`）才会被订阅，也只有它们进 `context`。
 
+### 属性表达式（`$bind`）
+
+第五种写法写在**属性上**：`$bind` 求值一次，结果写回该属性（可以是数字 / 文本 / 布尔 /
+数组 / 对象）。它与上面四种不重叠：那四种是值位置本身，`$bind` 是“这个属性由表达式算”。
+
+```jsonc
+{ "text": { "$bind": "song.name + \" - \" + song.artist" } }
+{ "visible": { "$bind": { "expr": "count != 0", "default": false, "follow": false } } }
+```
+
+- 表达式只读名字（广播值 + 作用域三段 `args` / `data` / `values`），不访问文件、环境变量或网络；
+- 语法与函数见 `include/pluginxx/ui/expr.h`：四则、比较、逻辑、取成员与下标，函数有
+  `len` / `lookup` / `coalesce` / `str` / `num` / `contains` / `has`；Dart 侧是同一套（`src/expr.dart`），
+  两端跑同一份夹具 `fixtures/bind-expr.json`；
+- `default` 是求值失败或取不到值时的字面量（旧键 `fallback` 仍能读）；
+- `follow: false` 只表示“这条绑定引用的名字变化时不必因为我重算”，取值不冻结；
+- 客户端能力段 `values.bind` 为假时只铺 `default`，不求值。
+
 ### 作用域与表达式里的名字
 
 一份界面的作用域（`pluginxx::ui::UiScope`）给表达式三段固定名字，与 `scope:` 前缀一一对应：

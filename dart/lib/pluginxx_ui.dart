@@ -7,6 +7,7 @@
 /// - [adaptDocument] / [adaptBlocks] / [adaptItem]：模型 + 能力 → 客户端可渲染的模型
 /// - [plainText] / [plainTextItem] / [plainTextDocument]：模型 → 纯文本（日志 / 降级）
 /// - [bindVariables] / [bindText] / [bindTextValue]：变量绑定（`{"var": …}` 与 `{…}` 插值）
+/// - [applyBinds] / [UiExpr]：属性表达式（`{"$bind": …}`）的求值
 /// - [resolveTextValue]：文本取值 → 屏幕上的文本
 /// - [resolveSize] / [resolveEdges] / [sizeInCells]：尺寸与边距换算
 /// - [valueVar] / [valueText] / [valueBind] / [valueNode]：值位置的快捷构造（JSON 形态，
@@ -30,6 +31,7 @@ export 'src/bind.dart';
 export 'src/capabilities.dart';
 export 'src/client.dart';
 export 'src/content_hub.dart';
+export 'src/expr.dart';
 export 'src/gen/adapt_rules.g.dart';
 export 'src/gen/blocks.g.dart';
 export 'src/gen/kit.g.dart';
