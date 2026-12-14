@@ -2,6 +2,9 @@
 
 ## 0.2.0（未发布）
 
+- **扩展 kit 生成脚本共用一份**（新增 `tools/gen_ui_kit.ps1`）：调用方只给扩展 kit 定义、
+  客户端块定义、前缀 / 命名空间与各产物目录，生成器调用、临时目录与文件摆放（文档名用连字符）
+  都收在这里；客户端仓库的 `gen_ui_kit.ps1` 只剩参数与调用。
 - **渲染返回共享文档**：`ContentRuntime::render(entry, handle)` 改成返回
   `std::shared_ptr<const Document>`（按 `rev` 与值指纹记忆化，同一份输入返回同一个对象，
   调用方可以拿指针比“变没变”）；新增 `render(entry, const UiScope* scope)` 让主程序按内容
