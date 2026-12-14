@@ -233,6 +233,11 @@ void main() {
                   hub.renderDocument(view, entry.value);
                 }
               }
+            case 'unregister':
+              final String itemId = step['itemId']! as String;
+              await transport.deliver(
+                ContentUnregistered(slot: slotOf[itemId]!, itemId: itemId),
+              );
             case 'value':
               variables.change(step['id']! as String, step['value']);
               await Future<void>.delayed(Duration.zero);

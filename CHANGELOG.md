@@ -15,6 +15,8 @@
 - **只重画的订阅**（`ContentRegistration.watched` / `setWatchedInputs`）：文档直接引用、
   生成函数不读的值放这里。值变了只通知挂载点重画，不进请求的 `context`、不重新生成；
   渲染时这些值照常参与绑定求值。内容里的 `broadcasts` 表变了，主程序按差集订阅 / 退订。
+- **注销内容退掉只有它需要的订阅**：`applyChange(Unregistered)` 会把这一份的 `inputs` /
+  `watched` 里没人再用的 id 退订（同一位置其他内容还要用的保留），注销后不再收值变化。
 - **`ExprValue::toJson()`**：`fromJson` 的反向，作用域值取出来要求变成 JSON 时用。
 - **Dart 侧 `$bind` 求值**（新增 `dart/lib/src/expr.dart` 与 `applyBinds`）：表达式语法 /
   求值规则与 C++ 的 `expr.h` 一致，两端跑同一份 `fixtures/bind-expr.json`；

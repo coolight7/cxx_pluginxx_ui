@@ -822,6 +822,33 @@ class ContentHub {
     }
   }
 
+  /// 注销一条内容后，把只有它需要的订阅退掉（同一位置的其他内容还要用的保留）
+  void _releaseUnusedWatches(String slot) {
+    final List<String>? watched = _slotWatchedDeps[slot];
+    if (null == watched) {
+      return;
+    }
+    final Map<String, ContentRegistration>? registered = _registry[slot];
+    for (final String id in List<String>.of(watched)) {
+      bool stillUsed = false;
+      for (final ContentRegistration reg
+          in registered?.values ?? const <ContentRegistration>[]) {
+        if (reg.inputs.contains(id) || reg.watched.contains(id)) {
+          stillUsed = true;
+          break;
+        }
+      }
+      if (stillUsed) {
+        continue;
+      }
+      _unwatchVariable(id, slot);
+      watched.remove(id);
+    }
+    if (watched.isEmpty) {
+      _slotWatchedDeps.remove(slot);
+    }
+  }
+
   void _watchVariable(String id, String slot) {
     final int count = (_watchCount[id] ?? 0) + 1;
     _watchCount[id] = count;
@@ -1304,6 +1331,8 @@ class ContentHub {
         _cache[slot]?.remove(itemId);
         _rendered.remove(itemId);
         _inflight.remove(itemId);
+        // 这一份不再生成了：只它需要的值不再订阅
+        _releaseUnusedWatches(slot);
         _notifySlot(slot);
       case ContentResultChange():
         _applyResult(change);

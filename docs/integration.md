@@ -300,7 +300,9 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 内容里的 `broadcasts` 表会随生成结果变化，主程序算出新的集合后调
   `ContentRuntime::setWatchedInputs(slot, itemId, ids)` / `ContentHub.setWatchedInputs`：
   已激活的位置按差集订阅 / 退订，返回 false 表示这条内容没注册；
-- 两个集合都按 id 去重：同一个 id 既在 `inputs` 又在 `watched` 时只订阅一次，退订也只退一次。
+- 两个集合都按 id 去重：同一个 id 既在 `inputs` 又在 `watched` 时只订阅一次，退订也只退一次；
+- 注销一条内容（`ContentUnregistered`）会退掉只有它需要的订阅，同一位置其他内容还要用的
+  值继续订阅。
 
 ---
 

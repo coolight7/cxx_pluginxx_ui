@@ -754,6 +754,11 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                         fixture.runtime.render(entry, handle);
                     }
                 }
+            } else if (op == "unregister") {
+                const std::string itemId = step["itemId"].get<std::string>();
+                fixture.runtime.applyChange(
+                    ContentChange::unregistered(slotOf[itemId], itemId)
+                );
             } else if (op == "value") {
                 const std::string id = step["id"].get<std::string>();
                 fixture.variables.values[id] = step["value"];

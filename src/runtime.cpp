@@ -547,6 +547,38 @@ struct ContentRuntime::Impl {
         }
     }
 
+    /// 注销一条内容后，把只有它需要的订阅退掉（同一位置的其他内容还要用的保留）
+    void releaseUnusedWatches(std::string_view slot) {
+        const auto it = slotWatched.find(std::string(slot));
+        if (it == slotWatched.end()) {
+            return;
+        }
+        const auto* map  = registrationsOn(slot);
+        auto&       list = it->second;
+        for (auto idIt = list.begin(); idIt != list.end();) {
+            const std::string id      = *idIt;
+            bool              stillUsed = false;
+            if (map != nullptr) {
+                for (const auto& [_, reg] : *map) {
+                    if (std::find(reg.inputs.begin(), reg.inputs.end(), id) != reg.inputs.end() ||
+                        std::find(reg.watched.begin(), reg.watched.end(), id) != reg.watched.end()) {
+                        stillUsed = true;
+                        break;
+                    }
+                }
+            }
+            if (stillUsed) {
+                ++idIt;
+                continue;
+            }
+            unwatchVariable(id);
+            idIt = list.erase(idIt);
+        }
+        if (list.empty()) {
+            slotWatched.erase(it);
+        }
+    }
+
     // ---------- 请求 ----------
 
     bool shouldRequest(const ContentRegistration& reg) const {
@@ -1277,6 +1309,8 @@ void ContentRuntime::applyChange(const ContentChange& change) {
             }
             impl_->rendered.erase(change.itemId);
             impl_->inflight.erase(change.itemId);
+            // 这一份不再生成了: 只它需要的值不再订阅
+            impl_->releaseUnusedWatches(change.slot);
             impl_->notifySlot(change.slot);
             break;
         }

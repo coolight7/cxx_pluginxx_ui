@@ -613,6 +613,76 @@
           }
         }
       ]
+    },
+    {
+      "name": "注销一条内容退掉只有它需要的订阅",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲",
+        "musicxx.play.state": "playing"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "watched": ["musicxx.play.state"],
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "inputs": ["musicxx.play.state"],
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1,
+            "plugin.demo.b": 1
+          },
+          "watchCount": {
+            "musicxx.song.name": 1,
+            "musicxx.play.state": 1
+          }
+        },
+        {
+          "op": "unregister",
+          "itemId": "plugin.demo.a"
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.song.name": 0,
+            "musicxx.play.state": 1
+          },
+          "contents": {
+            "musicxx.ui.panel": ["plugin.demo.b"]
+          }
+        },
+        {
+          "op": "unregister",
+          "itemId": "plugin.demo.b"
+        },
+        {
+          "op": "expect",
+          "watchCount": {
+            "musicxx.play.state": 0
+          }
+        }
+      ]
     }
   ]
 }
