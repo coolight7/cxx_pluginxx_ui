@@ -343,6 +343,12 @@ public:
     /// 已缓存的结果条数（自省 / 测试用）
     std::size_t cachedEntryCount() const;
 
+    /// 某条内容最近一次结果引用到的值（`itemId` 必须是全名）
+    ///
+    /// 结果写进缓存后自动算；还没结果 / 已注销 / 插件已卸载时返回空指针。
+    /// 指针在下一次 `applyChange` 之前有效。
+    const ValueRefs* refsOf(std::string_view itemId) const;
+
     /// 某条内容一共请求过几次
     std::uint32_t requestCount(std::string_view itemId) const;
 

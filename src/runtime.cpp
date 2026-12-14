@@ -1168,6 +1168,11 @@ std::size_t ContentRuntime::cachedEntryCount() const {
     return count;
 }
 
+const ValueRefs* ContentRuntime::refsOf(std::string_view itemId) const {
+    const auto it = impl_->refs.find(std::string(itemId));
+    return it == impl_->refs.end() ? nullptr : &it->second;
+}
+
 std::uint32_t ContentRuntime::requestCount(std::string_view itemId) const {
     const auto it = impl_->requestCounts.find(std::string(itemId));
     return it == impl_->requestCounts.end() ? 0 : it->second;

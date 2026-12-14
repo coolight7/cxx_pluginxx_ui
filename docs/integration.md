@@ -314,7 +314,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 值变化由主程序调 `notifyVariableChanged(id)`（Dart 由 `VariableReader.watch` 的回调触发）：
   引用到它的内容被标脏，`render` / `renderDocument` 下一次才重读值并重算；没脏、版本与作用域
   都没变时直接返回上一份文档，不读值也不做指纹；
-- 只有真正引用该值的内容会重新解析：同一个槽位上没引用它的内容沿用记忆化（夹具里有用例）；
+- 只有真正引用该值的内容会重新解析：同一个插槽上没引用它的内容沿用记忆化（夹具里有用例）；
 - 订阅 / 退订按批交给取值方：`ContentVariableReader::watchMany` / `unwatchMany` 默认逐个调
   `watch` / `unwatch`，实现方可以一次处理（例如只重建一次需求）；
 - C++ 的 `ContentEntry` 不再存 `bytes`（只为它把整份 JSON 序列化一遍不划算）；Dart 的
@@ -323,7 +323,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 补充（2026-12）：**两端共同部分与差异**
 
 - 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/
-  脏标记 / 槽位形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护；
+  脏标记 / 插槽形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护；
 - 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
   `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
 - 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动、`valuesOf`、

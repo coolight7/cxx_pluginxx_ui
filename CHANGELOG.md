@@ -2,12 +2,22 @@
 
 ## 0.2.0（未发布）
 
+- **文档求值与动画判定**：
+  - 新增 `hasValuePositions(node)` / `applyDocumentValues(raw, context, table, report)`：
+    没有值位置时原文原样返回（保留字段顺序与未知字段），有值位置时求值并去掉顶层的
+    `broadcasts` / `vars`（旧键）；
+  - 新增 `runsAnimation(node)` / `runsAnimation(document)`：界面里有没有随时间变化的内容
+    （每帧值节点、`Spinner.active`、`Collapse.loading`）；
+  - `DefaultContentPipeline` 改走 `applyDocumentValues`，并留下求值后的 JSON 文本
+    （`resolvedText()`）与调用次数（`calls()`）；构造函数新增可选的告警出口（逐条收到求值告警）；
+  - 新增 `ContentRuntime::refsOf(itemId)`：某条内容最近一次结果引用到的值（主程序据此
+    拼远端需求）；
 - **运行时记忆化与值变化处理**：
   - 记忆化键含作用域（`args` / `data` / `values`）：同一份内容换了作用域会重新求值，
     不会被上一份文档顶上；
   - 值变化改为脏标记：`notifyVariableChanged` 给引用到它的内容标脏，`render` /
     `renderDocument` 在“没脏、版本与作用域都没变”时直接返回上一份文档，不重读值；
-    同一个槽位上没引用该值的内容不会被重新解析（Dart 侧原来整槽清记忆化的做法同时去掉）；
+    同一个插槽上没引用该值的内容不会被重新解析（Dart 侧原来整插槽清记忆化的做法同时去掉）；
   - 订阅 / 退订按批交给取值方：新增 `ContentVariableReader::watchMany` / `unwatchMany`
     （默认逐个调 `watch` / `unwatch`）；
   - C++ 的 `ContentEntry` 去掉 `bytes`（不再为字节数把整份结果序列化一遍；Dart 保留 `bytes`）；

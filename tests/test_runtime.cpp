@@ -5,6 +5,7 @@
 
 #include <utilxx_base/json.h>
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string>
@@ -1171,4 +1172,39 @@ PLUGINXX_UI_TEST(默认管线留下求值文本与调用次数) {
     const Json warnValues = Json::object();
     (void)pipeline.render(warned, warnValues, nullptr, &missing);
     PLUGINXX_UI_CHECK(!logged.empty(), "表达式里的 local 给出告警");
+}
+
+PLUGINXX_UI_TEST(结果引用集可以从运行时取回) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(
+        ContentChange::registered(registrationOf("panel", "demo", "card", {}))
+    );
+    f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    PLUGINXX_UI_CHECK(f.runtime.refsOf("plugin.demo.card") == nullptr, "还没结果时没有引用集");
+
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(
+            R"({"broadcasts":{"a":"plugin.demo.a"},)"
+            R"("blocks":[{"kind":"Text","text":{"$bind":"a"}}]})"
+        )
+    ));
+    const auto* refs = f.runtime.refsOf("plugin.demo.card");
+    PLUGINXX_UI_CHECK(refs != nullptr, "结果写进缓存后有引用集");
+    if (refs != nullptr) {
+        PLUGINXX_UI_CHECK(
+            std::find(refs->all.begin(), refs->all.end(), "plugin.demo.a") != refs->all.end(),
+            "all 里有引用到的广播"
+        );
+        PLUGINXX_UI_CHECK(
+            std::find(refs->live.begin(), refs->live.end(), "plugin.demo.a") != refs->live.end(),
+            "live 里有 follow 的引用"
+        );
+    }
+
+    f.runtime.applyChange(ContentChange::unregistered("panel", "plugin.demo.card"));
+    PLUGINXX_UI_CHECK(f.runtime.refsOf("plugin.demo.card") == nullptr, "注销后没有引用集");
 }
