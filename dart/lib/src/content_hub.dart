@@ -414,12 +414,27 @@ class ContentHub {
     required this.transport,
     ContentPipeline? pipeline,
     this.maxNesting = 4,
+    this.autoPump = true,
+    int Function()? now,
     void Function(String message)? log,
   }) : pipeline = pipeline ?? const DefaultContentPipeline(),
+       _now = now ?? _defaultNow,
        _log = log {
     _subscription = transport.changes.listen(applyChange);
     slots.addListener(_onSlotsChanged);
   }
+
+  /// 到点自动 `pump`（用 `Timer`）；测试与夹具传 `false`，手动推进时钟后调 [pump]
+  final bool autoPump;
+
+  /// 单调毫秒时钟（测试可换成假时钟）
+  final int Function() _now;
+
+  static final Stopwatch _clock = Stopwatch()..start();
+
+  static int _defaultNow() => _clock.elapsedMilliseconds;
+
+  Timer? _dueTimer;
 
   final SlotCatalogue slots;
   final VariableReader variables;
@@ -840,9 +855,85 @@ class ContentHub {
   /// 显式要求刷新（插件调 `<客户端>.ui.slot.update`，或客户端自己要重取）
   ///
   /// [ids] 是**内容全名**（`plugin.<插件 id>.<短 id>`）：不传 = 这个槽位上本插件的全部内容。
-  /// 显式的刷新**总会发**（即使 context 与上一次相同），不受"同一份 context 不重复请求"限制。
+  /// 显式的刷新**总会发**（即使 context 与上一次相同），不受"同一份 context 不重复请求"限制；
+  /// 但仍受注册里的 `minIntervalMs` 限制，没到点只记待发，等 [pump]。
   void requestUpdate(String slot, [List<String>? ids, String? plugin]) {
     _requestSlot(slot, ids: ids, plugin: plugin, force: true);
+  }
+
+  /// 把到期的待发请求发出去（`autoPump` 为真时由内部 `Timer` 调；测试可手动调）
+  void pump() {
+    if (_disposed) {
+      return;
+    }
+    final int now = _now();
+    final List<String> due = <String>[
+      for (final MapEntry<String, _InFlight> entry in _inflight.entries)
+        if (!entry.value.running &&
+            null != entry.value.dueAt &&
+            now >= entry.value.dueAt!)
+          entry.key,
+    ];
+    for (final String itemId in due) {
+      final _InFlight? state = _inflight[itemId];
+      if (null == state) {
+        continue;
+      }
+      state.dueAt = null;
+      if (null == state.pending) {
+        continue;
+      }
+      final ContentRegistration? reg = _registrationOfItem(itemId);
+      if (null == reg) {
+        state.pending = null;
+        state.pendingForce = false;
+        continue;
+      }
+      _requestOne(reg, force: state.pendingForce);
+    }
+    _scheduleDue();
+  }
+
+  /// 距离下一次待发请求还有多少毫秒（null = 没有待发）
+  int? get nextDueInMs {
+    final int now = _now();
+    int? best;
+    for (final _InFlight state in _inflight.values) {
+      if (state.running || null == state.dueAt) {
+        continue;
+      }
+      final int left = state.dueAt! - now;
+      if (null == best || left < best) {
+        best = left;
+      }
+    }
+    return best;
+  }
+
+  void _scheduleDue() {
+    if (!autoPump || _disposed) {
+      return;
+    }
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    final int? left = nextDueInMs;
+    if (null == left) {
+      return;
+    }
+    _dueTimer = Timer(Duration(milliseconds: left < 0 ? 0 : left), () {
+      _dueTimer = null;
+      pump();
+    });
+  }
+
+  ContentRegistration? _registrationOfItem(String itemId) {
+    for (final Map<String, ContentRegistration> slot in _registry.values) {
+      final ContentRegistration? reg = slot[itemId];
+      if (null != reg) {
+        return reg;
+      }
+    }
+    return null;
   }
 
   void _requestSlot(
@@ -916,6 +1007,16 @@ class ContentHub {
     if (!force && _sameContext(state.last, context)) {
       return;
     }
+    // 最短间隔：没到点就只记待发，到点由 pump 发
+    if (reg.minIntervalMs > 0 &&
+        null != state.last &&
+        _now() - state.lastSentAt < reg.minIntervalMs) {
+      state.pending = context;
+      state.pendingForce = force || state.pendingForce;
+      state.dueAt = state.lastSentAt + reg.minIntervalMs;
+      _scheduleDue();
+      return;
+    }
     _send(reg, context, state, force: force);
   }
 
@@ -929,6 +1030,8 @@ class ContentHub {
     state.last = context;
     state.pending = null;
     state.pendingForce = false;
+    state.lastSentAt = _now();
+    state.dueAt = null;
     requestCount[reg.itemId] = (requestCount[reg.itemId] ?? 0) + 1;
     try {
       await transport.requestContent(
@@ -953,32 +1056,22 @@ class ContentHub {
     state.pending = null;
     state.pendingForce = false;
     if (null == pending) {
+      _scheduleDue();
       return;
     }
     if (!pendingForce && _sameContext(context, pending)) {
-      return;
-    }
-    if (reg.minIntervalMs > 0) {
-      final int wait = reg.minIntervalMs;
-      await Future<void>.delayed(Duration(milliseconds: wait));
-      if (_disposed) {
-        return;
-      }
-    }
-    // 执行期间变了几次都只补一次，用最新那份 context
-    final Map<String, Object?> latest = state.pending ?? pending;
-    final bool latestForce = state.pendingForce || pendingForce;
-    state.pending = null;
-    state.pendingForce = false;
-    if (!latestForce && _sameContext(state.last, latest)) {
+      _scheduleDue();
       return;
     }
     final Map<String, ContentRegistration>? registered = _registry[reg.slot];
     final ContentRegistration? current = registered?[reg.itemId];
     if (null == current) {
+      _scheduleDue();
       return;
     }
-    await _send(current, latest, state, force: latestForce);
+    // 执行期间变了几次都只补一次；间隔没到就由 _requestOne 记待发
+    _requestOne(current, force: pendingForce);
+    _scheduleDue();
   }
 
   Map<String, Object?> _contextOf(ContentRegistration reg) {
@@ -1120,6 +1213,7 @@ class ContentHub {
       case AllDetached():
         _detachAll();
     }
+    _scheduleDue();
   }
 
   void _applyRegistered(ContentRegistration reg) {
@@ -1316,6 +1410,8 @@ class ContentHub {
   /// 释放（客户端关掉插件功能或退出时调用）
   void dispose() {
     _disposed = true;
+    _dueTimer?.cancel();
+    _dueTimer = null;
     _subscription?.cancel();
     _subscription = null;
     slots.removeListener(_onSlotsChanged);
@@ -1346,6 +1442,12 @@ class _InFlight {
 
   /// 待发的那一次是不是显式刷新（显式刷新不受"同一份 context 不发"限制）
   bool pendingForce = false;
+
+  /// 上次请求发出的时刻（毫秒）
+  int lastSentAt = 0;
+
+  /// 待发的到期时刻（null = 没有待发）
+  int? dueAt;
 }
 
 /// 渲染记忆化的条目

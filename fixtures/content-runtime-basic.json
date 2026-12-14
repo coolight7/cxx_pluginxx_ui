@@ -368,6 +368,124 @@
           }
         }
       ]
+    },
+    {
+      "name": "最短刷新间隔：到点前只留最新一份",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "A"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": ["musicxx.song.name"],
+          "minIntervalMs": 100
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": [{"kind": "Text", "text": "A"}]
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "B"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 99
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 1
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 1
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 2,
+          "json": {
+            "blocks": [{"kind": "Text", "text": "B"}]
+          }
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "C"
+        },
+        {
+          "op": "value",
+          "id": "musicxx.song.name",
+          "value": "D"
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 2
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 100
+        },
+        {
+          "op": "expect",
+          "requestCount": {
+            "plugin.demo.a": 3
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 3,
+          "json": {
+            "blocks": [{"kind": "Text", "text": "D"}]
+          }
+        },
+        {
+          "op": "expect",
+          "texts": {
+            "plugin.demo.a": "D"
+          }
+        }
+      ]
     }
   ]
 }

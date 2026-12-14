@@ -3,6 +3,8 @@
 #include "pluginxx/ui/parse.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <set>
 #include <utility>
 
@@ -156,12 +158,15 @@ struct ContentRuntime::Impl {
 
     /// 一条内容的进行中的请求状态
     struct InFlight {
-        bool        running   = false;
-        bool        hasLast   = false;
-        std::string last;      ///< 进行中的请求用的输入指纹
-        bool        hasPending = false;
-        std::string pending;   ///< 待发的那一份（只保留最新）
+        std::string slot;            ///< 所属位置（pump 时找注册用）
+        bool        running     = false;
+        bool        hasLast     = false;
+        std::string last;            ///< 上次请求用的输入指纹
+        bool        hasPending  = false;
+        std::string pending;         ///< 待发的那一份（只保留最新）
         bool        pendingForce = false;
+        std::int64_t lastSentAt = 0;  ///< 上次请求发出的时刻（毫秒）
+        std::int64_t dueAt      = -1; ///< 待发的到期时刻（-1 = 没有待发）
     };
 
     /// 渲染记忆化
@@ -196,6 +201,17 @@ struct ContentRuntime::Impl {
     std::shared_ptr<DefaultContentPipeline> defaultPipeline;
 
     // ---------- 小工具 ----------
+
+    /// 单调毫秒时钟（调用方可换成假时钟）
+    std::int64_t nowMs() const {
+        if (options.now) {
+            return options.now();
+        }
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch()
+        )
+            .count();
+    }
 
     void log(std::string_view message) const {
         if (options.log) {
@@ -500,6 +516,7 @@ struct ContentRuntime::Impl {
         const utilxx_base::Json context   = contextOf(reg);
         const std::string       signature = signatureOf(context);
         auto&                   state     = inflight[reg.itemId];
+        state.slot = reg.slot;
         if (state.running) {
             // 进行中: 只记下最新一份输入，等这次回来再补一次
             state.pending      = signature;
@@ -508,6 +525,15 @@ struct ContentRuntime::Impl {
             return;
         }
         if (!force && state.hasLast && state.last == signature) {
+            return;
+        }
+        // 最短间隔: 还没到点就只记待发，等调用方调 pump()
+        if (reg.minIntervalMs > 0 && state.hasLast &&
+            nowMs() - state.lastSentAt < reg.minIntervalMs) {
+            state.pending      = signature;
+            state.hasPending   = true;
+            state.pendingForce = force || state.pendingForce;
+            state.dueAt        = state.lastSentAt + reg.minIntervalMs;
             return;
         }
         send(reg, context, signature, force);
@@ -520,12 +546,15 @@ struct ContentRuntime::Impl {
         bool                       force
     ) {
         auto& state      = inflight[reg.itemId];
+        state.slot       = reg.slot;
         state.running    = true;
         state.hasLast    = true;
         state.last       = signature;
         state.hasPending = false;
         state.pending.clear();
         state.pendingForce = false;
+        state.lastSentAt   = nowMs();
+        state.dueAt        = -1;
         ++requestCounts[reg.itemId];
 
         ContentRequest request;
@@ -740,6 +769,7 @@ struct ContentRuntime::Impl {
         it->second.hasPending = false;
         it->second.pending.clear();
         it->second.pendingForce = false;
+        it->second.dueAt = -1;
         if (!pendingForce && it->second.hasLast && it->second.last == pending) {
             return;
         }
@@ -747,6 +777,7 @@ struct ContentRuntime::Impl {
         if (reg == nullptr) {
             return;
         }
+        // requestOne 会再按最短间隔判断：没到点就重新记待发并定到期时刻
         requestOne(*reg, pendingForce);
     }
 
@@ -1019,6 +1050,48 @@ void ContentRuntime::requestUpdate(
     std::string_view                plugin
 ) {
     impl_->requestSlot(slot, ids, plugin, true, true);
+}
+
+void ContentRuntime::pump() {
+    const std::int64_t now = impl_->nowMs();
+    std::vector<std::string> due;
+    for (const auto& [itemId, state] : impl_->inflight) {
+        if (!state.running && state.dueAt >= 0 && now >= state.dueAt) {
+            due.push_back(itemId);
+        }
+    }
+    for (const auto& itemId : due) {
+        const auto it = impl_->inflight.find(itemId);
+        if (it == impl_->inflight.end()) {
+            continue;
+        }
+        auto& state = it->second;
+        state.dueAt = -1;
+        if (!state.hasPending) {
+            continue;
+        }
+        const ContentRegistration* reg = impl_->registrationOf(state.slot, itemId);
+        if (reg == nullptr) {
+            state.hasPending = false;
+            continue;
+        }
+        impl_->requestOne(*reg, state.pendingForce);
+    }
+}
+
+std::int64_t ContentRuntime::nextDueInMs() const {
+    const std::int64_t now  = impl_->nowMs();
+    std::int64_t       best = -1;
+    for (const auto& [_, state] : impl_->inflight) {
+        if (state.running || state.dueAt < 0) {
+            continue;
+        }
+        const std::int64_t left = state.dueAt - now;
+        if (best < 0 || left < best) {
+            best = left;
+        }
+    }
+    return best;
 }
 
 void ContentRuntime::setSelected(std::string_view slot, std::string_view itemId) {

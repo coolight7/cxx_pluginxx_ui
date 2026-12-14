@@ -84,6 +84,9 @@ struct Fixture {
     std::map<std::string, SlotInfo> slots;
     CountingPipeline             pipeline;
 
+    /// 假时钟（毫秒）：测试里直接改它再调 pump()
+    std::int64_t now = 0;
+
     ContentRuntime runtime;
 
     Fixture() : runtime(makeOptions()) {
@@ -103,6 +106,7 @@ struct Fixture {
             requests.push_back(request);
         };
         options.log = [](std::string_view) {};
+        options.now = [this]() { return now; };
         options.maxNesting = 2;
         return options;
     }
@@ -200,6 +204,47 @@ PLUGINXX_UI_TEST(进行中的请求只补发最新一份输入) {
         f.runtime.requestCount("plugin.demo.card") == 2u,
         "总共请求两次"
     );
+}
+
+PLUGINXX_UI_TEST(最短刷新间隔到点前只留最新一份) {
+    Fixture f;
+    f.variables.values["plugin.demo.level"] = Json(0.1);
+    f.slots["panel"] = SlotInfo{"replace", true, true};
+    ContentRegistration reg = registrationOf("panel", "demo", "card", {"plugin.demo.level"});
+    reg.minIntervalMs = 100;
+    f.runtime.applyChange(ContentChange::registered(reg));
+    f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "激活时立即请求一次");
+    f.runtime.applyChange(ContentChange::result("panel", "plugin.demo.card", 1, Json::object()));
+
+    // 间隔未到: 只记待发，nextDueInMs 告诉调用方还差多久
+    f.now = 10;
+    f.variables.values["plugin.demo.level"] = Json(0.2);
+    f.runtime.notifyVariableChanged("plugin.demo.level");
+    f.variables.values["plugin.demo.level"] = Json(0.3);
+    f.runtime.notifyVariableChanged("plugin.demo.level");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "间隔未到不应请求");
+    PLUGINXX_UI_CHECK_EQ(static_cast<int>(f.runtime.nextDueInMs()), 90, "还差 90ms");
+
+    // 到点: 只发最新一份
+    f.now = 100;
+    f.runtime.pump();
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{2}, "到点后发一次");
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[1].context["plugin.demo.level"].get<double>(),
+        0.3,
+        "发的是最新一份值"
+    );
+    PLUGINXX_UI_CHECK_EQ(static_cast<int>(f.runtime.nextDueInMs()), -1, "没有待发了");
+    f.runtime.applyChange(ContentChange::result("panel", "plugin.demo.card", 2, Json::object()));
+
+    // 显式刷新也不跳过间隔: 先记待发，到点即使输入没变也发
+    f.now = 110;
+    f.runtime.requestUpdate("panel");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{2}, "显式刷新在间隔内也只记待发");
+    f.now = 200;
+    f.runtime.pump();
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{3}, "到点后显式刷新发出");
 }
 
 PLUGINXX_UI_TEST(输入没变不重复请求) {
@@ -577,6 +622,8 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                 reg.itemId = itemId;
                 reg.inputs = inputs;
                 reg.order  = step.contains("order") ? step["order"].get<int>() : 0;
+                reg.minIntervalMs =
+                    step.contains("minIntervalMs") ? step["minIntervalMs"].get<int>() : 0;
                 slotOf[itemId] = slot;
                 fixture.runtime.applyChange(ContentChange::registered(std::move(reg)));
             } else if (op == "activate") {
@@ -621,6 +668,9 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
                     fixture.runtime.deactivate(it->second);
                     handles.erase(it);
                 }
+            } else if (op == "advance") {
+                fixture.now += step["ms"].get<long long>();
+                fixture.runtime.pump();
             } else if (op == "expect") {
                 if (step.contains("requestCount")) {
                     for (auto it = step["requestCount"].begin();

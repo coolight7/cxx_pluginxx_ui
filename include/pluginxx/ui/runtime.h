@@ -70,7 +70,11 @@ struct ContentRegistration {
     std::vector<std::string> inputs;
 
     int          order         = 0; ///< 排序权重（小者靠前）
-    int          minIntervalMs = 0; ///< 插件要求的最短刷新间隔（0 = 不按时间节流）
+    /// 插件要求的最短刷新间隔（0 = 不按时间节流）
+    ///
+    /// 同一内容两次请求的开始时刻至少间隔这么久；间隔未到时只记最新一份待发，
+    /// 到点由调用方调 [ContentRuntime::pump] 发出。`force` 不绕过这个间隔。
+    int          minIntervalMs = 0;
     std::int64_t seq           = 0; ///< 注册顺序（同 `order` 时按它排）
 };
 
@@ -223,6 +227,10 @@ private:
 ///
 /// 线程模型：不做同步，调用方保证同一时刻只有一个线程在用它（主程序在界面/io 线程
 /// 串行调用）。插件生成在别的线程时，结果经 `applyChange` 回到这个线程。
+///
+/// 最短间隔：注册里写了 `minIntervalMs` 时，同一内容两次请求的开始时刻至少隔这么久；
+/// 没到点只记最新一份待发，调用方按 [nextDueInMs] 定定时器，到点调 [pump]。
+/// 时钟可经 [Options::now] 换成假时钟（测试与夹具用）。
 class PLUGINXX_UI_API ContentRuntime {
 public:
 
@@ -240,6 +248,8 @@ public:
         ContentPipeline* pipeline = nullptr;
         /// 提示信息出口（注册了没挂载、嵌套超限、生成失败…）
         std::function<void(std::string_view message)> log;
+        /// 单调毫秒时钟（默认 steady_clock）；测试可换成假时钟
+        std::function<std::int64_t()> now;
         /// 嵌套深度上限（应用预留的位置算第 1 层）
         int maxNesting = 4;
     };
@@ -321,6 +331,8 @@ public:
     void notifyVariableChanged(std::string_view id);
 
     /// 显式刷新（插件调 `<客户端>.ui.slot.update`）：总会发请求，不受"同一份输入不重复请求"限制
+    ///
+    /// 仍受注册的 `minIntervalMs` 限制：间隔未到时只记待发，等 [pump] 或下一次请求。
     void requestUpdate(
         std::string_view              slot,
         const std::vector<std::string>& ids    = {},
@@ -337,6 +349,14 @@ public:
 
     /// 处理一条变化
     void applyChange(const ContentChange& change);
+
+    /// 把到期的待发请求发出去（调用方在定时器到点时调；测试推进假时钟后也调它）
+    ///
+    /// 只发“间隔已到”的那几条；没到期的保持待发，调用方可以按 [nextDueInMs] 再定一个定时器。
+    void pump();
+
+    /// 距离下一次待发请求还有多少毫秒（-1 = 没有待发）
+    std::int64_t nextDueInMs() const;
 
     // ---------- 渲染 ----------
 

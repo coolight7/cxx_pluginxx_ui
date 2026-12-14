@@ -116,14 +116,18 @@ void main() {
         final String kind = '${_asMap(entry.value)['kind'] ?? 'insert'}';
         specs[entry.key] = SlotSpec(id: entry.key, kind: slotKindOf(kind)!);
       }
+      int fakeNow = 0;
+      final Map<String, String> slotOf = <String, String>{};
+      final Map<String, SlotScope> scopes = <String, SlotScope>{};
+      final List<String> steps = <String>[];
       final ContentHub hub = ContentHub(
         slots: SlotCatalogue(specs: specs.values),
         variables: variables,
         transport: transport,
+        // 夹具用假时钟手动推进：advance 之后调 pump()
+        now: () => fakeNow,
+        autoPump: false,
       );
-      final Map<String, String> slotOf = <String, String>{};
-      final Map<String, SlotScope> scopes = <String, SlotScope>{};
-      final List<String> steps = <String>[];
       try {
         for (final Object? rawStep in item['steps']! as List<Object?>) {
           final Map<String, Object?> step = _asMap(rawStep);
@@ -144,6 +148,7 @@ void main() {
                     plugin: plugin,
                     id: id,
                     order: (step['order'] as num?)?.toInt() ?? 0,
+                    minIntervalMs: (step['minIntervalMs'] as num?)?.toInt() ?? 0,
                     inputs: <String>[
                       if (step['inputs'] is List)
                         for (final Object? input in step['inputs']! as List<Object?>)
@@ -189,6 +194,9 @@ void main() {
               await Future<void>.delayed(Duration.zero);
             case 'deactivate':
               scopes.remove(step['slot']! as String)?.dispose();
+            case 'advance':
+              fakeNow += (step['ms']! as num).toInt();
+              hub.pump();
             case 'expect':
               final Map<String, Object?> requestCount =
                   _asMap(step['requestCount'] ?? <String, Object?>{});

@@ -9,6 +9,9 @@
   的取舍、`onlyIds` 只看指定内容。与 Dart 侧 `content_hub.dart` 的 `ContentHub` 同形同名。
   主程序实现 `ContentVariableReader`（取值与订阅）、`ContentPipeline`（结果 → 文档，
   默认实现 `DefaultContentPipeline`）与 `Options::send`（让插件生成内容）。
+- **`minIntervalMs` 在内容运行时里生效**：同一内容两次请求的开始时刻至少隔这么久，
+  没到点只留最新一份待发；C++ 用 `nextDueInMs()` + `pump()`（`Options::now` 可注入），
+  Dart `ContentHub` 用 `autoPump` + `Timer`，测试与夹具手动 `pump()`。
 - **`ExprValue::toJson()`**：`fromJson` 的反向，作用域值取出来要求变成 JSON 时用。
 - **Dart 侧 `$bind` 求值**（新增 `dart/lib/src/expr.dart` 与 `applyBinds`）：表达式语法 /
   求值规则与 C++ 的 `expr.h` 一致，两端跑同一份 `fixtures/bind-expr.json`；
