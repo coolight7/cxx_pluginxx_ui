@@ -222,6 +222,30 @@ void main() {
       );
       expect(result.value, 3);
     });
+    test('给了广播表时短名按表换成广播 id', () {
+      final ApplyBindsResult result = applyBinds(
+        <String, Object?>{
+          r'$bind': 'vol * 2',
+        },
+        <String, Object?>{'plugin.demo.vol': 5},
+        broadcasts: <String, String>{'vol': 'plugin.demo.vol'},
+      );
+      expect(result.value, 10);
+      expect(result.refs, <String>['plugin.demo.vol']);
+      expect(result.missing, isEmpty);
+    });
+
+    test('短名取不到值时缺的名字记在广播 id 上', () {
+      final ApplyBindsResult result = applyBinds(
+        <String, Object?>{r'$bind': 'vol'},
+        const <String, Object?>{},
+        broadcasts: <String, String>{'vol': 'plugin.demo.vol'},
+      );
+      expect(result.value, isNull);
+      expect(result.missing, <String>['plugin.demo.vol']);
+      expect(result.refs, <String>['plugin.demo.vol']);
+    });
+
     test(r'先求 $bind 再绑 var：default 里可以写 var', () {
       final ApplyBindsResult bound = applyBinds(
         <String, Object?>{
@@ -239,6 +263,71 @@ void main() {
       });
       expect(result.value, <String, Object?>{'text': '夜曲'});
       expect(result.missing, isEmpty);
+    });
+  });
+
+  group('hasValuePositions', () {
+    test('没有值位置', () {
+      expect(
+        hasValuePositions(<String, Object?>{
+          'blocks': <Object?>[
+            <String, Object?>{'kind': 'Text', 'text': 'ok'},
+          ],
+        }),
+        isFalse,
+      );
+    });
+
+    test(r'$bind / var / 值 id 插值算有，普通占位不算', () {
+      expect(hasValuePositions(<String, Object?>{'a': <String, Object?>{r'$bind': '1'}}), isTrue);
+      expect(
+        hasValuePositions(<String, Object?>{
+          'a': <String, Object?>{'var': 'plugin.demo.x'},
+        }),
+        isTrue,
+      );
+      expect(hasValuePositions(<String, Object?>{'a': '共 {plugin.demo.n} 首'}), isTrue);
+      expect(hasValuePositions(<String, Object?>{'a': '共 {n} 首'}), isFalse);
+    });
+  });
+
+  group('applyValues', () {
+    test(r'先 $bind 再 var，合并 missing 与 refs', () {
+      final ApplyValuesResult result = applyValues(
+        <String, Object?>{
+          'broadcasts': <String, Object?>{'state': 'plugin.demo.state'},
+          'note': <String, Object?>{r'$bind': 'state'},
+          'name': <String, Object?>{'var': 'plugin.demo.name'},
+          'text': '第 {plugin.demo.index} 首',
+        },
+        <String, Object?>{
+          'plugin.demo.state': 'playing',
+          'plugin.demo.name': '夜曲',
+        },
+        broadcasts: <String, String>{'state': 'plugin.demo.state'},
+      );
+      expect(result.value, <String, Object?>{
+        'broadcasts': <String, Object?>{'state': 'plugin.demo.state'},
+        'note': 'playing',
+        'name': '夜曲',
+        'text': '第  首',
+      });
+      expect(result.refs, <String>['plugin.demo.state']);
+      expect(result.missing, <String>['plugin.demo.index']);
+      expect(result.problems, isEmpty);
+    });
+
+    test('表达式语法错时用 default 并记一条问题', () {
+      final ApplyValuesResult result = applyValues(
+        <String, Object?>{
+          'n': <String, Object?>{
+            r'$bind': <String, Object?>{'expr': '1 +', 'default': 0},
+          },
+        },
+        const <String, Object?>{},
+      );
+      expect(result.value, <String, Object?>{'n': 0});
+      expect(result.problems.length, 1);
     });
   });
 }

@@ -95,6 +95,61 @@ String bindText(
   keepUnknown: keepUnknown,
 );
 
+/// 一份界面 JSON 里有没有任何值位置（`$bind` / `{"var": …}` / `{<值 id>}` 插值）
+///
+/// 没有时求值只是把原文重新拼一遍；调用方可以据此跳过求值、保留原文
+/// （与 C++ 侧 `hasValuePositions` 同名同义）。
+bool hasValuePositions(Object? node) {
+  if (node is String) {
+    return _hasValuePositionInText(node);
+  }
+  if (node is List) {
+    for (final Object? child in node) {
+      if (hasValuePositions(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (node is! Map) {
+    return false;
+  }
+  if (node.containsKey(r'$bind')) {
+    return true;
+  }
+  // 变量写法：`{"var": "<id>"}`
+  if (node['var'] is String) {
+    return true;
+  }
+  for (final Object? value in node.values) {
+    if (hasValuePositions(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _hasValuePositionInText(String text) {
+  if (!text.contains('{')) {
+    return false;
+  }
+  int index = 0;
+  while (true) {
+    index = text.indexOf('{', index);
+    if (index < 0) {
+      return false;
+    }
+    final int close = text.indexOf('}', index + 1);
+    if (close < 0) {
+      return false;
+    }
+    if (isVariableName(text.substring(index + 1, close))) {
+      return true;
+    }
+    index = close + 1;
+  }
+}
+
 bool _isPureVariable(Map<Object?, Object?> map) {
   if (!map.containsKey('var') || map['var'] is! String) {
     return false;
@@ -341,18 +396,80 @@ class ApplyBindsResult {
 /// [values] 的键是变量 id，可以带点（`musicxx.song.name`）：求值前会按点铺成嵌套
 /// 对象，所以表达式里写 `musicxx.song.name` 就能直接取到（与 `{"var": …}` 的 id 一致）。
 /// 作用域里的名字（`args` / `data` / 作用域变量）由调用方并进 [values]。
+///
+/// [broadcasts] 是文档顶层的广播表（见 [broadcastTableOfJson]）：表达式根名在表里时
+/// 按表把它当广播短名，取 `values[表里的 id]`，[ApplyBindsResult.refs] 也记广播 id
+/// （与 C++ 侧 `collectValueRefs` 一致）。
 ApplyBindsResult applyBinds(
   Object? raw,
   Map<String, Object?> values, {
   bool enabled = true,
+  Map<String, String> broadcasts = const <String, String>{},
 }) {
-  final _BindWalk walk = _BindWalk(values, enabled);
+  final _BindWalk walk = _BindWalk(values, enabled, broadcasts);
   final Object? value = walk.walk(raw);
   return ApplyBindsResult(
     value: value,
     missing: walk.missing,
     refs: walk.refs,
     problems: walk.problems,
+  );
+}
+
+/// [applyValues] 的结果
+class ApplyValuesResult {
+  const ApplyValuesResult({
+    required this.value,
+    this.missing = const <String>[],
+    this.refs = const <String>[],
+    this.problems = const <String>[],
+  });
+
+  /// 求值后的 JSON
+  final Object? value;
+
+  /// 取不到值的名字（同一份内容里去重）
+  final List<String> missing;
+
+  /// 表达式引用的名字（给了广播表时是广播 id；`follow: false` 的也在这里）
+  final List<String> refs;
+
+  /// 写法或语法上的问题（给日志用，不影响其它位置）
+  final List<String> problems;
+
+  bool get hasMissing => missing.isNotEmpty;
+
+  bool get hasProblems => problems.isNotEmpty;
+}
+
+/// 把一份界面 JSON 的值位置全部换掉：先 `$bind` 表达式，再 `{"var": …}` 与 `{…}` 插值
+///
+/// 与 C++ 侧 `applyValues` 同名同义；[broadcasts] 是文档顶层的广播表
+/// （见 `broadcastTableOfJson`），给定时表达式里的短名按它换成广播 id。
+ApplyValuesResult applyValues(
+  Object? raw,
+  Map<String, Object?> values, {
+  Map<String, String> broadcasts = const <String, String>{},
+  bool enabled = true,
+}) {
+  final ApplyBindsResult binds = applyBinds(
+    raw,
+    values,
+    enabled: enabled,
+    broadcasts: broadcasts,
+  );
+  final BindResult bound = bindVariables(binds.value, values);
+  final List<String> missing = <String>[...binds.missing];
+  for (final String name in bound.missing) {
+    if (!missing.contains(name)) {
+      missing.add(name);
+    }
+  }
+  return ApplyValuesResult(
+    value: bound.value,
+    missing: missing,
+    refs: binds.refs,
+    problems: binds.problems,
   );
 }
 
@@ -368,10 +485,11 @@ class _BindSpec {
 }
 
 class _BindWalk {
-  _BindWalk(this._values, this._enabled);
+  _BindWalk(this._values, this._enabled, this._broadcasts);
 
   final Map<String, Object?> _values;
   final bool _enabled;
+  final Map<String, String> _broadcasts;
   final List<String> missing = <String>[];
   final List<String> refs = <String>[];
   final List<String> problems = <String>[];
@@ -431,12 +549,21 @@ class _BindWalk {
       // 旧写法：表达式里用 `payload` 拿这条广播的当前值
       vars['payload'] = _values[parsed.src];
     }
+    // 广播短名：按文档的 broadcasts 表换成广播 id 再取值（表里的短名优先）
+    for (final MapEntry<String, String> entry in _broadcasts.entries) {
+      vars[entry.key] = _readId(vars, entry.value);
+    }
     for (final String name in expr.rootNames) {
-      if (!refs.contains(name)) {
-        refs.add(name);
+      final String? mapped = _broadcasts[name];
+      final String recorded = mapped ?? name;
+      if (!refs.contains(recorded)) {
+        refs.add(recorded);
       }
-      if (!vars.containsKey(name) && !missing.contains(name)) {
-        missing.add(name);
+      final bool present = null != mapped
+          ? _values.containsKey(mapped)
+          : vars.containsKey(name);
+      if (!present && !missing.contains(recorded)) {
+        missing.add(recorded);
       }
     }
     final UiExprValue value = expr.eval(vars);
@@ -444,6 +571,21 @@ class _BindWalk {
       return fallback;
     }
     return value.toJson();
+  }
+
+  /// 读一个完整 id 的当前值：先查扁平表，再按点从已经铺开的嵌套结构里找
+  Object? _readId(Map<String, Object?> vars, String id) {
+    if (_values.containsKey(id)) {
+      return _values[id];
+    }
+    Object? node = vars;
+    for (final String part in id.split('.')) {
+      if (node is! Map || !node.containsKey(part)) {
+        return null;
+      }
+      node = node[part];
+    }
+    return node;
   }
 
   /// 读 `$bind` 里的内容；写法认不出时记一条问题并返回 false

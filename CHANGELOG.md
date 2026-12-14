@@ -2,6 +2,15 @@
 
 ## 0.2.0（未发布）
 
+- **Dart 默认管线与 C++ 对齐**：
+  - 新增 `applyValues(raw, values, {broadcasts})`（先 `$bind` 表达式再 `{"var": …}` 与
+    `{…}` 插值，合并 `missing` / `refs` / `problems`）与 `hasValuePositions(node)`，
+    与 C++ 同名同义；
+  - `applyBinds` 新增可选参数 `broadcasts`：表达式根名在表里时按表把它当广播短名
+    （取 `values[表里的 id]`，`refs` 记广播 id，与 C++ `collectValueRefs` 一致）；
+  - `DefaultContentPipeline` 用文档顶层的 `broadcasts` 表跑 `applyValues`（`$bind` +
+    变量与插值），没有值位置时原文直接解析；已设 `capabilities` 照旧适配；
+  - 两端单测（`bind_expr_test.dart` / `content_hub_test.dart`）补上对应用例。
 - **文档求值与动画判定**：
   - 新增 `hasValuePositions(node)` / `applyDocumentValues(raw, context, table, report)`：
     没有值位置时原文原样返回（保留字段顺序与未知字段），有值位置时求值并去掉顶层的

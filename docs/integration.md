@@ -144,14 +144,24 @@ for (const auto& w : report.warnings) { log(w); }
 
 | 步骤 | C++ | Dart |
 |---|---|---|
-| 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values)`：纯 JSON 变换 |
+| 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
 | 2. `{"var": …}` 与 `{id}` 插值 | `applyValues(raw, context, table, report)` | `bindVariables(raw, values)` |
+| 两步合起来 | `applyValues` / `applyDocumentValues(raw, context, table, report)` | `applyValues(raw, values, broadcasts: …)` |
 | 3. 解析 | `parseDocument` | `parseDocument` |
 
 - 顺序固定：先 `$bind` 再 `var` / 插值 —— 绑定的 `default` 里可以写 `{"var": …}`，
   由第二步换成真正的值；
 - `$bind` 返回的 `refs` 是表达式引用的名字，`follow: false` 的也在里面（只是不参与
   “因它触发重算”）；缺值的名字在 `missing` 里，跟 `var` 的 `missing` 一起记日志；
+- 名字解析都认文档顶层的 `broadcasts` 表（旧键 `vars`）：`$bind` 里的短名按表换成广播 id
+  再取值（Dart 侧把表传给 `applyBinds` / `applyValues` 的 `broadcasts` 参数，
+  `refs` 也记广播 id）；
+- 没有值位置时（`hasValuePositions` 为假）求值只是把原文重新拼一遍：两端都原样返回原文，
+  字段顺序与未知字段不变；
+- C++ 的 `applyDocumentValues` 在有值位置时去掉顶层的 `broadcasts` / `vars`（它们是输入，
+  不是展示内容），Dart 的 `applyValues` 与两端的 `parseDocument` 都不动它们；
+- `runsAnimation(node)` / `runsAnimation(document)`（C++）判界面里有没有随时间变化的内容
+  （每帧值节点、`Spinner.active`、`Collapse.loading`），客户端据此决定要不要按帧重绘；
 - 能力段 `values.bind` 为假时不要求值，只铺 `default`（`applyBinds(..., enabled: false)`）。
 
 ### 2.4 适配
@@ -327,7 +337,11 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
   `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
 - 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动、`valuesOf`、
-  `refsOf`（最近结果的引用集，供主程序拼远端需求）；
+  `refsOf`（最近结果的引用集，供主程序拼远端需求）；只有 C++ 求值（`value.h`）有：
+  `applyDocumentValues`（去顶层广播表）、`runsAnimation`（动画判定）；
+- 只有 C++ `DefaultContentPipeline` 有：`resolvedText()` / `calls()`（快照拿求值后的文本）与
+  构造时的告警出口；只有 Dart `applyBinds` / `applyValues` 有 `enabled` 开关（能力段
+  `values.bind` 为假时不求值）；
 - 改行为时两端一起改：夹具 `fixtures/content-runtime-basic.json` 两侧都跑
   （`tests/test_runtime.cpp` 与 `dart/test/content_runtime_fixture_test.dart`）。
 

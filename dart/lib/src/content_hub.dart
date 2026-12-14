@@ -314,7 +314,10 @@ abstract interface class ContentPipeline {
   });
 }
 
-/// 默认的渲染管线：绑定变量 → 解析 → 适配
+/// 默认的渲染管线：换值位置（`$bind` 表达式 + 变量绑定）→ 解析 → 适配
+///
+/// 名字解析用文档顶层的 `broadcasts` 表（旧键 `vars` 也读）：`{"$bind": "短名"}` 里的
+/// 短名按它换成广播 id 再从 `values` 取值（与 C++ 的 `DefaultContentPipeline` 同一套规则）。
 class DefaultContentPipeline implements ContentPipeline {
   const DefaultContentPipeline({this.capabilities, this.parseProblems});
 
@@ -334,10 +337,22 @@ class DefaultContentPipeline implements ContentPipeline {
     if (null == json) {
       return null;
     }
-    final BindResult bound = bindVariables(json, values);
-    missing.addAll(bound.missing);
+    // 没有值位置：原文直接解析（字段顺序与未知字段不变）
+    Object? bound = json;
+    if (hasValuePositions(json)) {
+      final ApplyValuesResult result = applyValues(
+        json,
+        values,
+        broadcasts: broadcastTableOfJson(json),
+      );
+      missing.addAll(result.missing);
+      if (result.hasProblems) {
+        parseProblems?.call(<String>[...result.problems]);
+      }
+      bound = result.value;
+    }
     final ParseReport report = ParseReport();
-    final UiDocument doc = parseDocument(bound.value, report: report);
+    final UiDocument doc = parseDocument(bound, report: report);
     if (report.warnings.isNotEmpty) {
       parseProblems?.call(<String>[...report.warnings]);
     }

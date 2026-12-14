@@ -499,6 +499,50 @@ void main() {
       scope.dispose();
     });
 
+    test('默认管线按文档的广播表求值表达式与变量', () async {
+      transport.emit(
+        const ContentRegistered(
+          ContentRegistration(
+            slot: 'slot.insert',
+            itemId: 'plugin.a.row',
+            plugin: 'a',
+            id: 'row',
+            inputs: <String>['demo.song.name'],
+          ),
+        ),
+      );
+      variables.set('demo.song.name', '夜曲');
+      final SlotScope scope = hub.activate('slot.insert');
+      await Future<void>.delayed(Duration.zero);
+      transport.emit(
+        const ContentResultChange(
+          slot: 'slot.insert',
+          itemId: 'plugin.a.row',
+          rev: 1,
+          json: <String, Object?>{
+            'broadcasts': <String, Object?>{'title': 'demo.song.name'},
+            'blocks': <Object?>[
+              <String, Object?>{
+                'kind': 'Text',
+                'text': <String, Object?>{r'$bind': 'title'},
+              },
+              <String, Object?>{
+                'kind': 'Text',
+                'text': <String, Object?>{'var': 'demo.song.name'},
+              },
+            ],
+          },
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final ContentEntry entry = hub.contentsOf('slot.insert').single;
+      final UiDocument doc = hub.renderDocument(entry, scope)!;
+      expect(doc.blocks.length, 2);
+      expect(doc.blocks[0].text.fallback, '夜曲');
+      expect(doc.blocks[1].text.fallback, '夜曲');
+      scope.dispose();
+    });
+
     test('注销一条内容不影响同槽位的其它内容', () async {
       transport.emit(
         const ContentRegistered(
