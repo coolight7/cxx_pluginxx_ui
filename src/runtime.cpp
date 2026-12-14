@@ -132,13 +132,6 @@ std::string signatureOf(const utilxx_base::Json& values) {
     return out.dump();
 }
 
-std::size_t bytesOf(const utilxx_base::Json& json) {
-    if (json.is_null()) {
-        return 0;
-    }
-    return json.dump().size();
-}
-
 bool isScopeInput(std::string_view id) {
     return id.rfind("scope:", 0) == 0;
 }
@@ -171,9 +164,14 @@ struct ContentRuntime::Impl {
         std::int64_t dueAt      = -1; ///< 待发的到期时刻（-1 = 没有待发）
     };
 
-    /// 渲染记忆化（文档同指针 = 同版本、同值，调用方可以拿指针比“变没变”）
+    /// 渲染记忆化（文档同指针 = 同版本、同值、同作用域，调用方可以拿指针比“变没变”）
     struct Memo {
-        std::string                     fingerprint;
+        std::uint64_t                   rev = 0;
+        std::string                     fingerprint; ///< 版本 + 值表的指纹
+        bool                            hasScope    = false;
+        utilxx_base::Json               scopeArgs   = utilxx_base::Json::object();
+        utilxx_base::Json               scopeData   = utilxx_base::Json::object();
+        utilxx_base::Json               scopeValues = utilxx_base::Json::object();
         std::shared_ptr<const Document> document;
     };
 
@@ -202,6 +200,8 @@ struct ContentRuntime::Impl {
     std::uint64_t nextListener = 1;
 
     std::map<std::string, Memo> rendered;
+    /// 自上一次渲染后“影响这份内容的值变了”的内容全名（值变化时标上，重新渲染后清掉）
+    std::set<std::string> dirty;
     std::shared_ptr<DefaultContentPipeline> defaultPipeline;
 
     // ---------- 小工具 ----------
@@ -221,6 +221,45 @@ struct ContentRuntime::Impl {
         if (options.log) {
             options.log(message);
         }
+    }
+
+    /// 记忆化里存的作用域与这次给的是不是同一份（逐项比较，不序列化）
+    static bool sameScope(const Memo& memo, const UiScope* scope) {
+        if (scope == nullptr) {
+            return !memo.hasScope;
+        }
+        return memo.hasScope && memo.scopeArgs == scope->args && memo.scopeData == scope->data
+               && memo.scopeValues == scope->values;
+    }
+
+    /// 把这次的作用域抄进记忆化条目（下次比较用）
+    static void saveScope(Memo& memo, const UiScope* scope) {
+        memo.hasScope = scope != nullptr;
+        if (scope == nullptr) {
+            memo.scopeArgs   = utilxx_base::Json::object();
+            memo.scopeData   = utilxx_base::Json::object();
+            memo.scopeValues = utilxx_base::Json::object();
+            return;
+        }
+        memo.scopeArgs   = scope->args;
+        memo.scopeData   = scope->data;
+        memo.scopeValues = scope->values;
+    }
+
+    /// 这条内容引用到这个 id 吗（生成要读的 + 声明的只重画 + 结果里引用到的）
+    bool referencesId(
+        const std::string&         itemId,
+        const ContentRegistration& reg,
+        const std::string&         id
+    ) const {
+        const auto has = [&id](const std::vector<std::string>& ids) {
+            return std::find(ids.begin(), ids.end(), id) != ids.end();
+        };
+        if (has(reg.inputs) || has(reg.watched)) {
+            return true;
+        }
+        const auto refIt = refs.find(itemId);
+        return refIt != refs.end() && has(refIt->second.all);
     }
 
     SlotInfo slotInfoOf(std::string_view slot) const {
@@ -438,30 +477,68 @@ struct ContentRuntime::Impl {
 
     // ---------- 订阅 ----------
 
-    void watchVariable(const std::string& id) {
+    /// 订阅计数 +1；返回 true 表示从 0 变 1（要通知取值方）
+    bool addWatchRef(const std::string& id) {
         auto it = watchCounts.find(id);
         if (it != watchCounts.end() && it->second > 0) {
             ++it->second;
-            return;
+            return false;
         }
         watchCounts[id] = 1;
-        if (options.variables != nullptr) {
+        return true;
+    }
+
+    /// 订阅计数 -1；返回 true 表示归零（要通知取值方退订）
+    bool dropWatchRef(const std::string& id) {
+        const auto it = watchCounts.find(id);
+        if (it == watchCounts.end()) {
+            return false;
+        }
+        if (it->second > 1) {
+            --it->second;
+            return false;
+        }
+        watchCounts.erase(it);
+        return true;
+    }
+
+    void watchVariable(const std::string& id) {
+        if (addWatchRef(id) && options.variables != nullptr) {
             options.variables->watch(id);
         }
     }
 
     void unwatchVariable(const std::string& id) {
-        const auto it = watchCounts.find(id);
-        if (it == watchCounts.end()) {
-            return;
-        }
-        if (it->second > 1) {
-            --it->second;
-            return;
-        }
-        watchCounts.erase(it);
-        if (options.variables != nullptr) {
+        if (dropWatchRef(id) && options.variables != nullptr) {
             options.variables->unwatch(id);
+        }
+    }
+
+    /// 先退订一批、再订阅一批（顺序与逐个调用时一致，取值方只被叫一次）
+    void applyWatchDiff(
+        const std::vector<std::string>& toRemove,
+        const std::vector<std::string>& toAdd
+    ) {
+        std::vector<std::string> unwatch;
+        std::vector<std::string> watch;
+        for (const auto& id : toRemove) {
+            if (dropWatchRef(id)) {
+                unwatch.push_back(id);
+            }
+        }
+        for (const auto& id : toAdd) {
+            if (addWatchRef(id)) {
+                watch.push_back(id);
+            }
+        }
+        if (options.variables == nullptr) {
+            return;
+        }
+        if (!unwatch.empty()) {
+            options.variables->unwatchMany(unwatch);
+        }
+        if (!watch.empty()) {
+            options.variables->watchMany(watch);
         }
     }
 
@@ -484,6 +561,8 @@ struct ContentRuntime::Impl {
             return true;
         }
         reg.watched = std::move(ids);
+        // 值表多了一部分: 这份内容的记忆化作废，下次渲染重算
+        dirty.insert(std::string{itemId});
         syncSlotWatches(slot);
         return true;
     }
@@ -523,25 +602,28 @@ struct ContentRuntime::Impl {
                 }
             }
         }
-        auto& watched = slotWatched[key];
+        auto&                    watched = slotWatched[key];
+        std::vector<std::string> toRemove;
         for (auto it = watched.begin(); it != watched.end();) {
             if (desired.count(*it) > 0) {
                 ++it;
                 continue;
             }
-            unwatchVariable(*it);
+            toRemove.push_back(*it);
             it = watched.erase(it);
         }
+        std::vector<std::string> toAdd;
         for (const auto& id : desired) {
             if (std::find(watched.begin(), watched.end(), id) != watched.end()) {
                 continue;
             }
-            watchVariable(id);
+            toAdd.push_back(id);
             watched.push_back(id);
         }
         if (watched.empty()) {
             slotWatched.erase(key);
         }
+        applyWatchDiff(toRemove, toAdd);
     }
 
     void unsubscribeSlot(std::string_view slot) {
@@ -551,8 +633,14 @@ struct ContentRuntime::Impl {
         }
         const auto watched = it->second;
         slotWatched.erase(it);
+        std::vector<std::string> unwatch;
         for (const auto& dep : watched) {
-            unwatchVariable(dep);
+            if (dropWatchRef(dep)) {
+                unwatch.push_back(dep);
+            }
+        }
+        if (options.variables != nullptr && !unwatch.empty()) {
+            options.variables->unwatchMany(unwatch);
         }
     }
 
@@ -744,12 +832,20 @@ struct ContentRuntime::Impl {
         if (!entry.hasContent()) {
             return nullptr;
         }
-        const ContentRegistration* reg = registrationOf(entry.slot, entry.itemId);
-        const utilxx_base::Json    values = valuesFor(reg, scope);
-        const std::string          fingerprint =
+        const ContentRegistration* reg    = registrationOf(entry.slot, entry.itemId);
+        const auto                 memoIt = rendered.find(entry.itemId);
+        // 没脏、版本相同、作用域相同: 上一份文档还能用，不重读值也不重算指纹
+        if (memoIt != rendered.end() && dirty.count(entry.itemId) == 0
+            && memoIt->second.rev == entry.rev && sameScope(memoIt->second, scope)) {
+            return memoIt->second.document;
+        }
+        const utilxx_base::Json values = valuesFor(reg, scope);
+        const std::string       fingerprint =
             std::to_string(entry.rev) + "|" + signatureOf(values);
-        const auto memoIt = rendered.find(entry.itemId);
-        if (memoIt != rendered.end() && memoIt->second.fingerprint == fingerprint) {
+        if (memoIt != rendered.end() && memoIt->second.rev == entry.rev
+            && memoIt->second.fingerprint == fingerprint && sameScope(memoIt->second, scope)) {
+            // 值变了但算出来还是这一份（或者只是被标脏了）: 沿用旧文档
+            dirty.erase(entry.itemId);
             return memoIt->second.document;
         }
         std::vector<std::string>           missing;
@@ -760,6 +856,7 @@ struct ContentRuntime::Impl {
             }
         } catch (const std::exception& error) {
             log(std::string("内容解析失败: ") + entry.itemId + " (" + error.what() + ")");
+            // 失败时把脏标记留着，下次渲染再试
             if (memoIt != rendered.end()) {
                 return memoIt->second.document;
             }
@@ -772,7 +869,13 @@ struct ContentRuntime::Impl {
             }
             log(text);
         }
-        rendered[entry.itemId] = Memo{fingerprint, document};
+        Memo memo;
+        memo.rev         = entry.rev;
+        memo.fingerprint = fingerprint;
+        memo.document    = document;
+        saveScope(memo, scope);
+        rendered[entry.itemId] = std::move(memo);
+        dirty.erase(entry.itemId);
         return document;
     }
 
@@ -794,6 +897,7 @@ struct ContentRuntime::Impl {
         if (existed) {
             // 覆盖这一条: 缓存保留旧内容，等下一次请求或推送
             rendered.erase(reg.itemId);
+            dirty.erase(reg.itemId);
             auto& slotCache = cache[reg.slot];
             if (slotCache.find(reg.itemId) == slotCache.end()) {
                 slotCache[reg.itemId] = placeholderOf(reg);
@@ -856,10 +960,10 @@ struct ContentRuntime::Impl {
         entry.rev      = change.rev;
         entry.json     = change.json;
         entry.data     = change.data;
-        entry.bytes    = bytesOf(change.json);
         entry.seq      = reg != nullptr ? reg->seq : 0;
         slotCache[change.itemId] = std::move(entry);
         rendered.erase(change.itemId);
+        dirty.erase(change.itemId);
         // 结果里引用到的值自动进订阅: 主程序不必再把只用于重画的值写进 watched
         const BroadcastTable table = broadcastTableOfJson(change.json);
         ValueRefs            next  = collectValueRefs(change.json, table);
@@ -915,6 +1019,9 @@ struct ContentRuntime::Impl {
             }
             it = stillRegistered ? std::next(it) : rendered.erase(it);
         }
+        for (auto it = dirty.begin(); it != dirty.end();) {
+            it = rendered.count(*it) == 0 ? dirty.erase(it) : std::next(it);
+        }
         notifySlot(slot);
     }
 
@@ -951,6 +1058,9 @@ struct ContentRuntime::Impl {
         for (auto it = rendered.begin(); it != rendered.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? rendered.erase(it) : std::next(it);
         }
+        for (auto it = dirty.begin(); it != dirty.end();) {
+            it = it->rfind(prefix, 0) == 0 ? dirty.erase(it) : std::next(it);
+        }
         for (auto it = inflight.begin(); it != inflight.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? inflight.erase(it) : std::next(it);
         }
@@ -974,14 +1084,18 @@ struct ContentRuntime::Impl {
         registry.clear();
         cache.clear();
         rendered.clear();
+        dirty.clear();
         inflight.clear();
         refs.clear();
         selected.clear();
         routeMap.clear();
-        if (options.variables != nullptr) {
+        if (options.variables != nullptr && !watchCounts.empty()) {
+            std::vector<std::string> ids;
+            ids.reserve(watchCounts.size());
             for (const auto& [id, _] : watchCounts) {
-                options.variables->unwatch(id);
+                ids.push_back(id);
             }
+            options.variables->unwatchMany(ids);
         }
         watchCounts.clear();
         slotWatched.clear();
@@ -1171,6 +1285,15 @@ void ContentRuntime::notifyVariableChanged(std::string_view id) {
             toRequest.push_back(slot);
         }
     }
+    // 引用到它的内容都标脏: 下次渲染重新读值（含 follow: false 与每帧节点这类只取值不触发重画的引用）
+    for (const auto& [slot, map] : impl_->registry) {
+        (void)slot;
+        for (const auto& [itemId, reg] : map) {
+            if (impl_->referencesId(itemId, reg, key)) {
+                impl_->dirty.insert(itemId);
+            }
+        }
+    }
     for (const auto& slot : toNotify) {
         impl_->notifySlot(slot);
     }
@@ -1289,6 +1412,7 @@ void ContentRuntime::applyChange(const ContentChange& change) {
                 cacheIt->second.erase(change.itemId);
             }
             impl_->rendered.erase(change.itemId);
+            impl_->dirty.erase(change.itemId);
             impl_->inflight.erase(change.itemId);
             // 这一份不再生成了: 它引用的值不再订阅
             impl_->refs.erase(change.itemId);

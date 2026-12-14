@@ -31,8 +31,14 @@ public:
     std::map<std::string, Json> values;
     std::map<std::string, int>  watches;
     std::map<std::string, int>  unwatches;
+    /// 一共读了几次值（看没脏时会不会重读）
+    mutable int reads = 0;
+    /// 收到的批量订阅 / 退订（看是不是一次交了一批）
+    std::vector<std::vector<std::string>> watchBatches;
+    std::vector<std::vector<std::string>> unwatchBatches;
 
     std::optional<Json> read(const std::string_view id, const UiScope*) const override {
+        ++reads;
         const auto it = values.find(std::string(id));
         if (it == values.end()) {
             return std::nullopt;
@@ -46,6 +52,16 @@ public:
 
     void unwatch(const std::string_view id) override {
         ++unwatches[std::string(id)];
+    }
+
+    void watchMany(const std::vector<std::string>& ids) override {
+        watchBatches.push_back(ids);
+        ContentVariableReader::watchMany(ids);
+    }
+
+    void unwatchMany(const std::vector<std::string>& ids) override {
+        unwatchBatches.push_back(ids);
+        ContentVariableReader::unwatchMany(ids);
     }
 
     int watchCount(const std::string& id) const {
@@ -444,11 +460,13 @@ PLUGINXX_UI_TEST(渲染按版本与输入值记忆化) {
     f.runtime.render(entry, handle);
     PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 1, "输入没变时只解析一次");
 
-    // 输入变了: 重新解析（不再请求插件）
+    // 输入变了: 主程序通知后重新解析（通知会请插件重生成，解析本身不再多要）
     f.variables.values["plugin.demo.level"] = Json(0.7);
+    f.runtime.notifyVariableChanged("plugin.demo.level");
+    const std::size_t requestsAfterNotify = f.requests.size();
     f.runtime.render(entry, handle);
     PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "输入变了应重新解析");
-    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "解析不触发插件请求");
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), requestsAfterNotify, "解析本身不触发插件请求");
 }
 
 PLUGINXX_UI_TEST(只重画的订阅值变了只通知不请求) {
@@ -1001,4 +1019,94 @@ PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
             }
         }
     }
+}
+
+PLUGINXX_UI_TEST(作用域变了重新解析同一个作用域复用文档) {
+    Fixture f;
+    f.runtime.setPipeline(&f.pipeline);
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("panel", "demo", "card", {})
+    ));
+    f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(R"({"blocks":[{"kind":"Text","text":"x"}]})")
+    ));
+    const auto entry = *f.runtime.entryOf("panel", "plugin.demo.card");
+
+    UiScope scopeA;
+    scopeA.slot = "panel";
+    scopeA.args = Json::parse(R"({"tool":"a"})");
+    const auto first = f.runtime.render(entry, &scopeA);
+    f.runtime.render(entry, &scopeA);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 1, "同一个作用域只解析一次");
+
+    UiScope scopeB = scopeA;
+    scopeB.args = Json::parse(R"({"tool":"b"})");
+    const auto second = f.runtime.render(entry, &scopeB);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "作用域变了要重新解析");
+    PLUGINXX_UI_CHECK(first != second, "作用域变了应得到另一份文档");
+
+    f.runtime.render(entry, &scopeA);
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 3, "换回原来的作用域也要重算");
+}
+
+PLUGINXX_UI_TEST(没标脏时重画不重读值) {
+    Fixture f;
+    f.runtime.setPipeline(&f.pipeline);
+    f.variables.values["plugin.demo.level"] = Json(0.5);
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("panel", "demo", "card", {"plugin.demo.level"})
+    ));
+    const auto handle = f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(R"({"blocks":[]})")
+    ));
+    const auto entry = *f.runtime.entryOf("panel", "plugin.demo.card");
+    f.runtime.render(entry, handle);
+    const int readsAfterFirst = f.variables.reads;
+    f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK_EQ(f.variables.reads, readsAfterFirst, "没脏时重画不重读值");
+
+    f.variables.values["plugin.demo.level"] = Json(0.9);
+    f.runtime.notifyVariableChanged("plugin.demo.level");
+    f.runtime.render(entry, handle);
+    PLUGINXX_UI_CHECK(f.variables.reads > readsAfterFirst, "被标脏后重新读值");
+}
+
+PLUGINXX_UI_TEST(订阅与退订按批交给取值方) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf(
+            "panel",
+            "demo",
+            "card",
+            {"plugin.demo.a", "plugin.demo.b", "plugin.demo.c"}
+        )
+    ));
+    const auto handle = f.runtime.activate(ContentRuntime::ActivateRequest{"panel"});
+    PLUGINXX_UI_CHECK_EQ(f.variables.watchBatches.size(), size_t{1}, "激活时一次订阅");
+    PLUGINXX_UI_CHECK_EQ(
+        f.variables.watchBatches.size() == 1 ? f.variables.watchBatches[0].size() : 0,
+        size_t{3},
+        "一次带上三个 id"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.a"), 1, "a 已订阅");
+
+    f.runtime.deactivate(handle);
+    PLUGINXX_UI_CHECK_EQ(f.variables.unwatchBatches.size(), size_t{1}, "取消激活时一次退订");
+    PLUGINXX_UI_CHECK_EQ(
+        f.variables.unwatchBatches.size() == 1 ? f.variables.unwatchBatches[0].size() : 0,
+        size_t{3},
+        "一次退订三个 id"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.variables.liveWatchCount("plugin.demo.a"), 0, "a 已退订");
 }

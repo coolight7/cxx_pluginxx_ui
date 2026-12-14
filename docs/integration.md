@@ -307,6 +307,30 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 注销一条内容（`ContentUnregistered`）会退掉只有它需要的订阅，同一位置其他内容还要用的
   值继续订阅。
 
+补充（2026-12）：**渲染记忆化按版本、值与作用域；值变化用脏标记**
+
+- 记忆化键 = 结果版本 + 它引用到的值 + 作用域（`args` / `data` / `values`）：同一份内容在不同
+  作用域下（例如嵌套 `UISlot` 换了 `args`）会重新求值，不会被上一份文档顶上；
+- 值变化由主程序调 `notifyVariableChanged(id)`（Dart 由 `VariableReader.watch` 的回调触发）：
+  引用到它的内容被标脏，`render` / `renderDocument` 下一次才重读值并重算；没脏、版本与作用域
+  都没变时直接返回上一份文档，不读值也不做指纹；
+- 只有真正引用该值的内容会重新解析：同一个槽位上没引用它的内容沿用记忆化（夹具里有用例）；
+- 订阅 / 退订按批交给取值方：`ContentVariableReader::watchMany` / `unwatchMany` 默认逐个调
+  `watch` / `unwatch`，实现方可以一次处理（例如只重建一次需求）；
+- C++ 的 `ContentEntry` 不再存 `bytes`（只为它把整份 JSON 序列化一遍不划算）；Dart 的
+  `ContentEntry.bytes` 保留（音乐客户端的自省接口在读）。
+
+补充（2026-12）：**两端共同部分与差异**
+
+- 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/
+  脏标记 / 槽位形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护；
+- 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
+  `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
+- 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动、`valuesOf`、
+  `refsOf`（最近结果的引用集，供主程序拼远端需求）；
+- 改行为时两端一起改：夹具 `fixtures/content-runtime-basic.json` 两侧都跑
+  （`tests/test_runtime.cpp` 与 `dart/test/content_runtime_fixture_test.dart`）。
+
 ---
 
 ## 3. 插件框架接入（转发方，不渲染）

@@ -105,9 +105,6 @@ struct ContentEntry {
     /// 最近一次失败原因（成功后清空）
     std::string lastError;
 
-    /// 原始 JSON 的字节数（自省用）
-    std::size_t bytes = 0;
-
     /// 注册顺序
     std::int64_t seq = 0;
 
@@ -191,6 +188,20 @@ public:
 
     /// 退订一个 id
     virtual void unwatch(std::string_view id) = 0;
+
+    /// 一次订阅多个 id：默认逐个调 [watch]，实现方可以一次处理（例如只重建一次需求）
+    virtual void watchMany(const std::vector<std::string>& ids) {
+        for (const auto& id : ids) {
+            watch(id);
+        }
+    }
+
+    /// 一次退订多个 id：默认逐个调 [unwatch]
+    virtual void unwatchMany(const std::vector<std::string>& ids) {
+        for (const auto& id : ids) {
+            unwatch(id);
+        }
+    }
 };
 
 /// 生成结果 → 可渲染文档（主程序实现；默认实现见 [DefaultContentPipeline]）
@@ -390,15 +401,15 @@ public:
 
     // ---------- 渲染 ----------
 
-    /// 把一条内容变成可渲染文档（按 `rev` 与它引用到的值的指纹记忆化）
+    /// 把一条内容变成可渲染文档（按 `rev`、它引用到的值与作用域记忆化）
     ///
-    /// 同一份输入（同版本、同值）返回同一个对象，调用方可以拿指针比“变没变”；
-    /// 值变了只重算绑定与解析，不再请求插件；没有内容时返回空指针（调用方画 fallback）。
-    /// 作用域用 [handle] 所在激活的那份。
+    /// 同一份输入（同版本、同值、同作用域）返回同一个对象，调用方可以拿指针比“变没变”；
+    /// 值没变、也没被标脏时不重读值；值变了只重算绑定与解析，不再请求插件；
+    /// 没有内容时返回空指针（调用方画 fallback）。作用域用 [handle] 所在激活的那份。
     std::shared_ptr<const Document> render(const ContentEntry& entry, Handle handle);
 
-    /// 同 [render(entry, handle)]，但作用域由主程序给（例如 agentxx 按内容填的
-    /// `scope:agentxx.*`）；`scope` 可空（不读作用域）。
+    /// 同 [render(entry, handle)]，但作用域由主程序给（客户端的 `scope:<客户端>.*`）；
+    /// `scope` 可空（不读作用域）。
     std::shared_ptr<const Document> render(const ContentEntry& entry, const UiScope* scope);
 
     /// 这条内容当前这套输入值（排障用）

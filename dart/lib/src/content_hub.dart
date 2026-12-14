@@ -503,6 +503,9 @@ class ContentHub {
   /// 渲染记忆化：(内容全名) → 上一份文档与它的指纹
   final Map<String, _RenderedDocument> _rendered = <String, _RenderedDocument>{};
 
+  /// 上一次渲染后“引用到的值变了”的内容全名（值变化时标上，重新渲染后去掉）
+  final Set<String> _dirty = <String>{};
+
   /// `selectable` 槽位当前选中的内容 id（客户端在用户换样式时设置）
   final Map<String, String?> _selected = <String, String?>{};
 
@@ -880,7 +883,6 @@ class ContentHub {
         continue;
       }
       // 1) 先让绑定立刻拿到新值（用户马上看到数值 / 文案变了）
-      _invalidateSlotMemo(slot);
       _notifySlot(slot);
       if (!isInput) {
         // 只重画：生成函数不读这个值，不用再问插件要新结构
@@ -889,6 +891,23 @@ class ContentHub {
       // 2) 再让插件有机会改结构（串行 + 只保留最新）
       _requestSlot(slot);
     }
+    // 引用到它的内容都标脏（含 follow: false 等只取值不触发重画的引用）：下次渲染重读值
+    for (final Map<String, ContentRegistration> map in _registry.values) {
+      for (final ContentRegistration reg in map.values) {
+        if (_referencesId(reg, id)) {
+          _dirty.add(reg.itemId);
+        }
+      }
+    }
+  }
+
+  /// 这条内容引用到这个变量吗（生成要读的 + 声明的只重画 + 结果里引用到的）
+  bool _referencesId(ContentRegistration reg, String id) {
+    if (reg.inputs.contains(id) || reg.watched.contains(id)) {
+      return true;
+    }
+    final ValueRefs? refs = _refs[reg.itemId];
+    return null != refs && refs.all.contains(id);
   }
 
   Set<String> _inputsOf(String slot) {
@@ -938,6 +957,8 @@ class ContentHub {
       return true;
     }
     _registry[slot]![itemId] = reg.copyWith(watched: List<String>.of(ids));
+    // 值表多了一部分：这份内容的记忆化作废，下次渲染重算
+    _dirty.add(itemId);
     _syncSlotWatches(slot);
     return true;
   }
@@ -1224,10 +1245,22 @@ class ContentHub {
       return null;
     }
     final ContentRegistration? reg = _registry[entry.slot]?[entry.itemId];
+    final _RenderedDocument? cached = _rendered[entry.itemId];
+    // 没脏、版本相同、作用域相同：上一份文档还能用，不重读值也算指纹
+    if (null != cached &&
+        !_dirty.contains(entry.itemId) &&
+        cached.rev == entry.rev &&
+        _sameScope(cached, scope)) {
+      return cached.document;
+    }
     final Map<String, Object?> values = _valuesFor(reg, entry, scope);
     final String fingerprint = '${entry.rev}|${_signatureOf(values)}';
-    final _RenderedDocument? cached = _rendered[entry.itemId];
-    if (null != cached && cached.fingerprint == fingerprint) {
+    if (null != cached &&
+        cached.rev == entry.rev &&
+        cached.fingerprint == fingerprint &&
+        _sameScope(cached, scope)) {
+      // 值变了但算出来还是这一份（或者只是被标脏了）：沿用旧文档
+      _dirty.remove(entry.itemId);
       return cached.document;
     }
     final List<String> missing = <String>[];
@@ -1241,13 +1274,56 @@ class ContentHub {
       );
     } catch (error) {
       _log?.call('内容解析失败：${entry.itemId}（$error）');
+      // 失败时把脏标记留着，下次渲染再试
       return cached?.document;
     }
     if (missing.isNotEmpty) {
       _log?.call('内容 ${entry.itemId} 缺变量：${missing.join(', ')}');
     }
-    _rendered[entry.itemId] = _RenderedDocument(fingerprint, document);
+    _rendered[entry.itemId] = _RenderedDocument(
+      fingerprint,
+      document,
+      rev: entry.rev,
+      scopeArgs: Map<String, Object?>.of(scope.args),
+      scopeValues: Map<String, Object?>.of(scope.values),
+    );
+    _dirty.remove(entry.itemId);
     return document;
+  }
+
+  /// 记忆化里存的作用域与这次给的是不是同一份（逐项比较，不序列化）
+  static bool _sameScope(_RenderedDocument cached, SlotScope scope) =>
+      _sameJson(cached.scopeArgs, scope.args) &&
+      _sameJson(cached.scopeValues, scope.values);
+
+  /// 两个 JSON 值深度比较（Map / List 逐项，其余用 ==）
+  static bool _sameJson(Object? a, Object? b) {
+    if (identical(a, b)) {
+      return true;
+    }
+    if (a is Map && b is Map) {
+      if (a.length != b.length) {
+        return false;
+      }
+      for (final MapEntry<Object?, Object?> entry in a.entries) {
+        if (!b.containsKey(entry.key) || !_sameJson(entry.value, b[entry.key])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) {
+        return false;
+      }
+      for (int i = 0; i < a.length; i++) {
+        if (!_sameJson(a[i], b[i])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return a == b;
   }
 
   Map<String, Object?> _valuesFor(
@@ -1296,6 +1372,7 @@ class ContentHub {
     };
     for (final String id in ids) {
       _rendered.remove(id);
+      _dirty.remove(id);
     }
   }
 
@@ -1310,6 +1387,7 @@ class ContentHub {
         _registry[slot]?.remove(itemId);
         _cache[slot]?.remove(itemId);
         _rendered.remove(itemId);
+        _dirty.remove(itemId);
         _inflight.remove(itemId);
         // 这一份不再生成了：它引用的值不再订阅
         _refs.remove(itemId);
@@ -1364,6 +1442,7 @@ class ContentHub {
         );
       }
       _rendered.remove(reg.itemId);
+      _dirty.remove(reg.itemId);
     }
     if (_isActive(reg.slot)) {
       // 重新注册可能改了 inputs / watched：订阅重算一遍
@@ -1424,6 +1503,7 @@ class ContentHub {
     );
     cached[result.itemId] = entry;
     _rendered.remove(result.itemId);
+    _dirty.remove(result.itemId);
     // 结果里引用到的值自动进订阅：主程序不必再把只用于重画的值写进 watched
     final ValueRefs next = collectValueRefs(result.json, broadcastTableOfJson(result.json));
     final ValueRefs? before = _refs[result.itemId];
@@ -1463,6 +1543,9 @@ class ContentHub {
     _rendered.removeWhere((String id, _) => !_registry.values.any(
       (Map<String, ContentRegistration> map) => map.containsKey(id),
     ));
+    _dirty.removeWhere((String id) => !_registry.values.any(
+      (Map<String, ContentRegistration> map) => map.containsKey(id),
+    ));
     _selected.remove(slot);
     _notifySlot(slot);
   }
@@ -1483,6 +1566,7 @@ class ContentHub {
       _notifySlot(slot);
     }
     _rendered.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
+    _dirty.removeWhere((String id) => id.startsWith('plugin.$plugin.'));
     _inflight.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
     _refs.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
     slots.removeOwnedBy(plugin);
@@ -1498,6 +1582,7 @@ class ContentHub {
     _registry.clear();
     _cache.clear();
     _rendered.clear();
+    _dirty.clear();
     _inflight.clear();
     _refs.clear();
     _selected.clear();
@@ -1561,6 +1646,7 @@ class ContentHub {
     _registry.clear();
     _cache.clear();
     _rendered.clear();
+    _dirty.clear();
     _inflight.clear();
     _refs.clear();
     _active.clear();
@@ -1590,10 +1676,23 @@ class _InFlight {
 
 /// 渲染记忆化的条目
 class _RenderedDocument {
-  const _RenderedDocument(this.fingerprint, this.document);
+  const _RenderedDocument(
+    this.fingerprint,
+    this.document, {
+    this.rev = 0,
+    this.scopeArgs = const <String, Object?> {},
+    this.scopeValues = const <String, Object?> {},
+  });
 
   final String fingerprint;
   final UiDocument? document;
+
+  /// 这份文档对应的结果版本
+  final int rev;
+
+  /// 渲染时的作用域快照（作用域变了要重算，不只看值与版本）
+  final Map<String, Object?> scopeArgs;
+  final Map<String, Object?> scopeValues;
 }
 
 /// 计算一个槽位里最大的 `order`（自省 / 测试用）

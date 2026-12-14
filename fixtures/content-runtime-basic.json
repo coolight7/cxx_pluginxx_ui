@@ -815,6 +815,99 @@
           }
         }
       ]
+    },
+    {
+      "name": "只有引用到值的那条内容重解析",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {
+        "musicxx.song.name": "夜曲",
+        "musicxx.theme": "dark"
+      },
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "inputs": [
+            "musicxx.song.name"
+          ],
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "A"
+              }
+            ]
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "broadcasts": {
+              "theme": "musicxx.theme"
+            },
+            "note": {
+              "$bind": "theme"
+            },
+            "blocks": [
+              {
+                "kind": "Text",
+                "text": "B"
+              }
+            ]
+          }
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 2
+        },
+        {
+          "op": "value",
+          "id": "musicxx.theme",
+          "value": "light"
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 3
+        },
+        {
+          "op": "render"
+        },
+        {
+          "op": "expect",
+          "renderCalls": 3
+        }
+      ]
     }
   ]
 }

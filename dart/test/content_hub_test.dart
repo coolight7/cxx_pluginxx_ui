@@ -986,6 +986,48 @@ void main() {
       expect(hub.entryOf('slot.insert', 'row'), isNull, reason: '短 id 不再接受');
       expect(hub.entryOf('slot.insert', 'nope'), isNull);
     });
+
+    test('作用域变了重新渲染，同一个作用域复用文档', () async {
+      transport.emit(
+        const ContentRegistered(
+          ContentRegistration(
+            slot: 'slot.insert',
+            itemId: 'plugin.a.row',
+            plugin: 'a',
+            id: 'row',
+          ),
+        ),
+      );
+      final SlotScope root = hub.activate(
+        'slot.insert',
+        args: <String, Object?>{'tool': 'a'},
+      );
+      await Future<void>.delayed(Duration.zero);
+      transport.emit(
+        ContentResultChange(
+          slot: 'slot.insert',
+          itemId: 'plugin.a.row',
+          rev: 1,
+          json: _doc('A'),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final ContentEntry entry = hub.contentsOf('slot.insert').single;
+      final UiDocument? first = hub.renderDocument(entry, root);
+      final UiDocument? again = hub.renderDocument(entry, root);
+      expect(identical(first, again), isTrue, reason: '同一个作用域复用文档');
+
+      final SlotScope other = hub.activate(
+        'slot.insert',
+        args: <String, Object?>{'tool': 'b'},
+      );
+      await Future<void>.delayed(Duration.zero);
+      final UiDocument? second = hub.renderDocument(entry, other);
+      expect(identical(first, second), isFalse, reason: '作用域变了要重新渲染');
+
+      other.dispose();
+      root.dispose();
+    });
   });
 }
 
