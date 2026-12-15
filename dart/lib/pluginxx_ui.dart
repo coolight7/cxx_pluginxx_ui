@@ -4,6 +4,8 @@
 /// - [ItemData] / [UiDocument]：规范模型
 /// - [PluginCapabilities] / [Limits]：客户端能力与上限
 /// - [parseDocument] / [parseBlocks] / [parseBlock]：JSON → 模型（校验 + 上限 + 提示）
+/// - [normalizeContentPayload] / [unwrapContentPayload] / [isContentDocument]：
+///   插件内容载荷的形状归一与判定（单块 / `{json, data}` 包装 / 裸数组 / 文档）
 /// - [adaptDocument] / [adaptBlocks] / [adaptItem]：模型 + 能力 → 客户端可渲染的模型
 /// - [plainText] / [plainTextItem] / [plainTextDocument]：模型 → 纯文本（日志 / 降级）
 /// - [bindVariables] / [bindText] / [bindTextValue]：变量绑定（`{"var": …}` 与 `{…}` 插值）
@@ -34,6 +36,7 @@ export 'src/bind.dart';
 export 'src/capabilities.dart';
 export 'src/client.dart';
 export 'src/content_hub.dart';
+export 'src/content_shape.dart';
 export 'src/expr.dart';
 export 'src/gen/adapt_rules.g.dart';
 export 'src/gen/blocks.g.dart';

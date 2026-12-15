@@ -20,6 +20,7 @@ import 'dart:math' as math;
 import 'adapt.dart';
 import 'bind.dart';
 import 'capabilities.dart';
+import 'content_shape.dart';
 import 'model.dart';
 import 'parse.dart';
 import 'refs.dart';
@@ -110,9 +111,42 @@ class ContentRegistration {
   /// 注册顺序（同 `order` 时按它排）
   final int seq;
 
+  /// 两份注册是不是同一条且内容完全一样（批量替换注册表时做差分用）
+  ///
+  /// 字段逐项比较；顺序敏感的列表（`routes` / `inputs` / `watched`）按位置比。
+  bool sameAs(ContentRegistration other) =>
+      slot == other.slot &&
+      itemId == other.itemId &&
+      plugin == other.plugin &&
+      id == other.id &&
+      title == other.title &&
+      subtitle == other.subtitle &&
+      order == other.order &&
+      minIntervalMs == other.minIntervalMs &&
+      seq == other.seq &&
+      _sameStringList(routes, other.routes) &&
+      _sameStringList(inputs, other.inputs) &&
+      _sameStringList(watched, other.watched);
+
   @override
   String toString() =>
       'ContentRegistration($slot, $itemId, order=$order${title.isEmpty ? '' : ', $title'})';
+}
+
+/// 两个字符串列表是不是逐项相同
+bool _sameStringList(List<String> a, List<String> b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a.length != b.length) {
+    return false;
+  }
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// 缓存里的一条内容
@@ -318,14 +352,28 @@ abstract interface class ContentPipeline {
 ///
 /// 名字解析用文档顶层的 `broadcasts` 表（旧键 `vars` 也读）：`{"$bind": "短名"}` 里的
 /// 短名按它换成广播 id 再从 `values` 取值（与 C++ 的 `DefaultContentPipeline` 同一套规则）。
+///
+/// 客户端可以在解析前加一步形状归一（[normalize]），并要求形状认不出来时算失败
+/// （[requireDocument]）：这两种都是客户端自己的约定，默认不做。
 class DefaultContentPipeline implements ContentPipeline {
-  const DefaultContentPipeline({this.capabilities, this.parseProblems});
+  const DefaultContentPipeline({
+    this.capabilities,
+    this.parseProblems,
+    this.normalize,
+    this.requireDocument = false,
+  });
 
   /// 客户端能力（不传就不做适配，返回解析后的模型）
   final PluginCapabilities? capabilities;
 
   /// 解析提示的出口（客户端可以接到日志）
   final void Function(List<String> warnings)? parseProblems;
+
+  /// 解析前把内容统一成客户端认得的形状（例如 [normalizeContentPayload]）
+  final Object? Function(Object? json)? normalize;
+
+  /// 为真时形状认不出来（[isContentDocument] 为假）算本次生成失败，返回 null
+  final bool requireDocument;
 
   @override
   UiDocument? render({
@@ -348,8 +396,16 @@ class DefaultContentPipeline implements ContentPipeline {
     if (result.hasProblems) {
       parseProblems?.call(<String>[...result.problems]);
     }
+    Object? value = result.value;
+    final Object? Function(Object?)? shape = normalize;
+    if (null != shape) {
+      value = shape(value);
+    }
+    if (requireDocument && false == isContentDocument(value)) {
+      return null;
+    }
     final ParseReport report = ParseReport();
-    final UiDocument doc = parseDocument(result.value, report: report);
+    final UiDocument doc = parseDocument(value, report: report);
     if (report.warnings.isNotEmpty) {
       parseProblems?.call(<String>[...report.warnings]);
     }
@@ -676,12 +732,14 @@ class ContentHub {
   }
 
   /// 设置某个槽位当前所在的页面路由（页面切换时调用）
+  ///
+  /// 记忆化是按内容记的（版本 + 值 + 作用域），换路由不改这三样，所以不清：
+  /// 与 C++ 的 `ContentRuntime::setRoute` 一致。
   void setRoute(String slot, String route) {
     if (_routeOf[slot] == route) {
       return;
     }
     _routeOf[slot] = route;
-    _invalidateSlotMemo(slot);
     _notifySlot(slot);
   }
 
@@ -1444,11 +1502,12 @@ class ContentHub {
     final ContentRegistration? previous = map[reg.itemId];
     map[reg.itemId] = reg;
     if (null != previous) {
-      // 覆盖这一条：inputs / order 都换了，内容等下一次请求或推送
-      if (previous.order != reg.order || previous.itemId == reg.itemId) {
-        _cache[reg.slot]?.putIfAbsent(
-          reg.itemId,
-          () => ContentEntry(
+      // 覆盖这一条：缓存保留旧内容，但排序与注册顺序立即改成新的（与 C++ 一致）
+      final Map<String, ContentEntry>? slotCache = _cache[reg.slot];
+      if (null != slotCache) {
+        final ContentEntry? existing = slotCache[reg.itemId];
+        if (null == existing) {
+          slotCache[reg.itemId] = ContentEntry(
             slot: reg.slot,
             itemId: reg.itemId,
             plugin: reg.plugin,
@@ -1456,8 +1515,13 @@ class ContentHub {
             order: reg.order,
             rev: 0,
             seq: reg.seq,
-          ),
-        );
+          );
+        } else if (existing.order != reg.order || existing.seq != reg.seq) {
+          slotCache[reg.itemId] = existing.copyWith(
+            order: reg.order,
+            seq: reg.seq,
+          );
+        }
       }
       _rendered.remove(reg.itemId);
       _dirty.remove(reg.itemId);
@@ -1550,14 +1614,11 @@ class ContentHub {
       ...?_cache[slot]?.keys,
     }) {
       _refs.remove(id);
+      // 路由记录按内容全名记，跳槽后一并删掉（与 C++ 一致）
+      _routeMap.remove(id);
     }
     _registry.remove(slot);
     _cache.remove(slot);
-    for (final String id in _rendered.keys.toList()) {
-      if (id.startsWith('plugin.') && _registry.isEmpty) {
-        _rendered.remove(id);
-      }
-    }
     _rendered.removeWhere((String id, _) => !_registry.values.any(
       (Map<String, ContentRegistration> map) => map.containsKey(id),
     ));
@@ -1587,6 +1648,7 @@ class ContentHub {
     _dirty.removeWhere((String id) => id.startsWith('plugin.$plugin.'));
     _inflight.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
     _refs.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
+    _routeMap.removeWhere((String id, _) => id.startsWith('plugin.$plugin.'));
     slots.removeOwnedBy(plugin);
     _slotOwner.removeWhere((String _, String owner) => owner == plugin);
     // 这个插件的内容没了：只它们需要的值不再订阅
@@ -1604,6 +1666,7 @@ class ContentHub {
     _inflight.clear();
     _refs.clear();
     _selected.clear();
+    _routeMap.clear();
     for (final MapEntry<String, void Function()> entry in _watchCallbacks.entries) {
       variables.unwatch(entry.key, entry.value);
     }

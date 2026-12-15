@@ -908,6 +908,74 @@
           "renderCalls": 3
         }
       ]
+    },
+    {
+      "name": "覆盖注册改了 order，排序跟着变",
+      "slots": {
+        "musicxx.ui.panel": {
+          "kind": "insert"
+        }
+      },
+      "values": {},
+      "steps": [
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "order": 10
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "b",
+          "order": 20
+        },
+        {
+          "op": "activate",
+          "slot": "musicxx.ui.panel"
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.a",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "result",
+          "itemId": "plugin.demo.b",
+          "rev": 1,
+          "json": {
+            "blocks": []
+          }
+        },
+        {
+          "op": "expect",
+          "contents": {
+            "musicxx.ui.panel": ["plugin.demo.a", "plugin.demo.b"]
+          }
+        },
+        {
+          "op": "register",
+          "slot": "musicxx.ui.panel",
+          "plugin": "demo",
+          "id": "a",
+          "order": 30
+        },
+        {
+          "op": "expect",
+          "contents": {
+            "musicxx.ui.panel": ["plugin.demo.b", "plugin.demo.a"]
+          },
+          "requestCount": {
+            "plugin.demo.a": 2,
+            "plugin.demo.b": 1
+          }
+        }
+      ]
     }
   ]
 }

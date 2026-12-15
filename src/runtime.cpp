@@ -919,7 +919,9 @@ struct ContentRuntime::Impl {
             if (slotCache.find(reg.itemId) == slotCache.end()) {
                 slotCache[reg.itemId] = placeholderOf(reg);
             } else {
+                // 缓存条目保留旧内容，但排序与注册顺序立即改成新的
                 slotCache[reg.itemId].order = reg.order;
+                slotCache[reg.itemId].seq   = reg.seq;
             }
         }
         if (activeBySlot.find(reg.slot) != activeBySlot.end()) {
@@ -1022,9 +1024,19 @@ struct ContentRuntime::Impl {
     }
 
     void dropSlotContents(const std::string& slot) {
+        // 路由记录按内容全名记（不是插槽名）：先把属于这个插槽的内容的路由删掉
+        if (const auto regIt = registry.find(slot); regIt != registry.end()) {
+            for (const auto& [itemId, _] : regIt->second) {
+                routeMap.erase(itemId);
+            }
+        }
+        if (const auto cacheIt = cache.find(slot); cacheIt != cache.end()) {
+            for (const auto& [itemId, _] : cacheIt->second) {
+                routeMap.erase(itemId);
+            }
+        }
         registry.erase(slot);
         cache.erase(slot);
-        routeMap.erase(slot);
         selected.erase(slot);
         for (auto it = rendered.begin(); it != rendered.end();) {
             bool stillRegistered = false;
@@ -1083,6 +1095,9 @@ struct ContentRuntime::Impl {
         }
         for (auto it = refs.begin(); it != refs.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? refs.erase(it) : std::next(it);
+        }
+        for (auto it = routeMap.begin(); it != routeMap.end();) {
+            it = it->first.rfind(prefix, 0) == 0 ? routeMap.erase(it) : std::next(it);
         }
         // 这个插件的内容没了: 只它们需要的值不再订阅
         for (const auto& [slot, _] : activeBySlot) {
@@ -1436,8 +1451,9 @@ void ContentRuntime::applyChange(const ContentChange& change) {
             impl_->rendered.erase(change.itemId);
             impl_->dirty.erase(change.itemId);
             impl_->inflight.erase(change.itemId);
-            // 这一份不再生成了: 它引用的值不再订阅
+            // 这一份不再生成了: 它引用的值不再订阅，它的路由记录也一起删掉
             impl_->refs.erase(change.itemId);
+            impl_->routeMap.erase(change.itemId);
             impl_->syncSlotWatches(change.slot);
             impl_->notifySlot(change.slot);
             break;
