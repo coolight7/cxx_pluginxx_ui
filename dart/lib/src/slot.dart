@@ -1,7 +1,7 @@
 // 槽位模型：一个渲染位置、它的形态、可用的作用域变量，以及"可选样式槽位"的选择
 //
 // 槽位（slot）是客户端预留（或插件自己声明）的渲染位置；挂在槽位上的一份界面叫内容
-// （content，见 content_hub.dart）。这一层只描述"有哪些位置、怎么用"，不含项目业务。
+// （content，见 content_source.dart 的内容来源）。这一层只描述"有哪些位置、怎么用"，不含项目业务。
 import 'model.dart' show TextValue;
 
 /// 槽位的使用方式
@@ -93,79 +93,6 @@ class SlotSpec {
 
   @override
   String toString() => 'SlotSpec($id, ${kind.name}${owner.isEmpty ? '' : ', $owner'})';
-}
-
-/// 槽位表：客户端预留的槽位 + 运行期插件声明的槽位
-///
-/// 只做查表与变更通知，不关心内容。插件槽位在插件停用 / 卸载时由调用方移除。
-class SlotCatalogue {
-  SlotCatalogue({Iterable<SlotSpec> specs = const <SlotSpec>[]}) {
-    for (final SlotSpec spec in specs) {
-      _specs[spec.id] = spec;
-    }
-  }
-
-  final Map<String, SlotSpec> _specs = <String, SlotSpec>{};
-
-  /// 槽位表变化（声明 / 撤销）：内容是"这个槽位现在能用了吗"的订阅入口
-  final List<void Function()> _listeners = <void Function()>[];
-
-  void addListener(void Function() listener) => _listeners.add(listener);
-
-  void removeListener(void Function() listener) => _listeners.remove(listener);
-
-  SlotSpec? operator [](String id) => _specs[id];
-
-  bool contains(String id) => _specs.containsKey(id);
-
-  List<SlotSpec> get all => _specs.values.toList(growable: false);
-
-  Iterable<SlotSpec> get pluginDeclared =>
-      _specs.values.where((SlotSpec spec) => spec.isPluginDeclared);
-
-  /// 新增 / 覆盖一个槽位（覆盖时不发通知：内容注册表自己会跟着事件走）
-  void put(SlotSpec spec) {
-    final bool isNew = !_specs.containsKey(spec.id);
-    _specs[spec.id] = spec;
-    if (isNew) {
-      _notify();
-    }
-  }
-
-  /// 撤销一个槽位（插件停用 / 卸载 → 引用它的内容一起失效）
-  bool remove(String id) {
-    if (null == _specs.remove(id)) {
-      return false;
-    }
-    _notify();
-    return true;
-  }
-
-  /// 撤销某个插件声明的全部槽位
-  ///
-  /// 空的 [pluginId] 不做事：应用预留的槽位 `owner` 也是空串，传空串会把它们一起删掉。
-  void removeOwnedBy(String pluginId) {
-    if (pluginId.isEmpty) {
-      return;
-    }
-    final List<String> owned = <String>[
-      for (final SlotSpec spec in _specs.values)
-        if (spec.owner == pluginId) spec.id,
-    ];
-    if (owned.isEmpty) {
-      return;
-    }
-    for (final String id in owned) {
-      _specs.remove(id);
-    }
-    _notify();
-  }
-
-  void _notify() {
-    for (final void Function() listener in List<void Function()>.of(_listeners)) {
-      listener();
-    }
-  }
 }
 
 /// 可选样式槽位里的一个候选

@@ -2,53 +2,7 @@ import 'package:pluginxx_ui/pluginxx_ui.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('槽位表', () {
-    test('查表、插件声明与撤销', () {
-      final SlotCatalogue catalogue = SlotCatalogue(
-        specs: const <SlotSpec>[
-          SlotSpec(id: 'musicxx.ui.playing.lyric.top', kind: SlotKind.insert),
-          SlotSpec(
-            id: 'musicxx.ui.playing.background',
-            kind: SlotKind.selectable,
-            variables: <String>['scope:musicxx.slot.colorMain'],
-          ),
-        ],
-      );
-      expect(catalogue['musicxx.ui.playing.lyric.top']?.kind, SlotKind.insert);
-      expect(
-        catalogue['musicxx.ui.playing.background']?.hasVariable(
-          'scope:musicxx.slot.colorMain',
-        ),
-        isTrue,
-      );
-
-      int notified = 0;
-      void listener() => notified++;
-      catalogue.addListener(listener);
-      catalogue.put(
-        const SlotSpec(
-          id: 'plugin.a.ui.toolbar',
-          kind: SlotKind.insert,
-          owner: 'a',
-        ),
-      );
-      expect(notified, 1);
-      expect(catalogue.pluginDeclared.length, 1);
-      expect(catalogue.remove('plugin.a.ui.toolbar'), isTrue);
-      expect(notified, 2);
-      catalogue.removeListener(listener);
-
-      catalogue.put(
-        const SlotSpec(id: 'plugin.a.ui.x', kind: SlotKind.replace, owner: 'a'),
-      );
-      catalogue.put(
-        const SlotSpec(id: 'plugin.a.ui.y', kind: SlotKind.insert, owner: 'a'),
-      );
-      catalogue.removeOwnedBy('a');
-      expect(catalogue.contains('plugin.a.ui.x'), isFalse);
-      expect(catalogue.contains('plugin.a.ui.y'), isFalse);
-    });
-
+  group('槽位模型', () {
     test('只有 insert / replace 能嵌进界面', () {
       const SlotSpec insert = SlotSpec(id: 'a', kind: SlotKind.insert);
       const SlotSpec replace = SlotSpec(id: 'b', kind: SlotKind.replace);

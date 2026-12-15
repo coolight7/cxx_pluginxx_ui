@@ -18,10 +18,9 @@
 /// - [valueVar] / [valueText] / [valueBind] / [valueNode]：值位置的快捷构造（JSON 形态，
 ///   与 kit 里的同名组件构建器 `varValue` / `textVar` 区分）
 /// - [UiValue] / [parseUiArgsTable] / [parseUiValueNode]：值表达式（每帧求值）
-/// - [ContentHub] / [SlotCatalogue] / [SlotChoice]：槽位与内容运行时（异步内容缓存）
+/// - [SlotChoice] / [SlotSpec] / [SlotKind]：可选样式的候选与槽位模型
 /// - [PluginUiContentSource] / [PluginUiContentItem] / [PluginUiContentCandidate] /
-///   [PluginUiSlotHandle]：渲染层读内容、激活槽位的接口与模型（[ContentHubContentSource]
-///   是包住 `ContentHub` 的过渡实现）
+///   [PluginUiSlotHandle]：渲染层读内容、激活槽位的接口与模型（实现由用到它的主程序提供）
 /// - [KitRuntime]：kit 模板展开（具体 kit 组件见 `gen/kit.g.dart`）
 ///
 /// 用法（客户端渲染层）：
@@ -38,7 +37,6 @@ export 'src/adapt.dart';
 export 'src/bind.dart';
 export 'src/capabilities.dart';
 export 'src/client.dart';
-export 'src/content_hub.dart';
 export 'src/content_shape.dart';
 export 'src/content_source.dart';
 export 'src/expr.dart';
