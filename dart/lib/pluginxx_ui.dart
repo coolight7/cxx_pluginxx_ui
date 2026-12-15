@@ -19,6 +19,9 @@
 ///   与 kit 里的同名组件构建器 `varValue` / `textVar` 区分）
 /// - [UiValue] / [parseUiArgsTable] / [parseUiValueNode]：值表达式（每帧求值）
 /// - [ContentHub] / [SlotCatalogue] / [SlotChoice]：槽位与内容运行时（异步内容缓存）
+/// - [PluginUiContentSource] / [PluginUiContentItem] / [PluginUiContentCandidate] /
+///   [PluginUiSlotHandle]：渲染层读内容、激活槽位的接口与模型（[ContentHubContentSource]
+///   是包住 `ContentHub` 的过渡实现）
 /// - [KitRuntime]：kit 模板展开（具体 kit 组件见 `gen/kit.g.dart`）
 ///
 /// 用法（客户端渲染层）：
@@ -37,6 +40,7 @@ export 'src/capabilities.dart';
 export 'src/client.dart';
 export 'src/content_hub.dart';
 export 'src/content_shape.dart';
+export 'src/content_source.dart';
 export 'src/expr.dart';
 export 'src/gen/adapt_rules.g.dart';
 export 'src/gen/blocks.g.dart';
