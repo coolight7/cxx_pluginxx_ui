@@ -393,8 +393,11 @@ class ContentHubContentSource implements PluginUiContentSource {
         ..clear()
         ..addAll(values);
     }
-    // 作用域值换了：按新值请插件再生成一次（与直接使用 `ContentHub` 时一样）
-    hub.requestUpdate(scope.slot);
+    // 作用域值换了：按新值请插件再生成一次（只看这个句柄关心的那几份）
+    final List<String>? ids = scope.onlyIds.isEmpty
+        ? null
+        : scope.onlyIds.toList(growable: false);
+    hub.requestUpdate(scope.slot, ids);
   }
 
   @override
