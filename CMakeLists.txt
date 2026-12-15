@@ -139,6 +139,43 @@ target_include_directories(cxx_pluginxx_ui_static PUBLIC
 target_link_libraries(cxx_pluginxx_ui INTERFACE cxx_utilxx_base_static)
 target_link_libraries(cxx_pluginxx_ui_static PUBLIC cxx_utilxx_base_static fmt::fmt)
 
+# ===== 内容主程序衔接层 (可选目标) =====
+# 把插件注册的界面内容交给内容运行时、收结果、给出求值后的文档与版本；
+# 需要 cxx_pluginxx 的界面存储与生成调用，找不到它就不构建这个目标。
+set(CXX_PLUGINXX_UI_HOST_DEP "")
+find_package(cxx_pluginxx CONFIG QUIET)
+if (cxx_pluginxx_FOUND)
+  add_library(cxx_pluginxx_ui_host STATIC src/host/content_host.cpp)
+  if (XX_IS_DEBUG_D)
+    set_target_properties(cxx_pluginxx_ui_host PROPERTIES OUTPUT_NAME "cxx_pluginxx_ui_hostd")
+  else ()
+    set_target_properties(cxx_pluginxx_ui_host PROPERTIES OUTPUT_NAME "cxx_pluginxx_ui_host")
+  endif ()
+  set_target_properties(cxx_pluginxx_ui_host PROPERTIES
+    PREFIX "lib"
+    POSITION_INDEPENDENT_CODE ON
+    CXX_STANDARD 26
+    CXX_STANDARD_REQUIRED OFF
+  )
+  if (NOT XX_IS_MSVC_D)
+    set_target_properties(cxx_pluginxx_ui_host PROPERTIES
+      CXX_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON
+    )
+  endif ()
+  target_include_directories(cxx_pluginxx_ui_host PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
+  if (XX_PLATFORM_COMPILE_DEFINITIONS)
+    target_compile_definitions(cxx_pluginxx_ui_host PUBLIC ${XX_PLATFORM_COMPILE_DEFINITIONS})
+  endif ()
+  target_link_libraries(cxx_pluginxx_ui_host PUBLIC cxx_pluginxx_ui_static cxx_pluginxx_static)
+  set(CXX_PLUGINXX_UI_HOST_DEP "find_dependency(cxx_pluginxx)")
+else ()
+  message(STATUS "[cxx_pluginxx_ui] 没找到 cxx_pluginxx: 跳过 cxx_pluginxx_ui_host（内容主程序衔接层）")
+endif ()
+
 # ===== 单元测试 =====
 if (CXX_PLUGINXX_UI_BUILD_TESTS)
   add_executable(cxx_pluginxx_ui_tests
@@ -184,6 +221,14 @@ install(TARGETS cxx_pluginxx_ui cxx_pluginxx_ui_static
   LIBRARY DESTINATION "${XX_EXEC_INSTALL_PREFIX}"
   RUNTIME DESTINATION "${XX_EXEC_INSTALL_PREFIX}"
 )
+if (TARGET cxx_pluginxx_ui_host)
+  install(TARGETS cxx_pluginxx_ui_host
+    EXPORT cxx_pluginxx_uiTargets
+    ARCHIVE DESTINATION "${XX_EXEC_INSTALL_PREFIX}"
+    LIBRARY DESTINATION "${XX_EXEC_INSTALL_PREFIX}"
+    RUNTIME DESTINATION "${XX_EXEC_INSTALL_PREFIX}"
+  )
+endif ()
 install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 # 生成器、schema、夹具与文档随库分发（重新生成/查定义时用）
 install(DIRECTORY schema/ DESTINATION "${CMAKE_INSTALL_DATADIR}/cxx_pluginxx_ui/schema")
