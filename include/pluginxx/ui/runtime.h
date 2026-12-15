@@ -325,6 +325,12 @@ public:
         std::string_view itemId
     ) const;
 
+    /// 一个位置上的全部注册（按 `order` 与注册顺序排好）
+    ///
+    /// 渲染器列候选（可选样式的候选列表、自省）用它：只给注册信息（名称、路由、输入、
+    /// 刷新间隔），不带生成结果；要生成结果用 [contentsOf] 或 [entryOf]。
+    std::vector<ContentRegistration> registrationsOf(std::string_view slot) const;
+
     /// 某个位置上的内容（按 `order` 与注册顺序排好，没有生成的也占位）
     ///
     /// 取舍按位置形态：`replace` 只留生效的那一份、`selectable` 只留选中的那一份、
@@ -377,6 +383,17 @@ public:
 
     /// 这个句柄的作用域（取值用；句柄无效时返回空）
     const UiScope* scopeOf(Handle handle) const;
+
+    /// 改一个激活句柄的作用域值（挂载点换了一批作用域值时调用）
+    ///
+    /// 只对有效句柄生效，返回 false 表示句柄无效。`args` 与 `values` 整份替换：
+    /// 改完通知这个位置重画（下次渲染按新值重算），生成要读作用域值（`scope:*`）的内容
+    /// 按需再请求一次（输入值没变就不会重复请求）。两段都没变时什么都不做，返回 true。
+    bool updateScope(
+        Handle                   handle,
+        const utilxx_base::Json& args,
+        const utilxx_base::Json& values
+    );
 
     // ---------- 值变化 ----------
 
@@ -450,6 +467,8 @@ public:
     void removeSlotListener(std::string_view slot, std::uint64_t listener);
 
     /// 释放（退出或关掉插件功能时调用；清掉订阅与全部状态）
+    ///
+    /// 只清状态，不锁死这个对象：清完还能继续注册、激活（重新开始一份运行状态）。
     void dispose();
 
 private:

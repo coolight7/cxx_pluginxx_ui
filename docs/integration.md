@@ -352,6 +352,15 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 每个位置在 `values` 里放哪些名字仍是项目数据（客户端决定），库只定三段名字与键的拼法；
   名字不要以 `.data` / `.slot.args` 结尾 —— 取值时这两个后缀先指向 `data` / `args`。
 
+补充（2026-12）：**按位置列注册与改作用域值（C++）**
+
+- `ContentRuntime::registrationsOf(slot)`：按 `order` 与注册顺序列出这个位置上的全部注册
+  （只有注册信息，不带生成结果），渲染器列候选与自省用它；
+- `ContentRuntime::updateScope(handle, args, values)`：改一个激活句柄的作用域两段（整份替换）；
+  值没变什么都不做，变了通知这个位置重画（下一次渲染按新值重算）、生成要读作用域值的内容
+  按需再请求一次（输入值没变就不会重复请求）；无效句柄返回 false；
+- Dart 的 `ContentHub` 有 `registrationsOf`，改作用域由客户端直接改作用域再 `requestUpdate`。
+
 补充（2026-12）：**两端共同部分与差异**
 
 - 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/

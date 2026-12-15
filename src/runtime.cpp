@@ -312,6 +312,26 @@ struct ContentRuntime::Impl {
         return it == map->end() ? nullptr : &it->second;
     }
 
+    /// 一个位置上的全部注册，按 `order` 与注册顺序排好
+    std::vector<ContentRegistration> registrationsOf(std::string_view slot) const {
+        std::vector<ContentRegistration> list;
+        const auto* map = registrationsOn(slot);
+        if (map == nullptr) {
+            return list;
+        }
+        list.reserve(map->size());
+        for (const auto& [_, reg] : *map) {
+            list.push_back(reg);
+        }
+        std::sort(list.begin(), list.end(), [](const ContentRegistration& a, const ContentRegistration& b) {
+            if (a.order != b.order) {
+                return a.order < b.order;
+            }
+            return a.seq < b.seq;
+        });
+        return list;
+    }
+
     const ContentEntry* cachedEntry(std::string_view slot, std::string_view itemId) const {
         const auto slotIt = cache.find(std::string(slot));
         if (slotIt == cache.end()) {
@@ -1301,6 +1321,31 @@ const UiScope* ContentRuntime::scopeOf(Handle handle) const {
         return nullptr;
     }
     return &it->second.node->scope;
+}
+
+bool ContentRuntime::updateScope(Handle handle,
+                                 const utilxx_base::Json& args,
+                                 const utilxx_base::Json& values) {
+    const auto it = impl_->scopes.find(handle);
+    if (it == impl_->scopes.end() || !it->second.valid) {
+        return false;
+    }
+    UiScope& scope = it->second.node->scope;
+    if (scope.args == args && scope.values == values) {
+        return true;
+    }
+    scope.args   = args;
+    scope.values = values;
+    const std::string slot = scope.slot;
+    // 记忆化比的是作用域（args / values），值换了下次渲染会重新求值；
+    // 生成要读作用域值的内容，这里有新的输入就再请求一次（输入没变时不会重复请求）
+    impl_->notifySlot(slot);
+    impl_->requestSlot(slot, {}, {}, false, false);
+    return true;
+}
+
+std::vector<ContentRegistration> ContentRuntime::registrationsOf(std::string_view slot) const {
+    return impl_->registrationsOf(slot);
 }
 
 void ContentRuntime::notifyVariableChanged(std::string_view id) {

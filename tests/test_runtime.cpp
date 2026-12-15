@@ -1208,3 +1208,74 @@ PLUGINXX_UI_TEST(结果引用集可以从运行时取回) {
     f.runtime.applyChange(ContentChange::unregistered("panel", "plugin.demo.card"));
     PLUGINXX_UI_CHECK(f.runtime.refsOf("plugin.demo.card") == nullptr, "注销后没有引用集");
 }
+
+PLUGINXX_UI_TEST(注册表能按位置列出来并按顺序排好) {
+    Fixture f;
+    f.slots["panel"] = SlotInfo{"insert", true, false};
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "demo", "a", {}, 5)));
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "demo", "b", {}, 1)));
+    f.runtime.applyChange(ContentChange::registered(registrationOf("panel", "other", "c", {}, 1)));
+
+    const auto list = f.runtime.registrationsOf("panel");
+    PLUGINXX_UI_CHECK_EQ(list.size(), size_t{3}, "三条注册都应列出");
+    PLUGINXX_UI_CHECK_EQ(list[0].itemId, std::string{"plugin.demo.b"}, "order 小的在前");
+    PLUGINXX_UI_CHECK_EQ(list[1].itemId, std::string{"plugin.other.c"}, "同 order 按注册顺序");
+    PLUGINXX_UI_CHECK_EQ(list[2].itemId, std::string{"plugin.demo.a"}, "order 大的在后");
+    PLUGINXX_UI_CHECK(f.runtime.registrationsOf("nothing").empty(), "没注册的位置给空列表");
+
+    f.runtime.applyChange(ContentChange::unregistered("panel", "plugin.demo.b"));
+    PLUGINXX_UI_CHECK_EQ(f.runtime.registrationsOf("panel").size(), size_t{2}, "注销后少一条");
+}
+
+PLUGINXX_UI_TEST(改作用域值后重算文档并按需重发请求) {
+    Fixture f;
+    f.runtime.setPipeline(&f.pipeline);
+    f.slots["panel"] = SlotInfo{"insert", true, false};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("panel", "demo", "card", {"scope:demo.slot.args"})
+    ));
+
+    ContentRuntime::ActivateRequest request{"panel"};
+    request.args = Json{{"id", "one"}};
+    const auto handle = f.runtime.activate(request);
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "激活时请求一次");
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[0].context["scope:demo.slot.args"]["id"].get<std::string>(),
+        std::string{"one"},
+        "上下文里带作用域的 args"
+    );
+
+    f.runtime.applyChange(ContentChange::result("panel", "plugin.demo.card", 1, Json::object()));
+    const auto entry = f.runtime.entryOf("panel", "plugin.demo.card");
+    const auto doc   = f.runtime.render(*entry, handle);
+    PLUGINXX_UI_CHECK(doc != nullptr, "应能渲染成文档");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 1, "第一次渲染调一次管线");
+
+    // 同样的作用域值再设一次: 不通知、不请求，文档也沿用上一份
+    PLUGINXX_UI_CHECK(
+        f.runtime.updateScope(handle, Json{{"id", "one"}}, Json::object()),
+        "有效句柄返回 true"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{1}, "值没变不重复请求");
+    PLUGINXX_UI_CHECK(f.runtime.render(*entry, handle) == doc, "值没变沿用同一份文档");
+
+    // 换一份 args: 上下文变了再请求一次，下一次渲染重新求值
+    PLUGINXX_UI_CHECK(
+        f.runtime.updateScope(handle, Json{{"id", "two"}}, Json::object()),
+        "改成功"
+    );
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{2}, "作用域值变了再请求一次");
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[1].context["scope:demo.slot.args"]["id"].get<std::string>(),
+        std::string{"two"},
+        "新请求带新的 args"
+    );
+    PLUGINXX_UI_CHECK(f.runtime.render(*entry, handle) != doc, "作用域变了重新求值出新文档");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "管线再调一次");
+
+    // 无效句柄不生效
+    PLUGINXX_UI_CHECK(
+        !f.runtime.updateScope(0, Json::object(), Json::object()),
+        "无效句柄返回 false"
+    );
+}
