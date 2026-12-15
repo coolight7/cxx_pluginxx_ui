@@ -141,6 +141,9 @@ struct ValueReport {
     void warn(std::string message);
 };
 
+/// 求值提示的出口（主程序接到自己的日志）
+using ValueLog = std::function<void(std::string_view message)>;
+
 /// 把一份界面 JSON 的值位置换成当前值
 ///
 /// - `table`：文档的 `broadcasts` 表（短名 → 广播 id），解析名字时用；
@@ -173,6 +176,26 @@ PLUGINXX_UI_API utilxx_base::Json applyDocumentValues(
     ValueReport*             report = nullptr
 );
 
+/// 求值一份界面文档，并把提示交给日志回调
+///
+/// 主程序每次都要写的三件事合在一步：读文档顶层的 `broadcasts` 表（并入 [inherited]）
+/// → 有值位置才求值 → 表里的无效项、求值告警与缺值交给 [log]。
+/// 返回值与 [applyDocumentValues] 相同（没有值位置时原文原样返回）。
+PLUGINXX_UI_API utilxx_base::Json applyDocumentValuesLogging(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    inherited,
+    const ValueLog&          log
+);
+
+/// 求值一组块（没有文档级 `broadcasts` 表，用调用方给的 [table]），提示交给日志回调
+PLUGINXX_UI_API utilxx_base::Json applyValuesLogging(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table,
+    const ValueLog&          log
+);
+
 /// 绑定一段文本里的 `{…}`（[applyValues] 的字符串部分）
 ///
 /// `keepUnknown` 为真时，既不是值 id、也不在 `args` 里的占位原样保留。
@@ -200,6 +223,15 @@ struct ValueRefs {
 PLUGINXX_UI_API ValueRefs collectValueRefs(
     const utilxx_base::Json& raw,
     const BroadcastTable&    table = {}
+);
+
+/// 收集一份界面文档引用到的值，并把表里的无效项交给日志回调
+///
+/// 文档自己的 `broadcasts` 表并入 [inherited]（同名以文档为准），与主程序求值时同一套表。
+PLUGINXX_UI_API ValueRefs collectDocumentValueRefs(
+    const utilxx_base::Json& raw,
+    const BroadcastTable&    inherited,
+    const ValueLog&          log
 );
 
 /// 一份界面文档顶层的广播表（`broadcasts`，兼容旧键 `vars`）

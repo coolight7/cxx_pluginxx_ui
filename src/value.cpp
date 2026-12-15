@@ -1,6 +1,7 @@
 #include "pluginxx/ui/value.h"
 
 #include "pluginxx/ui/client.h"
+#include "pluginxx/ui/resolve.h"
 #include "pluginxx/ui/value_node.h"
 
 #include <algorithm>
@@ -874,6 +875,82 @@ utilxx_base::Json applyDocumentValues(
         resolved.erase("vars");
     }
     return resolved;
+}
+
+namespace {
+
+/// 把一份求值报告里的告警与缺值逐条交给日志回调
+void logValueReport(const ValueReport& report, const ValueLog& log) {
+    if (!log) {
+        return;
+    }
+    for (const std::string& warning : report.warnings) {
+        log(warning);
+    }
+    if (!report.missing.empty()) {
+        std::string text = "取不到值的名字:";
+        for (const std::string& id : report.missing) {
+            text += ' ';
+            text += id;
+        }
+        log(text);
+    }
+}
+
+/// 读一份文档自己的广播表（并入 `inherited`），忽略原因交给日志回调
+BroadcastTable documentTableOfLogging(
+    const utilxx_base::Json& raw,
+    const BroadcastTable&    inherited,
+    const ValueLog&          log
+) {
+    std::vector<std::string> notes;
+    const BroadcastTable     own = broadcastTableOfJson(raw, &notes);
+    if (log) {
+        for (const std::string& note : notes) {
+            log(note);
+        }
+    }
+    return mergeBroadcasts(inherited, own);
+}
+
+} // namespace
+
+utilxx_base::Json applyValuesLogging(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    table,
+    const ValueLog&          log
+) {
+    if (!hasValuePositions(raw)) {
+        return raw;
+    }
+    ValueReport       report;
+    utilxx_base::Json resolved = applyValues(raw, context, table, &report);
+    logValueReport(report, log);
+    return resolved;
+}
+
+utilxx_base::Json applyDocumentValuesLogging(
+    const utilxx_base::Json& raw,
+    const ValueContext&      context,
+    const BroadcastTable&    inherited,
+    const ValueLog&          log
+) {
+    const BroadcastTable table = documentTableOfLogging(raw, inherited, log);
+    ValueReport          report;
+    utilxx_base::Json    resolved = applyDocumentValues(raw, context, table, &report);
+    logValueReport(report, log);
+    return resolved;
+}
+
+ValueRefs collectDocumentValueRefs(
+    const utilxx_base::Json& raw,
+    const BroadcastTable&    inherited,
+    const ValueLog&          log
+) {
+    // 文档自己的广播表并进继承的那张表（与求值时同一套规则），忽略原因交给日志
+    const BroadcastTable table = documentTableOfLogging(raw, inherited, log);
+    return collectValueRefs(raw, table);
 }
 
 // ===== 随时间变化的内容 =====
