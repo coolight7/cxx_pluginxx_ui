@@ -2,6 +2,10 @@
 
 ## 0.2.0（未发布）
 
+- **作用域构造器 `ScopeBuilder`**：`scopeValueId(ns, name)` 按 `scope:<命名空间>.<名字>`
+  拼变量 id；`ScopeBuilder(ns)` 依次填 `slot` / `args` / `data` 与各变量（`value(名字, 值)`），
+  `scope()` 取到 `UiScope`。三段的名字与键的拼法收在库里，客户端只定每个位置填哪些名字
+  （名字不要以 `.data` / `.slot.args` 结尾：取值时这两个后缀先指向 `data` / `args`）。
 - **Dart 补齐文档求值、动画判定；载荷形状工具与每帧值运行时下沉**：
   - Dart 新增 `applyDocumentValues(raw, values, {broadcasts, enabled})`：没有值位置时原样返回，
     有值位置时求值并去掉顶层的 `broadcasts` / `vars`（与 C++ 同名同义）；Dart 的

@@ -1,6 +1,7 @@
 #include "pluginxx/ui/scope.h"
 
 #include <string>
+#include <utility>
 
 namespace pluginxx {
 namespace ui {
@@ -17,6 +18,39 @@ constexpr std::string_view kScopePrefix = "scope:";
 
 bool isScopeId(const std::string_view id) {
     return id.size() > kScopePrefix.size() && id.substr(0, kScopePrefix.size()) == kScopePrefix;
+}
+
+std::string scopeValueId(const std::string_view ns, const std::string_view name) {
+    std::string id{"scope:"};
+    id.append(ns);
+    id.push_back('.');
+    id.append(name);
+    return id;
+}
+
+ScopeBuilder::ScopeBuilder(const std::string_view ns) : ns_(ns) {}
+
+ScopeBuilder& ScopeBuilder::slot(const std::string_view text) {
+    scope_.slot.assign(text);
+    return *this;
+}
+
+ScopeBuilder& ScopeBuilder::args(utilxx_base::Json value) {
+    scope_.args = std::move(value);
+    return *this;
+}
+
+ScopeBuilder& ScopeBuilder::data(utilxx_base::Json value) {
+    scope_.data = std::move(value);
+    return *this;
+}
+
+ScopeBuilder& ScopeBuilder::value(const std::string_view name, utilxx_base::Json value) {
+    if (!scope_.values.is_object()) {
+        scope_.values = utilxx_base::Json::object();
+    }
+    scope_.values[scopeValueId(ns_, name)] = std::move(value);
+    return *this;
 }
 
 bool readScopeValue(const UiScope* scope, const std::string_view id, ExprValue& out) {

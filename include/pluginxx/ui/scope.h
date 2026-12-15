@@ -47,6 +47,48 @@ struct UiScope {
 /// 是不是一个作用域 id（`scope:` 前缀）
 PLUGINXX_UI_API bool isScopeId(std::string_view id);
 
+/// 作用域变量的完整 id：`scope:<命名空间>.<名字>`
+///
+/// 客户端把界面自己的信息放进作用域 `values` 时用这个函数拼键；插件侧写同一个
+/// `scope:<命名空间>.<名字>` 就能读到。拼法只在这里定一次，避免两端各写一份。
+PLUGINXX_UI_API std::string scopeValueId(std::string_view ns, std::string_view name);
+
+/// 一份界面作用域的构造器
+///
+/// 表达式里直接叫 `args` / `data` / `values` 三段，`scope:<命名空间>.slot.args` 与
+/// `scope:<命名空间>.data` 也指向它们；其余变量按 [scopeValueId] 放进 `values`。
+/// 三段的名字与拼法是通用约定，每个位置填哪些变量名由客户端决定。
+class PLUGINXX_UI_API ScopeBuilder {
+public:
+
+    /// `ns`：客户端命名空间（插件看到的是拼好的完整 id，不是这个参数）
+    explicit ScopeBuilder(std::string_view ns);
+
+    /// 位置全名（诊断与循环检测用）
+    ScopeBuilder& slot(std::string_view text);
+
+    /// 主程序给的参数对象（表达式里的 `args`）
+    ScopeBuilder& args(utilxx_base::Json value);
+
+    /// 插件给的常量数据（表达式里的 `data`）
+    ScopeBuilder& data(utilxx_base::Json value);
+
+    /// 一个作用域变量，键是 `scope:<命名空间>.<名字>`
+    ///
+    /// 名字不要以 `.data` / `.slot.args` 结尾：这两个后缀在取值时先指向 `data` / `args`。
+    ScopeBuilder& value(std::string_view name, utilxx_base::Json value);
+
+    /// 搭好的作用域（之后的调用改的是构造器自己的副本）
+    const UiScope& scope() const noexcept {
+        return scope_;
+    }
+
+private:
+
+    std::string ns_;
+    UiScope     scope_;
+};
+
 /// 读一个作用域 id；不是作用域 id 或取不到时返回 false
 ///
 /// `scope` 为空时一律返回 false（主程序还没提供作用域）。

@@ -344,6 +344,14 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
   时间基准按节点第一次出现算，同一份节点原文共用一份状态；节点解析失败、缓存满的提示走构造时
   给的可选日志出口。Dart 侧模型不保留节点原文，暂无对应物。
 
+补充（2026-12）：**作用域构造约定（ScopeBuilder）**
+
+- 作用域的三段（`slot` / `args` / `data`）与 `scope:<命名空间>.<名字>` 的拼法收在库的
+  `ScopeBuilder`（`pluginxx/ui/scope.h`）：`ScopeBuilder(ns).slot(…).args(…).data(…).value(名字, 值)`
+  填完取 `scope()`；`value` 的键由 `scopeValueId(ns, 名字)` 拼，客户端不再自己拼字符串；
+- 每个位置在 `values` 里放哪些名字仍是项目数据（客户端决定），库只定三段名字与键的拼法；
+  名字不要以 `.data` / `.slot.args` 结尾 —— 取值时这两个后缀先指向 `data` / `args`。
+
 补充（2026-12）：**两端共同部分与差异**
 
 - 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/

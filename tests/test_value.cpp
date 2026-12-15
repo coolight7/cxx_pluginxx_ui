@@ -682,3 +682,42 @@ PLUGINXX_UI_TEST(界面载荷形状工具) {
         "表不是对象给空表"
     );
 }
+
+PLUGINXX_UI_TEST(作用域构造器填三段并按命名空间拼变量id) {
+    PLUGINXX_UI_CHECK_EQ(
+        pluginxx::ui::scopeValueId("demo", "title"),
+        std::string("scope:demo.title"),
+        "变量 id 拼法"
+    );
+    pluginxx::ui::ScopeBuilder builder("demo");
+    builder.slot("demo.panel")
+        .args(Json::parse(R"({"a":2})"))
+        .data(Json::parse(R"({"k":1})"))
+        .value("title", "歌单")
+        .value("order", 3);
+    const UiScope& scope = builder.scope();
+    PLUGINXX_UI_CHECK_EQ(scope.slot, std::string("demo.panel"), "slot");
+    PLUGINXX_UI_CHECK_EQ(
+        scope.values[pluginxx::ui::scopeValueId("demo", "title")].get<std::string>(),
+        std::string("歌单"),
+        "变量键按命名空间拼"
+    );
+
+    // 取值：两个保留后缀先指向 args / data，其余从 values 取
+    ExprValue out;
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::readScopeValue(&scope, "scope:demo.data", out),
+        "`.data` 取常量数据"
+    );
+    PLUGINXX_UI_CHECK(out.kind() == ExprValue::Kind::Object, "data 是一个对象");
+    PLUGINXX_UI_CHECK_EQ(out.at("k").asNumber(), 1.0, "data 里是插件给的那份");
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::readScopeValue(&scope, "scope:demo.slot.args", out),
+        "`.slot.args` 取参数对象"
+    );
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::readScopeValue(&scope, "scope:demo.title", out),
+        "其它 id 从 values 取"
+    );
+    PLUGINXX_UI_CHECK_EQ(out.asString(), std::string("歌单"), "取到值");
+}
