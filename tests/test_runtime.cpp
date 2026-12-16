@@ -772,7 +772,7 @@ PLUGINXX_UI_TEST(作用域值不进订阅) {
     );
 }
 
-/* ==================== 与 Dart 共用的夹具 ==================== */
+/* ==================== 运行时夹具 ==================== */
 
 namespace {
 
@@ -800,7 +800,7 @@ std::string firstTextOf(const Json& json) {
 
 } // namespace
 
-PLUGINXX_UI_TEST(运行时夹具与Dart同一份) {
+PLUGINXX_UI_TEST(运行时夹具用例) {
     const std::string text = pluginxx_ui_test::readFixture("content-runtime-basic.json");
     PLUGINXX_UI_CHECK(!text.empty(), "缺少 fixtures/content-runtime-basic.json");
     const Json root = Json::parse(text);

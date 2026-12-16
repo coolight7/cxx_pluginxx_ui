@@ -29,7 +29,7 @@ include/pluginxx/ui/
 src/                parse / adapt / plain_text / kit_runtime / lint 的实现
 schema/             **唯一组件定义**（ui.def.json + kit.def.json）
 tools/gen_ui.dart   生成器（生成三份绑定 + 文档 + fixture）
-dart/               Dart 包 `pluginxx_ui`（模型 / 解析 / 适配 / 文本降级 / kit + 变量绑定 / 值系统 / 插槽与内容运行时）
+dart/               Dart 包 `pluginxx_ui`（模型 / 解析 / 适配 / 文本降级 / kit + 变量绑定 / 值系统 / 内容来源接口）
 js/pluginxx_ui_kit.js  基础 kit（JS 插件随插件目录分发这一份）
 fixtures/           共享夹具（两端解析/降级/纯文本测试共用）
 docs/               文档（ui-schema.md / kit.md 是生成物；integration.md 是手写的接入指引）
@@ -55,8 +55,10 @@ tests/              C++ 单元测试
 | `dart/lib/src/value_runtime.dart` | 值表达式：节点、求值、`smooth` / `tween` / `lfo` 状态、`UiValueSourceResolver` 接口（文档：`docs/value-runtime.md`） |
 | `dart/lib/src/text_runtime.dart` | `resolveTextValue`：语言表查找 + `args` 占位 + 变量插值 + 表达式回调 |
 | `dart/lib/src/size_runtime.dart` | `resolveSize` / `resolveEdges` / `sizeInCells`（纯数学，含终端字符格换算） |
-| `dart/lib/src/slot.dart` | `SlotSpec` / `SlotKind` / `SlotCatalogue` / `SlotChoice`（插槽与可选样式的候选） |
-| `dart/lib/src/content_hub.dart` | `ContentHub`：缓存、激活、依赖订阅、串行刷新（只保留最新一次）、`rev` 排序、绑定 + 解析 + 适配记忆化、嵌套深度与循环保护；客户端实现 `ContentTransport` / `VariableReader` |
+| `dart/lib/src/slot.dart` | `SlotSpec` / `SlotKind` / `SlotChoice`（插槽形态与可选样式的候选） |
+| `dart/lib/src/content_source.dart` | 内容来源接口 `PluginUiContentSource`（渲染层读内容、激活槽位的唯一入口）与模型 `PluginUiContentItem` / `PluginUiContentCandidate` / `PluginUiSlotHandle`；实现由主程序给（内容运行时在 C++ 的 `ContentRuntime`） |
+
+这些都不依赖 Flutter，也不含项目业务：渲染器、主题、帧调度、插槽清单数据与变量取值都在客户端。
 
 这些都不依赖 Flutter，也不含项目业务：渲染器、主题、帧调度、插槽清单数据与变量取值都在客户端。
 

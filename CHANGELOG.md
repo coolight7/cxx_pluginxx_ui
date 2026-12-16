@@ -2,6 +2,19 @@
 
 ## 0.2.0（未发布）
 
+- **内容运行时只有一份（C++），Dart 删掉 `ContentHub`**：
+  - Dart 包删掉 `content_hub.dart`（`ContentHub`）与 `SlotCatalogue`：只留渲染侧的东西
+    （模型、解析、适配、纯文本、绑定 / 值 / 文字 / 尺寸运行时与 kit），加上内容来源接口
+    `content_source.dart`（`PluginUiContentSource` / `PluginUiContentItem` /
+    `PluginUiSlotHandle` / `PluginUiContentCandidate`）；内容运行时改成主程序那边的一份；
+  - 新增目标 `cxx_pluginxx_ui_host`（`pluginxx/ui/host/content_host.h`）：`ContentHost`
+    把注册表、内容运行时与求值结果接在一起（注册 / 注销 / 推送 / 生成结束、激活与作用域、
+    `rendered(fullId)` 给出文档与版本、`schedulePump` 交给主程序定时器）；
+    `BroadcastContentVariables` 基于主程序广播表读值并记订阅；两家主程序都用它；
+  - 新增 `ContentRuntime::registrationsOf(slot)`（按位置列注册）与
+    `ContentRuntime::updateScope(handle, args, values)`（改作用域两段，变了才通知位置与按需
+    再请求）；
+  - 夹具 `fixtures/content-runtime-basic.json` 归 C++ 的 `tests/test_runtime.cpp`。
 - **作用域构造器 `ScopeBuilder`**：`scopeValueId(ns, name)` 按 `scope:<命名空间>.<名字>`
   拼变量 id；`ScopeBuilder(ns)` 依次填 `slot` / `args` / `data` 与各变量（`value(名字, 值)`），
   `scope()` 取到 `UiScope`。三段的名字与键的拼法收在库里，客户端只定每个位置填哪些名字

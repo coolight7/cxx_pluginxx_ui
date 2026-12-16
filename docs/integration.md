@@ -242,30 +242,41 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 插件不再在渲染路径上被同步调用：它把界面写进内容缓存，客户端**只读缓存渲染**。
 
-四步接入：
+内容运行时只有一份（C++ 的 `pluginxx::ui::ContentRuntime`，在本库）：注册、激活、值订阅、
+串行请求与最短间隔、结果记忆化都在里面。主程序用 `ContentHost`
+（`pluginxx/ui/host/content_host.h`，目标 `cxx_pluginxx_ui_host`）把它接起来；渲染器只读主程序
+给的条目与文档。
 
-1. **插槽表**：`SlotCatalogue` 里放客户端预留的插槽（`SlotSpec(id, kind, variables)`）。
-   运行期插件声明的插槽（`plugin.<插件 id>.ui.*`）也从传输层收到后 `put` 进去。
-2. **变量**：实现 `VariableReader`：
-   - 全局变量（客户端的域前缀，如 `<client>.*`）与插件广播（`plugin.*`）由客户端读（Store / 广播当前值）；
-   - 作用域变量（`scope:*`）直接 `scope?.read(id)`（`SlotScope` 会沿作用域链找，
-     `scope:<client>.slot.args` 就是外层传的 `args`）。
-   - `watch` / `unwatch` 按变量 id 订阅（引用计数由 hub 自己管）。
-3. **传输**：实现 `ContentTransport`：
-   - `changes`：把插件框架的"内容注册快照 / 生成结果 / 插槽声明 / 插件停用"翻译成
-     `ContentRegistered` / `ContentResultChange` / `SlotDeclared` / `PluginDetached` 等；
-   - `requestContent`：用 `request.context` 调插件的生成函数，结果经 `changes` 回来；
-     返回的 Future 只表示"这次请求结束了"（串行刷新靠它）。
-4. **挂载**：页面 / 插入块在 `initState` 里 `hub.activate(slot)`，`dispose` 时
-   `scope.dispose()`；渲染时读 `hub.contentsOf(slot)` 与 `hub.renderDocument(entry, scope)`。
-   嵌套插槽（`UISlot`）用 `hub.activate(slot, parent: scope, args: …)`，返回的句柄
-   `valid == false` 时画 `fallback`（深度超限 / 循环 / 不是 insert / replace）。
+主程序接入（三步）：
+
+1. **插槽表**：主程序自己的插槽表回答每个位置是哪种形态（`insert` / `replace` / `selectable` /
+   `pageBackground` / `page` / `overlay` / `item`，能不能被 `UISlot` 嵌进来），经
+   `ContentHost::Options::slotOf` 交给运行时；插件声明的插槽（`plugin.<插件 id>.ui.*`）另存。
+2. **变量**：实现 `ContentVariableReader`（`read(id, scope)` / `watchMany` / `unwatchMany`）：
+   - 全局变量（主程序的域前缀，如 `<client>.*`）与插件广播（`plugin.*`）由主程序读（广播表 / 当前值）；
+   - 作用域变量（`scope:*`）走运行时给的作用域（`readScopeValue`，沿作用域链找；
+     `scope:<client>.slot.args` 就是外层传的 `args`）；
+   - `watchMany` / `unwatchMany` 把要订阅的值 id 交给主程序（引用计数由运行时管）；
+   - 值变了主程序调 `notifyVariableChanged(id)`。
+   `BroadcastContentVariables`（同头文件）可以直接读广播表。
+3. **生成与定时**：`ContentHost::Options::generate`（入 `ContentRequest` 与完成回调；主程序调
+   `pluginxx::host::runUiGenerate` 或自己的派发）与 `Options::schedulePump`（主程序按
+   `nextDueInMs()` 定定时器，到点调 `pump()`；运行时不自带定时器）。
+
+渲染器挂载（三步）：
+
+1. 页面 / 插入块创建时 `activate(slot)`（可带作用域 `args` / `values` 与只关心的内容 `ids`），
+   销毁时 `deactivate(handle)`；渲染时读 `contentsOf(slot)` 与 `renderDocument(entry, scope)`
+   （Dart 侧是 `PluginUiContentSource.activate` / `deactivate` / `contentsOf` / `documentOf`）；
+2. 嵌套插槽（`UISlot`）用 `activate(slot, parent: handle, args: …)`，返回的句柄 `valid == false`
+   时画 `fallback`（深度超限 / 循环 / 不可嵌）；
+3. 值变化与注册变化由主程序通知（插槽监听）；渲染器不写“哪些内容看哪些值”的规则。
 
 规则：
 
 - **渲染路径不能同步调插件**：没有缓存时 `insert` 不占位、`replace` 画内置界面、`UISlot` 画 `fallback`；
 - **同一插槽可以有多份内容**（不同插件、同一插件不同 id），按 `order` 与注册顺序排；
-  `replace` 只认第一份、`selectable` 只认选中那份（`hub.setSelected`）；
+  `replace` 只认第一份、`selectable` 只认选中那份（`setSelected`）；
 - **刷新串行 + 只保留最新一次**：每条内容最多一个进行中请求，执行期间的变化只留最新一份
   `context`，执行完按 `minIntervalMs` 补发（没写就立即补发）；同一份 `context` 不重复请求
   （显式的 `slot.update` 例外）；
@@ -277,12 +288,12 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - **注册带 `routes`**：普通页面背景在注册时就给适用的页面路由（内容还没生成，客户端得先按路由挑"这一页用哪一份"）。
   取舍规则由客户端定（例如"显式路由优先 → 注册顺序最靠后"），库只保存 `ContentRegistration.routes` 并在重新注册时更新；
   重新注册不带 `routes` = 回到"所有页面"。
-- **只请求自己要的那份**：页面 / 浮层一个插槽上挂很多份、每次只用一份时，用 `hub.activate(slot, values, ids: [itemId])`；
-  变量订阅与变量变化引起的刷新也只限这几份。`ids` 与 `hub.entryOf(slot, itemId)` 都只认**内容全名**
+- **只请求自己要的那份**：页面 / 浮层一个插槽上挂很多份、每次只用一份时，用 `activate(slot, values, ids: [itemId])`；
+  变量订阅与变量变化引起的刷新也只限这几份。`ids` 与 `entryOf(slot, itemId)` 都只认**内容全名**
   `plugin.<插件 id>.<短 id>`：不同插件可以用同一个短 id，短 id 分不清是哪一份。
 - **可选样式的候选先有名字**：`ContentRegistration.title` / `subtitle` 在用户选中之前就要显示；`entryOf` 对只注册未生成的内容也返回条目，
   名字取 `title`（没写就用短 id）；`setSelected` 存的也是全名。
-- `ContentHub` 的 `pluginDetached` 只摘这个插槽上的订阅，**不删**插槽：插槽归客户端所有（应用预留的与插件声明的分开管）。
+- 插件停用（`PluginDetached`）只摘这个插槽上的订阅，**不删**插槽：插槽归主程序所有（应用预留的与插件声明的分开管）。
 
 补充（2026-12）：**结果版本叫 `rev`**
 
@@ -296,15 +307,13 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 - 注册里写了 `minIntervalMs` 时，同一份内容两次请求的**开始时刻**至少隔这么久；
   没到点只记最新一份待发，到点才发；
-- C++：调用方按 `nextDueInMs()` 定定时器，到点调 `ContentRuntime::pump()`；
+- 运行时不自带定时器：调用方按 `nextDueInMs()` 定定时器，到点调 `ContentRuntime::pump()`；
   `Options::now` 可换成假时钟（测试与夹具用）；
-- Dart：`ContentHub` 默认 `autoPump: true`，用 `Timer` 到点自动 `pump`；
-  测试 / 夹具传 `autoPump: false`，推进假时钟后手动 `pump()`；
 - `force`（激活 / 显式 `slot.update`）不绕过这个间隔：只会让待发那一份在到点后一定发出。
 
 补充（2026-12）：**结果里引用到的值自动订阅**
 
-- 结果写进缓存后运行时扫一遍整份 JSON（`collectValueRefs`，C++ 与 Dart 同一套规则）：
+- 结果写进缓存后运行时扫一遍整份 JSON（`collectValueRefs`）：
   文档里引用到的值进订阅集合与渲染值表，插件不必再手写"只用于重画的值"；
 - 引用来源：`{"var": "<id>"}`、`$bind`（表达式根名按文档 `broadcasts` 表换成广播 id；
   `follow: false` 的只取值、不触发重画）、文本里的 `{值 id}` 插值、每帧节点的 `name` / `source`
@@ -322,14 +331,14 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 
 - 记忆化键 = 结果版本 + 它引用到的值 + 作用域（`args` / `data` / `values`）：同一份内容在不同
   作用域下（例如嵌套 `UISlot` 换了 `args`）会重新求值，不会被上一份文档顶上；
-- 值变化由主程序调 `notifyVariableChanged(id)`（Dart 由 `VariableReader.watch` 的回调触发）：
+- 值变化由主程序调 `notifyVariableChanged(id)`：
   引用到它的内容被标脏，`render` / `renderDocument` 下一次才重读值并重算；没脏、版本与作用域
   都没变时直接返回上一份文档，不读值也不做指纹；
 - 只有真正引用该值的内容会重新解析：同一个插槽上没引用它的内容沿用记忆化（夹具里有用例）；
 - 订阅 / 退订按批交给取值方：`ContentVariableReader::watchMany` / `unwatchMany` 默认逐个调
   `watch` / `unwatch`，实现方可以一次处理（例如只重建一次需求）；
-- C++ 的 `ContentEntry` 不再存 `bytes`（只为它把整份 JSON 序列化一遍不划算）；Dart 的
-  `ContentEntry.bytes` 保留（音乐客户端的自省接口在读）。
+- `ContentEntry` 不存 `bytes`（只为它把整份 JSON 序列化一遍不划算）；自省要字节数时取
+  `json` 文本长度。
 
 补充（2026-12）：**界面载荷形状工具与按帧值运行时**
 
@@ -359,24 +368,27 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - `ContentRuntime::updateScope(handle, args, values)`：改一个激活句柄的作用域两段（整份替换）；
   值没变什么都不做，变了通知这个位置重画（下一次渲染按新值重算）、生成要读作用域值的内容
   按需再请求一次（输入值没变就不会重复请求）；无效句柄返回 false；
-- Dart 的 `ContentHub` 有 `registrationsOf`，改作用域由客户端直接改作用域再 `requestUpdate`。
+- 主程序按 `registrationsOf(slot)` 列候选、按 `updateScope(handle, args, values)` 改作用域；
+  自己改值那一套（旧 Dart 运行时的 `requestUpdate` 路径）不再需要。
 
-补充（2026-12）：**两端共同部分与差异**
+补充（2026-12）：**内容运行时只有一份（C++）**
 
-- 共同：注册 / 激活 / 订阅 / 串行请求与最短间隔 / 结果引用自动订阅 / 记忆化（版本、值、作用域）/
-  脏标记 / 插槽形态取舍（`replace` / `selectable` / `pageBackground`）/ 嵌套深度与循环保护 /
-  `valuesOf`（一条内容当前这套输入值）/ `refsOf`（最近结果的引用集）；
-- 只有 Dart `ContentHub` 有：`SlotDeclared` / `SlotRevoked` 变化、`setBackgroundRoutes`、
-  `autoPump`（内置 `Timer`）、`ContentEntry.updatedAt` 与 `bytes`、请求统计；
-- 只有 C++ `ContentRuntime` 有：`pump` / `nextDueInMs` 由主程序定时器驱动；
-- 只有 C++ 求值有：`runsAnimation(document)`（按解析后的文档判定）与 `FrameValueRuntime`
-  （每帧值写回字段）；`applyDocumentValues` 与 JSON 形态的 `runsAnimation(node)` 两端都有
-  （求值步骤见 §2.3.1）；
-- 只有 C++ `DefaultContentPipeline` 有：`resolvedText()` / `calls()`（快照拿求值后的文本）与
-  构造时的告警出口；只有 Dart `applyBinds` / `applyValues` 有 `enabled` 开关（能力段
-  `values.bind` 为假时不求值）；
-- 改行为时两端一起改：夹具 `fixtures/content-runtime-basic.json` 两侧都跑
-  （`tests/test_runtime.cpp` 与 `dart/test/content_runtime_fixture_test.dart`）。
+- 内容运行时收在 C++ 的 `ContentRuntime`（本库）：注册 / 激活 / 订阅 / 串行请求与最短间隔 /
+  结果引用自动订阅 / 记忆化（版本、值、作用域）/ 脏标记 / 插槽形态取舍（`replace` /
+  `selectable` / `pageBackground`）/ 嵌套深度与循环保护 / `valuesOf` / `refsOf` 都在它里；
+  时间段由主程序按 `nextDueInMs()` 自己定定时器；
+- Dart 的 `ContentHub` 与 `SlotCatalogue` 已删：Dart 包只留渲染侧的东西（模型、解析、适配、
+  纯文本、绑定 / 值 / 文字运行时与 kit），加上内容来源接口 `content_source.dart`
+  （`PluginUiContentSource` / `PluginUiContentItem` / `PluginUiSlotHandle`）；内容来源的实现
+  由主程序给（音乐客户端是 `HostPluginUiContentSource`，数据来自主程序的 C++ 运行时）；
+- 主程序共用的接线层是 `ContentHost`（`cxx_pluginxx_ui_host` 目标）：两家主程序都只写自己
+  的插槽表、变量读取、生成派发与挂载策略；
+- 求值：`runsAnimation(document)`（按解析后的文档判定）、`FrameValueRuntime`（每帧值写回字段）与
+  `DefaultContentPipeline` 的 `resolvedText()` / `calls()`（快照拿求值后的文本）只有 C++；
+  Dart 的 `applyBinds` / `applyValues` 带 `enabled` 开关（能力段 `values.bind` 为假时不求值），
+  `applyDocumentValues` 与 JSON 形态的 `runsAnimation(node)` 两边都有（求值步骤见 §2.3.1）；
+- 夹具 `fixtures/content-runtime-basic.json` 归 C++ 的 `tests/test_runtime.cpp`（Dart 不再
+  跑内容运行时）；解析 / 适配的夹具仍由 C++ 与 Dart 两侧一起跑。
 
 ---
 
@@ -534,8 +546,8 @@ JS 插件目录要带 kit 文件：多数项目用脚本同步（把基础 kit �
 | 控件操作后界面没变化 | 控件没写 `action`，或写成了旧名（`capability` / `action`） | 动作只认 `call` / `route` / `none`；字符串短写等于 `call` |
 | `percent` 宽度没效果 | 父容器在这一轴无界（例如自动高度的纵向容器） | 高度基准会退化成内容尺寸；改父容器的尺寸约束 |
 | 终端里图片/着色器不见了 | 它们是可选级，`adapt` 按能力降级 | 插件侧用 `env.hasBlock('Image')` 之类挑替代结构 |
-| 界面里的插槽没有内容 | 客户端还没激活那个插槽 / 插件还没注册内容 | `ContentHub.contentsOf(slot)` 看注册与缓存；客户端要看有没有 `activate()` |
-| 变量一直是空串 | 变量没写进内容的 `inputs`（没订阅也不会进 `context`） | 看注册的 `inputs`；`ContentHub` 的组日志里有 `missing` |
+| 界面里的插槽没有内容 | 客户端还没激活那个插槽 / 插件还没注册内容 | `ContentRuntime::contentsOf(slot)` 看注册与缓存；客户端要看有没有 `activate()` |
+| 变量一直是空串 | 变量没写进内容的 `inputs`（没订阅也不会进 `context`） | 看注册的 `inputs`；组日志里有 `missing` |
 | JS 插件报 `pluginxx is not defined` | 清单没写 `scripts`（kit 随插件目录分发，插件框架不预置） | 清单加 `scripts: [pluginxx_ui_kit.js, <client>_ui_kit.js, plugin.js]` |
 | 扩展 kit 与基础 kit 同名组件 | 两边的命名空间/加载顺序 | C++：各在自己的命名空间，可同时包含；JS：后加载的覆盖同名的 |
 
@@ -552,7 +564,7 @@ JS 插件目录要带 kit 文件：多数项目用脚本同步（把基础 kit �
 `SizedBox` / `Padding` / `Align` / `Collapse` / `KV` / `Table` / `Tree` / `Progress` / `Badge` /
 `Control` / `Markdown`。
 
-实现 `UISlot` 的客户端（能嵌插槽）需要：能按插槽取内容（`ContentHub`）、作用域链、
+实现 `UISlot` 的客户端（能嵌插槽）需要：能按插槽取内容（内容来源接口 / 运行时）、作用域链、
 深度与循环保护；不支持时写成 `SlotCapabilities.none`，`adapt` 会把它降成纯文本。
 
 实现时的语义要点：

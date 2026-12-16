@@ -1,5 +1,5 @@
 {
-  "comment": "内容运行时的共用用例：C++ 的 ContentRuntime（tests/test_runtime.cpp 的“运行时夹具与Dart同一份”）与 Dart 的 ContentHub（test/content_runtime_fixture_test.dart）跑同一份。步骤只用到两端同名的动作（注册 / 注销 / 激活 / 取消激活 / 结果 / 失败 / 改值 / 换只重画订阅 / 渲染 / 推进时钟），断言“请求了几次、订阅了几个值、有没有内容、槽位上画哪几份、解析了几次、激活了几个”。结果的下发方式两端不同（C++ 走 applyChange，Dart 走传输层的 changes + requestContent 的 Future），由各自的运行器负责，夹具不关心。",
+  "comment": "内容运行时的用例（运行时只有一份：C++ 的 ContentRuntime；主程序经 ContentHost 接它）。步骤是注册 / 注销 / 激活 / 取消激活 / 结果 / 失败 / 改值 / 换只重画订阅 / 渲染 / 推进时钟，断言请求了几次、订阅了几个值、有没有内容、槽位上画哪几份、解析了几次、激活了几个。结果经 applyChange 下发，由运行器（tests/test_runtime.cpp）负责。",
   "cases": [
     {
       "name": "激活时每个内容各请求一次",

@@ -19,8 +19,8 @@
 ///   （让插件生成一份内容），并把插件框架的事件翻译成 [ContentChange]；
 /// - 本类只管状态：注册表、缓存、版本、进行中的请求、订阅计数、嵌套检查、渲染记忆化。
 ///
-/// 与 Dart 侧 `content_hub.dart` 的 `ContentHub` 同形同名，两端跑同一份夹具
-/// （`fixtures/content-runtime-*.json`）。
+/// 内容运行时只有这一份（主程序经 `pluginxx/ui/host/content_host.h` 的 ContentHost 用它）；
+/// 行为夹具在 `fixtures/content-runtime-basic.json`，C++ 测试 `tests/test_runtime.cpp` 跑它。
 #include "pluginxx/ui/export.h"
 #include "pluginxx/ui/item.h"
 #include "pluginxx/ui/scope.h"

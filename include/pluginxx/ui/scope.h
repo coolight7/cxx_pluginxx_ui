@@ -10,7 +10,7 @@
 /// - `depth` / `ancestors`：嵌套深度与祖先插槽链（防止循环）；
 /// - `onlyIds`：只关心这几个内容 id（空 = 这个位置上的全部）。
 ///
-/// 取值顺序（与 Dart 侧 `SlotScope.read` 一致，不能调换）：
+/// 取值顺序（不能调换）：
 /// 1. `scope:<命名空间>.slot.args` → 本层 `args`；
 /// 2. `scope:<命名空间>.data` → 本层 `data`；
 /// 3. 其余 `scope:` id → 从当前层向上找 `values[<完整 id>]`。
