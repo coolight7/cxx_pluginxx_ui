@@ -56,7 +56,7 @@ tests/              C++ 单元测试
 | `dart/lib/src/text_runtime.dart` | `resolveTextValue`：语言表查找 + `args` 占位 + 变量插值 + 表达式回调 |
 | `dart/lib/src/size_runtime.dart` | `resolveSize` / `resolveEdges` / `sizeInCells`（纯数学，含终端字符格换算） |
 | `dart/lib/src/slot.dart` | `SlotSpec` / `SlotKind` / `SlotChoice`（插槽形态与可选样式的候选） |
-| `dart/lib/src/content_source.dart` | 内容来源接口 `PluginUiContentSource`（渲染层读内容、激活槽位的唯一入口）与模型 `PluginUiContentItem` / `PluginUiContentCandidate` / `PluginUiSlotHandle`；实现由主程序给（内容运行时在 C++ 的 `ContentRuntime`） |
+| `dart/lib/src/content_source.dart` | 内容来源接口 `PluginUiContentSource`（渲染层读内容、激活插槽的唯一入口）与模型 `PluginUiContentItem` / `PluginUiContentCandidate` / `PluginUiSlotHandle`；实现由主程序给（内容运行时在 C++ 的 `ContentRuntime`） |
 
 这些都不依赖 Flutter，也不含项目业务：渲染器、主题、帧调度、插槽清单数据与变量取值都在客户端。
 

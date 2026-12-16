@@ -3,7 +3,7 @@
 ## 0.2.0（未发布）
 
 - **内容运行时只有一份（C++），Dart 删掉 `ContentHub`**：
-  - Dart 包删掉 `content_hub.dart`（`ContentHub`）与 `SlotCatalogue`：只留渲染侧的东西
+  - Dart 包删掉 `content_hub.dart`（`ContentHub`）与 `SlotCatalogue`：只留渲染侧的模块
     （模型、解析、适配、纯文本、绑定 / 值 / 文字 / 尺寸运行时与 kit），加上内容来源接口
     `content_source.dart`（`PluginUiContentSource` / `PluginUiContentItem` /
     `PluginUiSlotHandle` / `PluginUiContentCandidate`）；内容运行时改成主程序那边的一份；

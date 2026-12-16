@@ -377,7 +377,7 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
   结果引用自动订阅 / 记忆化（版本、值、作用域）/ 脏标记 / 插槽形态取舍（`replace` /
   `selectable` / `pageBackground`）/ 嵌套深度与循环保护 / `valuesOf` / `refsOf` 都在它里；
   时间段由主程序按 `nextDueInMs()` 自己定定时器；
-- Dart 的 `ContentHub` 与 `SlotCatalogue` 已删：Dart 包只留渲染侧的东西（模型、解析、适配、
+- Dart 的 `ContentHub` 与 `SlotCatalogue` 已删：Dart 包只留渲染侧的模块（模型、解析、适配、
   纯文本、绑定 / 值 / 文字运行时与 kit），加上内容来源接口 `content_source.dart`
   （`PluginUiContentSource` / `PluginUiContentItem` / `PluginUiSlotHandle`）；内容来源的实现
   由主程序给（音乐客户端是 `HostPluginUiContentSource`，数据来自主程序的 C++ 运行时）；
