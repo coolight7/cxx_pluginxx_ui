@@ -153,11 +153,28 @@ bool ContentHost::runsInRuntime(const pluginxx::host::UiContent& content) const 
     return content.spec.generate != nullptr;
 }
 
-std::optional<UiScope> ContentHost::renderScopeOf(const pluginxx::host::UiContent& content) const {
+std::optional<UiScope> ContentHost::renderScopeOf(
+    const pluginxx::host::UiContent& content,
+    const Handle                     handle
+) const {
     if (!options_.renderScopeOf) {
         return std::nullopt;
     }
-    return options_.renderScopeOf(content);
+    return options_.renderScopeOf(content, handle);
+}
+
+std::map<std::string, ContentHost::RenderedCache, std::less<>>& ContentHost::renderedLayer(
+    const Handle handle
+) {
+    return rendered_[handle];
+}
+
+void ContentHost::forgetRendered(std::string_view fullId) {
+    const std::string key{fullId};
+    for (auto layer = rendered_.begin(); layer != rendered_.end();) {
+        layer->second.erase(key);
+        layer = layer->second.empty() ? rendered_.erase(layer) : std::next(layer);
+    }
 }
 
 ContentRegistration ContentHost::runtimeRegistrationOf(const pluginxx::host::UiContent& content) {
@@ -224,7 +241,7 @@ bool ContentHost::unregisterContent(std::string_view fullId) {
     const bool        inRuntime = runsInRuntime(*content);
     const std::string key{fullId};
     registry.contents().erase(key);
-    rendered_.erase(key);
+    forgetRendered(key);
     if (inRuntime) {
         runtime_->applyChange(ContentChange::unregistered(slot, key));
         schedulePump();
@@ -314,10 +331,13 @@ void ContentHost::detachPlugin(std::string_view plugin) {
     runtime_->applyChange(ContentChange::pluginDetached(std::string{plugin}));
     // 插件的内容已经没了：它们的求值缓存一并清掉
     if (options_.registry != nullptr) {
-        for (auto it = rendered_.begin(); it != rendered_.end();) {
-            it = options_.registry->findContent(it->first) == nullptr
-                     ? rendered_.erase(it)
-                     : std::next(it);
+        for (auto layer = rendered_.begin(); layer != rendered_.end();) {
+            for (auto it = layer->second.begin(); it != layer->second.end();) {
+                it = options_.registry->findContent(it->first) == nullptr
+                         ? layer->second.erase(it)
+                         : std::next(it);
+            }
+            layer = layer->second.empty() ? rendered_.erase(layer) : std::next(layer);
         }
     }
     schedulePump();
@@ -348,6 +368,8 @@ ContentHost::Handle ContentHost::activate(
 
 void ContentHost::deactivate(Handle handle) {
     runtime_->deactivate(handle);
+    // 这个句柄不会再求值：它的文档缓存一并删掉（句柄号不复用）
+    rendered_.erase(handle);
     for (auto it = activeBySlot_.begin(); it != activeBySlot_.end();) {
         auto& list = it->second;
         list.erase(std::remove(list.begin(), list.end(), handle), list.end());
@@ -424,6 +446,10 @@ std::vector<ContentEntry> ContentHost::contents(std::string_view slot) const {
 }
 
 RenderedContent ContentHost::rendered(std::string_view fullId) {
+    return rendered(fullId, 0);
+}
+
+RenderedContent ContentHost::rendered(std::string_view fullId, const Handle handle) {
     RenderedContent out;
     if (options_.registry == nullptr) {
         return out;
@@ -432,7 +458,7 @@ RenderedContent ContentHost::rendered(std::string_view fullId) {
     const std::string key{fullId};
     const auto*       content = registry.findContent(fullId);
     if (content == nullptr) {
-        rendered_.erase(key);
+        forgetRendered(key);
         return out;
     }
     out.rev        = static_cast<std::uint64_t>(content->rev);
@@ -445,25 +471,28 @@ RenderedContent ContentHost::rendered(std::string_view fullId) {
         out.error    = entry->lastError;
     }
 
-    // 求值（只有走运行时的内容才有文档）
+    // 求值（只有走运行时的内容才有文档）：作用域按这次要看的挂载点句柄取
     std::shared_ptr<const Document> document;
     const std::uint64_t             callsBefore = pipeline_->calls();
     if (out.hasContent && runsInRuntime(*content)) {
         const auto* entry = runtime_->cachedEntryOf(content->slot, fullId);
         if (entry != nullptr) {
             if (options_.renderScopeOf) {
-                const std::optional<UiScope> scope = renderScopeOf(*content);
-                document = runtime_->render(*entry, scope ? &*scope : nullptr);
+                const std::optional<UiScope> scope = renderScopeOf(*content, handle);
+                document = runtime_->render(*entry, scope ? &*scope : nullptr, handle);
+            } else if (handle != 0) {
+                document = runtime_->render(*entry, handle);
             } else {
                 document = runtime_->render(*entry, activeScope(content->slot));
             }
         }
     }
 
-    const auto cached = rendered_.find(key);
+    auto&      layer  = renderedLayer(handle);
+    const auto cached = layer.find(key);
     if (document != nullptr) {
         out.document = document;
-        if (cached != rendered_.end() && cached->second.document == document) {
+        if (cached != layer.end() && cached->second.document == document) {
             // 同一份文档：沿用上次的求值文本、动画标记与文档版本
             out.documentVersion = cached->second.documentVersion;
             out.hasAnimation    = cached->second.hasAnimation;
@@ -480,9 +509,12 @@ RenderedContent ContentHost::rendered(std::string_view fullId) {
         next.documentVersion = out.documentVersion;
         next.json            = out.json;
         next.hasAnimation    = out.hasAnimation;
-        rendered_[key]       = std::move(next);
-    } else {
-        rendered_.erase(key);
+        layer[key]           = std::move(next);
+    } else if (cached != layer.end()) {
+        layer.erase(cached);
+    }
+    if (layer.empty()) {
+        rendered_.erase(handle);
     }
     return out;
 }

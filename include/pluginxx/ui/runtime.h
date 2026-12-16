@@ -388,7 +388,8 @@ public:
     ///
     /// 只对有效句柄生效，返回 false 表示句柄无效。`args` 与 `values` 整份替换：
     /// 改完通知这个位置重画（下次渲染按新值重算），生成要读作用域值（`scope:*`）的内容
-    /// 按需再请求一次（输入值没变就不会重复请求）。两段都没变时什么都不做，返回 true。
+    /// 按需再请求一次（只请这个句柄 `ids` 里的内容；输入值没变就不会重复请求）。
+    /// 两段都没变时什么都不做，返回 true。
     bool updateScope(
         Handle                   handle,
         const utilxx_base::Json& args,
@@ -449,11 +450,19 @@ public:
     /// 同一份输入（同版本、同值、同作用域）返回同一个对象，调用方可以拿指针比“变没变”；
     /// 值没变、也没被标脏时不重读值；值变了只重算绑定与解析，不再请求插件；
     /// 没有内容时返回空指针（调用方画 fallback）。作用域用 [handle] 所在激活的那份。
+    ///
+    /// 记忆化按 (内容全名, 句柄) 存：同一份内容被多个挂载点以不同作用域渲染时各得
+    /// 自己的一份文档；[ContentRuntime::deactivate] 会把那个句柄的记忆化删掉。
     std::shared_ptr<const Document> render(const ContentEntry& entry, Handle handle);
 
     /// 同 [render(entry, handle)]，但作用域由主程序给（客户端的 `scope:<客户端>.*`）；
-    /// `scope` 可空（不读作用域）。
-    std::shared_ptr<const Document> render(const ContentEntry& entry, const UiScope* scope);
+    /// `scope` 可空（不读作用域）；`scopeKey` 是记忆化的作用域键（0 = 共用一份，
+    /// 主程序自带完整作用域的场合用）。
+    std::shared_ptr<const Document> render(
+        const ContentEntry& entry,
+        const UiScope*      scope,
+        Handle              scopeKey = 0
+    );
 
     /// 这条内容当前这套输入值（排障用）
     utilxx_base::Json valuesOf(const ContentEntry& entry, Handle scope);

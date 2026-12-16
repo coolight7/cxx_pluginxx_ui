@@ -185,6 +185,7 @@ struct ContentRuntime::Impl {
     struct Memo {
         std::uint64_t                   rev = 0;
         std::string                     fingerprint; ///< 版本 + 值表的指纹
+        std::uint64_t                   mark        = 0; ///< 算完时这份内容的值标号
         bool                            hasScope    = false;
         utilxx_base::Json               scopeArgs   = utilxx_base::Json::object();
         utilxx_base::Json               scopeData   = utilxx_base::Json::object();
@@ -216,9 +217,14 @@ struct ContentRuntime::Impl {
     std::map<std::string, std::vector<std::pair<std::uint64_t, std::function<void()>>>> listeners;
     std::uint64_t nextListener = 1;
 
-    std::map<std::string, Memo> rendered;
-    /// 自上一次渲染后“影响这份内容的值变了”的内容全名（值变化时标上，重新渲染后清掉）
-    std::set<std::string> dirty;
+    /// 内容全名 → 作用域键 → 记忆化。作用域键是激活句柄号（每个挂载点一份文档）；
+    /// 0 = 主程序自带作用域 / 这个位置当前作用域（不带句柄的读取，例如快照）。
+    std::map<std::string, std::map<Handle, Memo>> rendered;
+    /// 内容全名 → “影响这份内容的值变了”的标号（值变化、watched 变化时 +1）
+    ///
+    /// 每条记忆化记下自己算完时的标号：标号没变就不重读值。各作用域的文档各记各的
+    /// 标号，不会互相清掉脏标记。
+    std::map<std::string, std::uint64_t> dirtyMarks;
     std::shared_ptr<DefaultContentPipeline> defaultPipeline;
 
     // ---------- 小工具 ----------
@@ -238,6 +244,17 @@ struct ContentRuntime::Impl {
         if (options.log) {
             options.log(message);
         }
+    }
+
+    /// 这份内容要重读值：标号 +1（各作用域上次算的文档都会看到新标号）
+    void markDirty(const std::string& itemId) {
+        ++dirtyMarks[itemId];
+    }
+
+    /// 这份内容当前的值标号（没被标脏过是 0）
+    std::uint64_t dirtyMarkOf(const std::string& itemId) const {
+        const auto it = dirtyMarks.find(itemId);
+        return it == dirtyMarks.end() ? 0 : it->second;
     }
 
     /// 记忆化里存的作用域与这次给的是不是同一份（逐项比较，不序列化）
@@ -512,6 +529,29 @@ struct ContentRuntime::Impl {
         return scopeIt == scopes.end() ? nullptr : &scopeIt->second.node->scope;
     }
 
+    /// 一条内容的作用域：这个位置上“拥有它”的句柄（最后激活、且只关心内容为空或包含它）
+    ///
+    /// 生成结果每条内容只有一份：多个挂载点的作用域不同时，用最晚激活且要看这份内容的
+    /// 那个句柄的作用域。只看自己那几份的挂载点（`ids` 非空）不会抢走别的条目的作用域。
+    const UiScope* scopeOfItem(std::string_view slot, std::string_view itemId) const {
+        const auto it = activeBySlot.find(std::string(slot));
+        if (it == activeBySlot.end()) {
+            return nullptr;
+        }
+        for (auto handle = it->second.rbegin(); handle != it->second.rend(); ++handle) {
+            const auto scopeIt = scopes.find(*handle);
+            if (scopeIt == scopes.end() || !scopeIt->second.valid) {
+                continue;
+            }
+            const std::vector<std::string>& onlyIds = scopeIt->second.node->scope.onlyIds;
+            if (onlyIds.empty()
+                || std::find(onlyIds.begin(), onlyIds.end(), itemId) != onlyIds.end()) {
+                return &scopeIt->second.node->scope;
+            }
+        }
+        return nullptr;
+    }
+
     // ---------- 订阅 ----------
 
     /// 订阅计数 +1；返回 true 表示从 0 变 1（要通知取值方）
@@ -599,7 +639,7 @@ struct ContentRuntime::Impl {
         }
         reg.watched = std::move(ids);
         // 值表多了一部分: 这份内容的记忆化作废，下次渲染重算
-        dirty.insert(std::string{itemId});
+        markDirty(std::string{itemId});
         syncSlotWatches(slot);
         return true;
     }
@@ -701,7 +741,8 @@ struct ContentRuntime::Impl {
 
     utilxx_base::Json contextOf(const ContentRegistration& reg) const {
         utilxx_base::Json context = utilxx_base::Json::object();
-        const UiScope*    scope   = scopeOfSlot(reg.slot);
+        // 生成上下文按“拥有这条内容的句柄”取作用域（见 [scopeOfItem]）
+        const UiScope*    scope   = scopeOfItem(reg.slot, reg.itemId);
         for (const auto& dep : reg.inputs) {
             utilxx_base::Json value;
             context[dep] = readInput(dep, scope, value) ? value : utilxx_base::Json();
@@ -865,37 +906,53 @@ struct ContentRuntime::Impl {
         return values;
     }
 
-    std::shared_ptr<const Document> render(const ContentEntry& entry, const UiScope* scope) {
+    /// 渲染一条内容：记忆化按 (内容全名, 作用域键) 存
+    ///
+    /// `scopeKey` 是激活句柄号（每个挂载点自己的那份文档）；0 = 主程序自带作用域 /
+    /// 这个位置当前作用域。
+    std::shared_ptr<const Document> render(
+        const ContentEntry& entry,
+        const UiScope*      scope,
+        const Handle        scopeKey
+    ) {
         if (!entry.hasContent()) {
             return nullptr;
         }
-        const ContentRegistration* reg    = registrationOf(entry.slot, entry.itemId);
-        const auto                 memoIt = rendered.find(entry.itemId);
+        const ContentRegistration* reg = registrationOf(entry.slot, entry.itemId);
+        const auto outerIt             = rendered.find(entry.itemId);
+        const Memo* memo               = nullptr;
+        if (outerIt != rendered.end()) {
+            const auto memoIt = outerIt->second.find(scopeKey);
+            if (memoIt != outerIt->second.end()) {
+                memo = &memoIt->second;
+            }
+        }
+        const std::uint64_t mark = dirtyMarkOf(entry.itemId);
         // 没脏、版本相同、作用域相同: 上一份文档还能用，不重读值也不重算指纹
-        if (memoIt != rendered.end() && dirty.count(entry.itemId) == 0
-            && memoIt->second.rev == entry.rev && sameScope(memoIt->second, scope)) {
-            return memoIt->second.document;
+        if (memo != nullptr && memo->mark == mark && memo->rev == entry.rev
+            && sameScope(*memo, scope)) {
+            return memo->document;
         }
         const utilxx_base::Json values = valuesFor(reg, scope);
         const std::string       fingerprint =
             std::to_string(entry.rev) + "|" + signatureOf(values);
-        if (memoIt != rendered.end() && memoIt->second.rev == entry.rev
-            && memoIt->second.fingerprint == fingerprint && sameScope(memoIt->second, scope)) {
+        if (memo != nullptr && memo->rev == entry.rev
+            && memo->fingerprint == fingerprint && sameScope(*memo, scope)) {
             // 值变了但算出来还是这一份（或者只是被标脏了）: 沿用旧文档
-            dirty.erase(entry.itemId);
-            return memoIt->second.document;
+            rendered[entry.itemId][scopeKey].mark = mark;
+            return memo->document;
         }
-        std::vector<std::string>           missing;
-        std::shared_ptr<const Document>   document;
+        std::vector<std::string>        missing;
+        std::shared_ptr<const Document> document;
         try {
             if (auto renderedDoc = pipeline()->render(entry.json, values, scope, &missing)) {
                 document = std::make_shared<Document>(std::move(*renderedDoc));
             }
         } catch (const std::exception& error) {
             log(std::string("内容解析失败: ") + entry.itemId + " (" + error.what() + ")");
-            // 失败时把脏标记留着，下次渲染再试
-            if (memoIt != rendered.end()) {
-                return memoIt->second.document;
+            // 失败时把旧文档留着（标号不更新），下次渲染再试
+            if (memo != nullptr) {
+                return memo->document;
             }
             return nullptr;
         }
@@ -906,15 +963,27 @@ struct ContentRuntime::Impl {
             }
             log(text);
         }
-        Memo memo;
-        memo.rev         = entry.rev;
-        memo.fingerprint = fingerprint;
-        memo.document    = document;
-        saveScope(memo, scope);
-        rendered[entry.itemId] = std::move(memo);
-        dirty.erase(entry.itemId);
+        Memo next;
+        next.rev         = entry.rev;
+        next.fingerprint = fingerprint;
+        next.mark        = mark;
+        next.document    = document;
+        saveScope(next, scope);
+        rendered[entry.itemId][scopeKey] = std::move(next);
         return document;
     }
+
+    /// 一个句柄取消了：它的作用域不会再来，各内容上为它算的那份文档一起删掉
+    void eraseScopeMemos(const Handle scopeKey) {
+        if (scopeKey == 0) {
+            return;
+        }
+        for (auto it = rendered.begin(); it != rendered.end();) {
+            it->second.erase(scopeKey);
+            it = it->second.empty() ? rendered.erase(it) : std::next(it);
+        }
+    }
+
 
     // ---------- 变化 ----------
 
@@ -934,7 +1003,7 @@ struct ContentRuntime::Impl {
         if (existed) {
             // 覆盖这一条: 缓存保留旧内容，等下一次请求或推送
             rendered.erase(reg.itemId);
-            dirty.erase(reg.itemId);
+            dirtyMarks.erase(reg.itemId);
             auto& slotCache = cache[reg.slot];
             if (slotCache.find(reg.itemId) == slotCache.end()) {
                 slotCache[reg.itemId] = placeholderOf(reg);
@@ -1002,7 +1071,7 @@ struct ContentRuntime::Impl {
         entry.seq      = reg != nullptr ? reg->seq : 0;
         slotCache[change.itemId] = std::move(entry);
         rendered.erase(change.itemId);
-        dirty.erase(change.itemId);
+        dirtyMarks.erase(change.itemId);
         // 结果里引用到的值自动进订阅: 主程序不必再把只用于重画的值写进 watched
         const BroadcastTable table = broadcastTableOfJson(change.json);
         ValueRefs            next  = collectValueRefs(change.json, table);
@@ -1068,8 +1137,8 @@ struct ContentRuntime::Impl {
             }
             it = stillRegistered ? std::next(it) : rendered.erase(it);
         }
-        for (auto it = dirty.begin(); it != dirty.end();) {
-            it = rendered.count(*it) == 0 ? dirty.erase(it) : std::next(it);
+        for (auto it = dirtyMarks.begin(); it != dirtyMarks.end();) {
+            it = rendered.count(it->first) == 0 ? dirtyMarks.erase(it) : std::next(it);
         }
         notifySlot(slot);
     }
@@ -1107,8 +1176,8 @@ struct ContentRuntime::Impl {
         for (auto it = rendered.begin(); it != rendered.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? rendered.erase(it) : std::next(it);
         }
-        for (auto it = dirty.begin(); it != dirty.end();) {
-            it = it->rfind(prefix, 0) == 0 ? dirty.erase(it) : std::next(it);
+        for (auto it = dirtyMarks.begin(); it != dirtyMarks.end();) {
+            it = it->first.rfind(prefix, 0) == 0 ? dirtyMarks.erase(it) : std::next(it);
         }
         for (auto it = inflight.begin(); it != inflight.end();) {
             it = it->first.rfind(prefix, 0) == 0 ? inflight.erase(it) : std::next(it);
@@ -1136,7 +1205,7 @@ struct ContentRuntime::Impl {
         registry.clear();
         cache.clear();
         rendered.clear();
-        dirty.clear();
+        dirtyMarks.clear();
         inflight.clear();
         refs.clear();
         selected.clear();
@@ -1298,6 +1367,8 @@ void ContentRuntime::deactivate(Handle handle) {
     }
     const std::string slot = it->second.node->scope.slot;
     impl_->scopes.erase(it);
+    // 这个句柄的作用域不会再用: 各内容上为它算的文档一起删掉（句柄号不复用）
+    impl_->eraseScopeMemos(handle);
     auto listIt = impl_->activeBySlot.find(slot);
     if (listIt != impl_->activeBySlot.end()) {
         auto& list = listIt->second;
@@ -1337,10 +1408,12 @@ bool ContentRuntime::updateScope(Handle handle,
     scope.args   = args;
     scope.values = values;
     const std::string slot = scope.slot;
+    // 这个句柄只看的那几份（空 = 这个位置全部）——只有它们的生成输入可能变
+    const std::vector<std::string> onlyIds = scope.onlyIds;
     // 记忆化比的是作用域（args / values），值换了下次渲染会重新求值；
     // 生成要读作用域值的内容，这里有新的输入就再请求一次（输入没变时不会重复请求）
     impl_->notifySlot(slot);
-    impl_->requestSlot(slot, {}, {}, false, false);
+    impl_->requestSlot(slot, onlyIds, {}, false, false);
     return true;
 }
 
@@ -1372,7 +1445,7 @@ void ContentRuntime::notifyVariableChanged(std::string_view id) {
         (void)slot;
         for (const auto& [itemId, reg] : map) {
             if (impl_->referencesId(itemId, reg, key)) {
-                impl_->dirty.insert(itemId);
+                impl_->markDirty(itemId);
             }
         }
     }
@@ -1494,7 +1567,7 @@ void ContentRuntime::applyChange(const ContentChange& change) {
                 cacheIt->second.erase(change.itemId);
             }
             impl_->rendered.erase(change.itemId);
-            impl_->dirty.erase(change.itemId);
+            impl_->dirtyMarks.erase(change.itemId);
             impl_->inflight.erase(change.itemId);
             // 这一份不再生成了: 它引用的值不再订阅，它的路由记录也一起删掉
             impl_->refs.erase(change.itemId);
@@ -1516,14 +1589,16 @@ void ContentRuntime::applyChange(const ContentChange& change) {
 }
 
 std::shared_ptr<const Document> ContentRuntime::render(const ContentEntry& entry, Handle handle) {
-    return impl_->render(entry, scopeOf(handle));
+    // 句柄号当作用域键: 每个挂载点一份文档（取消激活时它的记忆化一起删掉）
+    return impl_->render(entry, scopeOf(handle), handle);
 }
 
 std::shared_ptr<const Document> ContentRuntime::render(
     const ContentEntry& entry,
-    const UiScope*      scope
+    const UiScope*      scope,
+    const Handle        scopeKey
 ) {
-    return impl_->render(entry, scope);
+    return impl_->render(entry, scope, scopeKey);
 }
 
 const ContentEntry* ContentRuntime::cachedEntryOf(

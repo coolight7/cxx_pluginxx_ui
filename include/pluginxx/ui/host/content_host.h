@@ -84,7 +84,11 @@ public:
         /// pageBackground / page / overlay / item），`nestable` 决定能不能被 `UISlot` 嵌进界面。
         std::function<std::optional<SlotInfo>(std::string_view slot)> slotOf;
         /// 一份内容渲染时用的作用域；不给时用这个位置当前激活的作用域（没有激活时为空）
-        std::function<std::optional<UiScope>(const pluginxx::host::UiContent& content)> renderScopeOf;
+        ///
+        /// `handle` 是这次求值给哪个挂载点（`0` = 不带句柄的读取：快照 / 内容查询，
+        /// 用这个位置当前作用域）。主程序把内容自己的信息与那份句柄的作用域合起来。
+        std::function<std::optional<UiScope>(const pluginxx::host::UiContent& content, Handle handle)>
+            renderScopeOf;
         /// 这份内容走不走运行时（默认：有生成函数就走）
         ///
         /// 不走运行时的内容（例如按调用各生成一份的工具行）只读注册表里的结果。
@@ -170,6 +174,9 @@ public:
     const UiScope* scopeOf(Handle handle) const;
 
     /// 这个位置当前激活的作用域（最后激活的那个；没有激活时为空）
+    ///
+    /// 生成上下文与不带句柄的渲染（快照 / 内容查询）用它；各个挂载点的文档用自己句柄的
+    /// 作用域（`rendered(fullId, handle)` 与 `scopeOf(handle)`）。
     const UiScope* activeScope(std::string_view slot) const;
 
     /// 设置可选样式位置当前选中的内容（全名；空 = 都不选）
@@ -202,10 +209,16 @@ public:
     /// 一个位置上生效的内容（按位置形态取舍后的，见 [ContentRuntime::contentsOf]）
     std::vector<ContentEntry> contents(std::string_view slot) const;
 
-    /// 一份内容求值后的样子（渲染器读它；缓存按内容记，换文档时版本号 +1）
+    /// 一份内容求值后的样子（渲染器读它；缓存按 (句柄, 内容) 记，换文档时版本号 +1）
     ///
-    /// 没有这份内容时返回全空的默认值。
+    /// 不带句柄 = 这个位置当前作用域（最后激活的句柄）：快照、内容查询这类不分挂载点的
+    /// 读取用它。没有这份内容时返回全空的默认值。
     RenderedContent rendered(std::string_view fullId);
+
+    /// 同 [rendered(fullId)]，但用这个挂载点句柄的作用域求值（文档与文档版本各自一份）
+    ///
+    /// `handle` 为 0 时与不带句柄的那份一样。句柄取消激活时它的缓存一并删掉。
+    RenderedContent rendered(std::string_view fullId, Handle handle);
 
     /// 某条内容最近一次结果引用到的值（见 [ContentRuntime::refsOf]）
     const ValueRefs* refsOf(std::string_view itemId) const;
@@ -243,21 +256,31 @@ public:
 
 private:
 
-    /// 这份内容走不走运行时（见 [Options::runsInRuntime]）
-    bool runsInRuntime(const pluginxx::host::UiContent& content) const;
-
-    /// 一份内容渲染时用的作用域（见 [Options::renderScopeOf]）
-    std::optional<UiScope> renderScopeOf(const pluginxx::host::UiContent& content) const;
-
-    /// 注册表里的一条内容 → 运行时的注册
-    static ContentRegistration runtimeRegistrationOf(const pluginxx::host::UiContent& content);
-
+    /// 一份内容的求值缓存（一个句柄那一层里的一条）
     struct RenderedCache {
         std::shared_ptr<const Document> document;
         std::uint64_t                   documentVersion = 0;
         std::string                     json;
         bool                            hasAnimation = false;
     };
+
+    /// 这份内容走不走运行时（见 [Options::runsInRuntime]）
+    bool runsInRuntime(const pluginxx::host::UiContent& content) const;
+
+    /// 一份内容渲染时用的作用域（见 [Options::renderScopeOf]）
+    std::optional<UiScope> renderScopeOf(
+        const pluginxx::host::UiContent& content,
+        Handle                           handle
+    ) const;
+
+    /// 缓存里的一个句柄那一层（没有就建）
+    std::map<std::string, RenderedCache, std::less<>>& renderedLayer(Handle handle);
+
+    /// 把一个内容全名从所有句柄的缓存里删掉（注销 / 卸载）
+    void forgetRendered(std::string_view fullId);
+
+    /// 注册表里的一条内容 → 运行时的注册
+    static ContentRegistration runtimeRegistrationOf(const pluginxx::host::UiContent& content);
 
     Options options_;
 
@@ -267,8 +290,8 @@ private:
     /// 已激活的位置 → 句柄（最后一个是当前作用域）
     std::map<std::string, std::vector<Handle>, std::less<>> activeBySlot_;
 
-    /// 求值结果缓存（内容全名 → 上一次的文档与文本）
-    std::map<std::string, RenderedCache, std::less<>> rendered_;
+    /// 求值结果缓存（句柄 → 内容全名 → 上一次的文档与文本；句柄 0 = 位置当前作用域）
+    std::map<Handle, std::map<std::string, RenderedCache, std::less<>>> rendered_;
 
     /// 文档版本序号（不复用）
     std::uint64_t documentSerial_ = 0;

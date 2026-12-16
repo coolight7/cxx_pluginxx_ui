@@ -1055,6 +1055,113 @@ PLUGINXX_UI_TEST(作用域变了重新解析同一个作用域复用文档) {
     PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 3, "换回原来的作用域也要重算");
 }
 
+PLUGINXX_UI_TEST(同一内容两个句柄各自一份文档) {
+    Fixture f;
+    f.runtime.setPipeline(&f.pipeline);
+    f.slots["panel"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("panel", "demo", "card", {})
+    ));
+    ContentRuntime::ActivateRequest first;
+    first.slot = "panel";
+    first.args = Json::parse(R"({"label":"a"})");
+    const auto handleA = f.runtime.activate(first);
+    ContentRuntime::ActivateRequest second;
+    second.slot = "panel";
+    second.args = Json::parse(R"({"label":"b"})");
+    const auto handleB = f.runtime.activate(second);
+    f.runtime.applyChange(ContentChange::result(
+        "panel",
+        "plugin.demo.card",
+        1,
+        Json::parse(R"({"blocks":[{"kind":"Text","text":"x"}]})")
+    ));
+    const auto entry = *f.runtime.entryOf("panel", "plugin.demo.card");
+
+    const auto docA = f.runtime.render(entry, handleA);
+    const auto docB = f.runtime.render(entry, handleB);
+    PLUGINXX_UI_CHECK(docA != nullptr && docB != nullptr, "两个句柄都应有文档");
+    PLUGINXX_UI_CHECK(docA != docB, "作用域不同的两个句柄各得一份文档");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "两个句柄各求值一次");
+
+    // 各自的记忆化互不挤掉：交替渲染不再重算
+    PLUGINXX_UI_CHECK(f.runtime.render(entry, handleA) == docA, "A 的文档能复用");
+    PLUGINXX_UI_CHECK(f.runtime.render(entry, handleB) == docB, "B 的文档能复用");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 2, "交替渲染不重算");
+
+    // 改第二个句柄的作用域：只有它的文档换一份
+    f.runtime.updateScope(handleB, Json::parse(R"({"label":"c"})"), Json::object());
+    const auto docB2 = f.runtime.render(entry, handleB);
+    PLUGINXX_UI_CHECK(docB2 != docB, "改过作用域的句柄要重新求值");
+    PLUGINXX_UI_CHECK_EQ(f.pipeline.calls, 3, "只重算改过的那一份");
+    PLUGINXX_UI_CHECK(f.runtime.render(entry, handleA) == docA, "另一个句柄的文档不受影响");
+
+    // 取消一个句柄：它的记忆化删掉，另一个还能用
+    f.runtime.deactivate(handleB);
+    PLUGINXX_UI_CHECK(f.runtime.render(entry, handleA) == docA, "取消另一个句柄后自己的文档还在");
+}
+
+PLUGINXX_UI_TEST(生成上下文与改作用域按拥有条目的句柄) {
+    Fixture f;
+    f.slots["list"] = SlotInfo{"insert", true, true};
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("list", "demo", "rowA", {"scope:demo.slot.args"})
+    ));
+    f.runtime.applyChange(ContentChange::registered(
+        registrationOf("list", "demo", "rowB", {"scope:demo.slot.args"})
+    ));
+    ContentRuntime::ActivateRequest first;
+    first.slot = "list";
+    first.args = Json::parse(R"({"row":"a"})");
+    first.ids  = {"plugin.demo.rowA"};
+    f.runtime.activate(first);
+    ContentRuntime::ActivateRequest second;
+    second.slot = "list";
+    second.args = Json::parse(R"({"row":"b"})");
+    second.ids  = {"plugin.demo.rowB"};
+    const auto handleB = f.runtime.activate(second);
+
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{2}, "各激活一次请求");
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[0].itemId,
+        std::string{"plugin.demo.rowA"},
+        "第一份请求 rowA"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[0].context["scope:demo.slot.args"].dump(),
+        std::string{R"({"row":"a"})"},
+        "rowA 用自己挂载点的 args"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[1].itemId,
+        std::string{"plugin.demo.rowB"},
+        "第二份请求 rowB"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests[1].context["scope:demo.slot.args"].dump(),
+        std::string{R"({"row":"b"})"},
+        "rowB 用自己挂载点的 args"
+    );
+
+    // 结果回来，两份的请求都结束
+    f.runtime.applyChange(ContentChange::result("list", "plugin.demo.rowA", 1, Json::object()));
+    f.runtime.applyChange(ContentChange::result("list", "plugin.demo.rowB", 1, Json::object()));
+
+    // 后激活的挂载点改作用域：只重请它自己那一份，上下文带它的新值
+    f.runtime.updateScope(handleB, Json::parse(R"({"row":"b2"})"), Json::object());
+    PLUGINXX_UI_CHECK_EQ(f.requests.size(), size_t{3}, "只多一次请求");
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests.back().itemId,
+        std::string{"plugin.demo.rowB"},
+        "重请的是 rowB"
+    );
+    PLUGINXX_UI_CHECK_EQ(
+        f.requests.back().context["scope:demo.slot.args"].dump(),
+        std::string{R"({"row":"b2"})"},
+        "改过作用域的句柄用自己的新值"
+    );
+}
+
 PLUGINXX_UI_TEST(没标脏时重画不重读值) {
     Fixture f;
     f.runtime.setPipeline(&f.pipeline);
