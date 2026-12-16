@@ -2,6 +2,16 @@
 
 ## 0.2.0（未发布）
 
+- **文档按挂载点句柄各算一份**：同一插槽可以有多个挂载点、作用域各不相同；以前每份内容只有
+  一份文档（按最后激活的挂载点求值）：
+  - `ContentRuntime::render(entry, handle)` 的记忆化按 (内容全名, 句柄) 存，
+    `deactivate(handle)` 删掉那个句柄的记忆化；新增 `render(entry, scope, scopeKey = 0)`
+    给主程序自带作用域的场合指定记忆化键（`0` = 位置当前作用域）；
+  - 生成上下文与 `updateScope` 的作用域改成“拥有这条内容的句柄”（最后激活、`ids`
+    为空或包含它的那个）；`updateScope` 只重请这个句柄 `ids` 里的条目；
+  - `ContentHost::rendered(fullId, handle)` 按这个句柄求值（`rendered(fullId)` 仍是不带句柄的
+    “位置当前作用域”）；求值缓存按 (句柄, 内容全名) 分两层，`deactivate` 清掉那一层；
+    `Options::renderScopeOf` 多一个 `handle` 参数。
 - **内容运行时只有一份（C++），Dart 删掉 `ContentHub`**：
   - Dart 包删掉 `content_hub.dart`（`ContentHub`）与 `SlotCatalogue`：只留渲染侧的模块
     （模型、解析、适配、纯文本、绑定 / 值 / 文字 / 尺寸运行时与 kit），加上内容来源接口

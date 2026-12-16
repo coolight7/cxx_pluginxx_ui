@@ -390,6 +390,25 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 - 夹具 `fixtures/content-runtime-basic.json` 归 C++ 的 `tests/test_runtime.cpp`（Dart 不再
   跑内容运行时）；解析 / 适配的夹具仍由 C++ 与 Dart 两侧一起跑。
 
+补充（2026-12）：**文档按挂载点句柄求值**
+
+- 作用域在句柄上、文档在内容上：同一插槽有两个作用域不同的挂载点时，以前每份内容只有一份文档
+  （按最后激活的挂载点求值）。现在文档与文档版本按 (内容, 句柄) 各存一份：
+  - `ContentRuntime::render(entry, handle)` 的记忆化按 (内容全名, 句柄) 存，
+    `deactivate(handle)` 删掉那个句柄在各内容上的记忆化；
+  - `ContentRuntime::render(entry, scope, scopeKey = 0)` 给主程序自带作用域的场合指定记忆化键
+    （`0` = 共用一份，位置当前作用域）；
+  - `ContentHost::rendered(fullId, handle)` 按那个句柄的作用域求值；`rendered(fullId)`
+    仍是不带句柄的读取（位置当前作用域：最后激活的句柄），快照 / 内容查询这类不分挂载点的
+    读取用它；求值缓存按 (句柄, 内容全名) 分两层，`deactivate(handle)` 清掉那一层；
+  - `Options::renderScopeOf(content, handle)` 多一个句柄参数：主程序按这个句柄取那份作用域
+    （`handle == 0` 时用位置当前作用域）；
+- 生成结果仍是一份（按内容存）：生成上下文与 `updateScope` 的作用域取“拥有这条内容的句柄”
+  （最后激活、`ids` 为空或包含它的那个）；`updateScope(handle, …)` 只重请这个句柄 `ids` 里的
+  条目，不碰别的挂载点的内容；
+- 同一份内容被两个作用域不同的挂载点同时看、且生成函数声明了 `scope:` 输入时，生成结果只有
+  一份（按“拥有它的句柄”的作用域）：要按作用域出不同结构，就让它们成为不同的内容 id。
+
 ---
 
 ## 3. 插件框架接入（转发方，不渲染）

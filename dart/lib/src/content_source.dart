@@ -244,6 +244,10 @@ abstract class PluginUiContentSource {
 
   /// 把一条内容变成可渲染文档（规范化 → 解析 → 适配）
   ///
+  /// 文档按这个挂载点句柄的作用域求值：同一插槽的两个挂载点作用域不同时，同一条内容
+  /// 各得自己的一份文档（文档与文档版本都是这个句柄自己的）；[item] 只是插槽级的元数据，
+  /// 读不到这个句柄自己的那份时退回它的 `json`。
+  ///
   /// 没有内容 / 解析失败 / 形状认不出来时返回 null（调用方画 fallback 或跳过这一份）。
   UiDocument? documentOf(PluginUiContentItem item, PluginUiSlotHandle handle);
 }
