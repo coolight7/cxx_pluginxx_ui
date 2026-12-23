@@ -974,6 +974,14 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
         item.children = parseSingleChild(json, ctx, depth, "ThemeScope.child");
         return item;
     }
+    if (canonical == "ValueScope") {
+        // 值的意思由客户端解释（可写值的状态与写入动作都在客户端）
+        if (fieldHas(json, "values")) {
+            item.valueScopeValuesJson = jsonText(json["values"]);
+        }
+        item.children = parseSingleChild(json, ctx, depth, "ValueScope.child");
+        return item;
+    }
     if (canonical == "GestureDetector") {
         item.behavior      = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
                                        "opaque");
@@ -1705,6 +1713,14 @@ Json dumpBlockImpl(const Item& item) {
         if (!item.themeDataJson.empty()) {
             try {
                 out["data"] = Json::parse(item.themeDataJson);
+            } catch (...) {
+            }
+        }
+        putChild(out, item.children);
+    } else if (item.kind == "ValueScope") {
+        if (!item.valueScopeValuesJson.empty()) {
+            try {
+                out["values"] = Json::parse(item.valueScopeValuesJson);
             } catch (...) {
             }
         }

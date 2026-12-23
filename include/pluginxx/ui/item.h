@@ -679,6 +679,12 @@ struct Item {
     /// 解析与序列化都原样往返，库不解释它。
     std::string themeDataJson;
 
+    /// `ValueScope.values`：条目数组的原始 JSON（紧凑文本，可为空）
+    ///
+    /// 每项是 `{ "id": 名字, "value": 字面量或值表达式, "final"?: bool }`：含义由客户端解释
+    /// （可写值的状态与写入动作都在客户端），解析与序列化都原样往返，库不解释它。
+    std::string valueScopeValuesJson;
+
     // ---- 通用块：UISlot（在界面里嵌一个插槽） ----
     std::string slot;         ///< UISlot.slot（插槽 id）
     std::string slotArgsJson; ///< UISlot.args（传给嵌套插槽的上下文）

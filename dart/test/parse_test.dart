@@ -634,6 +634,34 @@ void main() {
     expect(dumped.containsKey('children'), isFalse, reason: '单块容器写 child');
   });
 
+  test('ValueScope：values 原样往返，child 只有一块', () {
+    final List<Object?> values = <Object?>[
+      <String, Object?>{'id': 'count', 'value': 0},
+      <String, Object?>{'id': 'title', 'value': '值作用域', 'final': true},
+    ];
+    final ItemData item = parseBlock(<String, Object?>{
+      'kind': 'ValueScope',
+      'id': 'panel',
+      'values': values,
+      'child': <String, Object?>{'kind': 'Text', 'text': '值作用域'},
+    });
+    expect(item.kind, 'ValueScope');
+    expect(item.id, 'panel');
+    expect(item.valueScopeValues, values, reason: '库不解释 values，原样携带');
+    expect(item.children.length, 1);
+    expect(item.children.first.kind, 'Text');
+    final Map<String, Object?> dumped = dumpItem(item);
+    expect(dumped['id'], 'panel');
+    expect(dumped['values'], values);
+    expect((dumped['child']! as Map)['kind'], 'Text');
+    expect(dumped.containsKey('children'), isFalse, reason: '单块容器写 child');
+    expect(
+      dumpItem(parseBlock(dumped)),
+      dumped,
+      reason: '往返稳定',
+    );
+  });
+
   test('Button：label 可选，glyph 与 color 都能往返', () {
     // 纯图标按钮：不写 label
     final ItemData icon = parseBlock(<String, Object?>{

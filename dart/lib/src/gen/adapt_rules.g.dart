@@ -20,6 +20,7 @@ const Map<String, AdaptRule> kAdaptRules = <String, AdaptRule>{
   'Collapse': AdaptRule.flatten,
   'Spinner': AdaptRule.skip,
   'ThemeScope': AdaptRule.flatten,
+  'ValueScope': AdaptRule.flatten,
   'GestureDetector': AdaptRule.flatten,
   'GestureListener': AdaptRule.flatten,
   'MouseRegion': AdaptRule.flatten,

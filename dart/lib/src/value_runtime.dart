@@ -20,8 +20,8 @@ import 'model.dart' as model;
 /// - **类型**：值只有两类 —— `vec4`（数值 / 颜色 / 向量，标量位置取 `.x`）与 `string`（文本）；
 ///   开关用 `vec4` 的 0/1；尺寸位置可用 `unit = "u"`（缺省）或 `"percent"`；
 /// - **名字空间**：`<客户端>.*` 是框架/应用保留的**派生来源**（主题色 / 封面取色 / 频谱 / 环境量）
-///   与官方变量；**其它名字（允许含 `.`）是自定义的**（局部通道或插件/应用登记的变量）。
-///   解析顺序：局部作用域 → 变量 → 派生来源；可用可选字段 `scope` 显式指定；
+///   与官方变量；**其它名字（允许含 `.`）是自定义的**（值作用域里的名字或插件/应用登记的变量）。
+///   解析顺序：值作用域 → 变量 → 派生来源；可用可选字段 `scope` 显式指定；
 /// - **节点不可变**，状态（`smooth` 的上一次输出）存在节点里 → 状态生命周期跟表达式树一致；
 /// - 非法节点（未知 `kind`、参数类型不对、超过上限）会让**这一项**被忽略并记一条日志，
 ///   同一份声明里的其它项照常工作；没写值的位置主程序不写（消费者按缺省处理）。
@@ -117,7 +117,7 @@ class UiValue {
   static String formatNumber(double value) => model.formatNumber(value);
 }
 
-/// 局部作用域链（`AnimatedBuilder.values` 构成；内层覆盖外层）
+/// 值作用域链（`AnimatedBuilder.values` 通道与 `ValueScope` 声明的名字构成；内层覆盖外层）
 class UiValueScope {
   const UiValueScope({
     this.values = const <String, UiValueNode>{},
@@ -191,13 +191,13 @@ class UiValueCtx {
   /// 具名来源的解析（主程序实现：派生来源 + 变量表）
   final UiValueSourceResolver sources;
 
-  /// 局部作用域链（在哪个 `AnimatedBuilder` 里求值；没有则为空）
+  /// 值作用域链（在哪个 `AnimatedBuilder` / `ValueScope` 里求值；没有则为空）
   final UiValueScope? scope;
 
-  /// 当前求值深度（防局部通道互相引用转圈；超过 [UiValueLimits.maxDepth] 直接给 0）
+  /// 当前求值深度（防作用域里的名字互相引用转圈；超过 [UiValueLimits.maxDepth] 直接给 0）
   final int depth;
 
-  /// 进入一层（求值局部通道时用）
+  /// 进入一层（求值作用域里的名字时用）
   UiValueCtx descend() {
     return UiValueCtx(
       timeSec: timeSec,
@@ -369,13 +369,13 @@ abstract final class UiValueKinds {
 
 /// `source` 的查找范围
 abstract final class UiValueScopeKind {
-  /// 先局部作用域、再广播频道当前值 / 派生来源（缺省）
+  /// 先值作用域、再广播频道当前值 / 派生来源（缺省）
   static const String auto = "auto";
 
-  /// 只看局部作用域（`AnimatedBuilder.values`）
+  /// 只看值作用域（`AnimatedBuilder.values` 通道与 `ValueScope` 声明的名字）
   static const String local = "local";
 
-  /// 只看广播频道当前值 / 派生来源（跳过局部作用域；历史取值名仍叫 var）
+  /// 只看广播频道当前值 / 派生来源（跳过值作用域；历史取值名仍叫 var）
   static const String varOnly = "var";
 
   static const Set<String> names = <String>{auto, local, varOnly};
@@ -511,7 +511,7 @@ abstract final class UiValueLimits {
   /// 单个成员最多多少节点
   static const int maxNodes = 32;
 
-  /// 最多嵌套多少层（也是局部通道互相引用的深度上限）
+  /// 最多嵌套多少层（也是作用域里的名字互相引用的深度上限）
   static const int maxDepth = 8;
 
   /// `tween.durationMs` / `lfo.periodMs` 的下限（毫秒）
@@ -620,10 +620,10 @@ UiValue _flagValue(bool value) => UiValue.number(value ? 1 : 0);
 
 // ==================== 节点实现 ====================
 
-/// `source`：具名来源（派生来源 / 变量 / 局部通道）
+/// `source`：具名来源（派生来源 / 变量 / 值作用域里的名字）
 ///
-/// 名字规则与解析顺序见文件头。`scope` 可选：`auto`（缺省，局部 → 变量/派生来源）、
-/// `local`（只看局部）、`var`（跳过局部）。
+/// 名字规则与解析顺序见文件头。`scope` 可选：`auto`（缺省，值作用域 → 变量/派生来源）、
+/// `local`（只看值作用域）、`var`（跳过值作用域）。
 class UiSourceNode extends UiValueNode {
   UiSourceNode({
     required this.name,
@@ -647,7 +647,7 @@ class UiSourceNode extends UiValueNode {
   @override
   UiValue eval(UiValueCtx ctx) {
     if (ctx.depth > UiValueLimits.maxDepth) {
-      // 局部通道互相引用转圈：直接给 0，别把每帧卡死
+      // 作用域里的名字互相引用转圈：直接给 0，别把每帧卡死
       return UiValue.zero;
     }
     if (scope != UiValueScopeKind.varOnly) {

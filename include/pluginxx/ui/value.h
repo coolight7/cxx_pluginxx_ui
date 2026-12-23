@@ -14,7 +14,7 @@
 ///
 /// 取值来源只有两个：
 /// - 全局值：主程序实现的 [ValueReader]（主程序从自己的广播登记表或应用状态取值）；
-/// - 局部值：作用域链（`scope:` 前缀，见 scope.h）。
+/// - 作用域值：作用域链（`scope:` 前缀，见 scope.h）。
 ///
 /// 名字解析顺序固定：文档 `broadcasts` 短名 → 作用域 id（`scope:`）→ 全 id
 /// （只在带已知前缀时按 id 处理，见 [isValueId]）。
@@ -125,7 +125,7 @@ private:
 struct ValueContext {
     /// 全局值来源；空表示所有 id 都取不到
     const ValueReader* reader = nullptr;
-    /// 局部值来源（暂不需要时传 nullptr）
+    /// 作用域值来源（暂不需要时传 nullptr）
     const UiScope* scope = nullptr;
     /// 保留名 `local`：主程序填的这份界面的信息（表达式里可以直接用 `local.xxx`）
     utilxx_base::Json local = utilxx_base::Json::object();

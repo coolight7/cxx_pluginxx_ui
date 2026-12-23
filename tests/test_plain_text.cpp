@@ -213,3 +213,12 @@ PLUGINXX_UI_TEST(样式容器只看内容与按钮glyph兜底) {
         pluginxx::ui::plainText(items), std::string("带样式的子块\n[▶]"), "容器只看内容"
     );
 }
+
+PLUGINXX_UI_TEST(值作用域只看内容) {
+    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+        {"kind":"ValueScope","id":"panel",
+         "values":[{"id":"count","value":0}],
+         "child":{"kind":"Text","text":"值作用域"}}
+    ])"));
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainText(items), std::string("值作用域"), "只看子块");
+}

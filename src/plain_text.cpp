@@ -439,6 +439,11 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = childrenText(item.children, ctx);
         return !out.empty();
     }
+    if (item.kind == "ValueScope") {
+        // 值作用域：纯文本只看子块（名字与值在文本里没有对应形态）
+        out = childrenText(item.children, ctx);
+        return !out.empty();
+    }
     if (item.kind == "KV") {
         int keyWidth = 0;
         for (const KeyValuePair& pair : item.pairs) {

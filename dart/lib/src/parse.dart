@@ -582,6 +582,11 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
       item.themeData = json['data'];
       item.children = singleChild('child', 'ThemeScope.child');
       return item;
+    case 'ValueScope':
+      // 值的意思由客户端解释（可写值的状态与写入动作都在客户端）
+      item.valueScopeValues = json['values'];
+      item.children = singleChild('child', 'ValueScope.child');
+      return item;
     case 'GestureDetector':
       item.behavior = _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque');
       item.onTapDown = _action(json['onTapDown']);
@@ -1405,6 +1410,12 @@ Map<String, Object?> dumpItem(ItemData item) {
     case 'ThemeScope':
       if (null != item.themeData) {
         out['data'] = item.themeData;
+      }
+      putChild();
+      break;
+    case 'ValueScope':
+      if (null != item.valueScopeValues) {
+        out['values'] = item.valueScopeValues;
       }
       putChild();
       break;

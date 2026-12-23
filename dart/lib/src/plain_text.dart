@@ -223,6 +223,10 @@ String? _itemText(ItemData item, _Ctx ctx) {
       // 纯样式容器：纯文本只看子块（样式在文本里没有对应形态）
       final String body = _childrenText(item.children, ctx);
       return body.isEmpty ? null : body;
+    case 'ValueScope':
+      // 值作用域：纯文本只看子块（名字与值在文本里没有对应形态）
+      final String body = _childrenText(item.children, ctx);
+      return body.isEmpty ? null : body;
     case 'GestureDetector':
     case 'GestureListener':
     case 'MouseRegion':

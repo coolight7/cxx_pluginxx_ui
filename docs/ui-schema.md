@@ -1,4 +1,4 @@
-# 组件描述 schema v6
+# 组件描述 schema v7
 
 > 本文件由 `tools/gen_ui.dart` 生成，源是 `schema/ui.def.json`。
 
@@ -39,7 +39,7 @@
 
 ## 值位置：字面量 / 变量 / 插值 / 计算表达式
 
-尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、着色器参数这类"值位置"接受**四种写法**；属性上还可以写 `{"$bind": …}`（第五种，异步计算表达式，见下一节）：
+尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、着色器参数这类"值位置"接受**四种写法**；属性上还可以写 `{"$bind": …}`（异步计算表达式）：
 
 ```jsonc
 12                                       // 1. 字面量
@@ -54,55 +54,11 @@
 | `{"var": id, "default"?, "unit"?}` | 每次构建前 | 取不到值时用 `default`，没有 `default` 就按"这个键没写"处理；`unit: "percent"` 把数字变成 `{"percent": n}` |
 | 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\{` → 字面量 `{`，`\\` → 字面量 `\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |
 | `{"kind": …}`（同步计算表达式） | 构建 / 每帧 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |
-| `{"$bind": …}`（异步计算表达式） | 内容刷新时（解析前） | 结果写回属性，随新内容异步推到界面；见下一节 |
+| `{"$bind": …}`（异步计算表达式） | 内容刷新时（解析前） | 结果写回属性，随新内容异步推到界面；见 `docs/ui-schema.md` 的「异步计算表达式」 |
 
-**"异步 / 同步"说的是界面拿到结果的时机，不是表达式能做异步操作**：两种都是纯计算，
-不能发请求，也没有 Promise 或 `await`。同步计算表达式由客户端渲染层在本次构建或每一帧当场求值；
-异步计算表达式由插件框架在内容生成 / 刷新时算好，随新内容推到界面。
+**"异步 / 同步"说的是界面拿到结果的时机，不是表达式能做异步操作**：两种都是纯计算，没有 Promise 或 `await`；同步计算表达式由客户端渲染层在本次构建或每一帧当场求值，异步计算表达式由插件框架在内容生成 / 刷新时算好、随新内容推到界面。
 
-手写这几种写法容易写错键名，用 `build::valueVar` / `valueText` / `valueBind` / `valueNode`
-（Dart：`valueVar` / `valueText` / `valueBind` / `valueNode`）生成。
-
-模型里的 `TextValue` 带一个 `rawJson`：kit 里传给 `text` 的值对象（`{"var": …}` / `{"kind": …}`）
-原样保存并在序列化时写回，主程序求值时再换（`$bind` 由异步计算表达式单独记录）。
-
-变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `inputs`）才会被订阅，也只有它们进 `context`。
-
-### 异步计算表达式（`$bind`，旧称属性表达式）
-
-第五种写法写在**属性上**：`$bind` 求值一次，结果写回该属性（可以是数字 / 文本 / 布尔 /
-数组 / 对象）。它与上面四种不重叠：那四种是值位置本身，`$bind` 是“这个属性由表达式算”。
-插件框架在内容刷新时求值，结果随新内容异步推到界面；它不支持 Promise / `await`，只能读变量与作用域。
-
-```jsonc
-{ "text": { "$bind": "song.name + \" - \" + song.artist" } }
-{ "visible": { "$bind": { "expr": "count != 0", "default": false, "follow": false } } }
-```
-
-- 表达式只读名字（广播值 + 作用域三段 `args` / `data` / `values`），不访问文件、环境变量或网络；
-- 语法与函数见 `include/pluginxx/ui/expr.h`：四则、比较、逻辑、取成员与下标，函数有
-  `len` / `lookup` / `coalesce` / `str` / `num` / `contains` / `has`；Dart 侧是同一套（`src/expr.dart`），
-  两端跑同一份夹具 `fixtures/bind-expr.json`；
-- `default` 是求值失败或取不到值时的字面量（旧键 `fallback` 仍能读）；
-- `follow: false` 只表示“这条绑定引用的名字变化时不必因为我重算”，取值不冻结；
-- 客户端能力段 `values.bind` 为假时只铺 `default`，不求值。
-
-### 作用域与表达式里的名字
-
-一份界面的作用域（`pluginxx::ui::UiScope`）给表达式三段固定名字，与 `scope:` 前缀一一对应：
-
-| 表达式里的名字 | 对应的 id | 内容 |
-|---|---|---|
-| `args` | `scope:<客户端>.slot.args` | 主程序给这份界面的参数对象（工具行的调用数据在 `args.tool`） |
-| `data` | `scope:<客户端>.data` | 插件自己带的常量数据 |
-| `values` | `scope:<客户端>.…` | 主程序按完整 id 填的作用域变量，写成 `values["scope:<客户端>.名字"]` |
-
-`{"var": …}` 与字符串插值除了整 id，也接受带成员路径的写法
-（`{"var": "scope:demo.data.song.title"}`、`"当前歌曲 {scope:demo.data.song.title}"`）：
-成员逐层取，取不到按缺值处理。
-
-`local` 是旧的保留名（主程序填什么就是什么）。新代码一律用 `scope:`；主程序不再填 `local`
-时，表达式里出现 `local` 只会得到 null，并记一条提示。
+变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，也只有它们进 `context`。
 
 ## 动作
 
@@ -155,6 +111,7 @@
 | `Collapse` | core | — | `id`* `title`* `expanded` `loading` `child` | 折叠分组（展开状态由客户端按 id 维护）；前导标记与 loading 的加载动画由客户端决定，形态可能随版本变化；loading 为真时仍可点击展开/折叠 |
 | `Spinner` | optional | — | `active` `intervalMs` `color` | 加载动画的一帧：帧由客户端动画时钟推进，不支持的客户端不画（不占位） |
 | `ThemeScope` | optional | — | `data` `child` | 子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示） |
+| `ValueScope` | optional | — | `id` `values` `child` | 值作用域：在子树里声明一组具名值。块 id 是可写值的保存键（有可写条目时必填，由客户端保留）；values 每项 { id, value, final? }：id 是作用域里的名字，value 是字面量或同步计算表达式，final 缺省 false 是可写值（第一次出现时用 value 当初值，之后由客户端的写入动作修改），final 为 true 是只读值（用当前上下文求值，不能写、不存状态）。子树里的同步计算表达式用 source 读这些名字。客户端不实现时展开 child |
 | `GestureDetector` | optional | — | `behavior` `onTapDown` `onTapUp` `onTapCancel` `onTap` `onDoubleTapDown` `onDoubleTapCancel` `onDoubleTap` `onLongPressDown` `onLongPressCancel` `onLongPressStart` `onLongPressMoveUpdate` `onLongPressUp` `onLongPressEnd` `onLongPress` `onSecondaryTapDown` `onSecondaryTapUp` `onSecondaryTapCancel` `onSecondaryTap` `onTapMove` `onTertiaryTapDown` `onTertiaryTapUp` `onTertiaryTapCancel` `onSecondaryLongPressDown` `onSecondaryLongPressCancel` `onSecondaryLongPressStart` `onSecondaryLongPressMoveUpdate` `onSecondaryLongPressUp` `onSecondaryLongPressEnd` `onSecondaryLongPress` `onTertiaryLongPressDown` `onTertiaryLongPressCancel` `onTertiaryLongPressStart` `onTertiaryLongPressMoveUpdate` `onTertiaryLongPressUp` `onTertiaryLongPressEnd` `onTertiaryLongPress` `onVerticalDragDown` `onVerticalDragStart` `onVerticalDragUpdate` `onVerticalDragEnd` `onVerticalDragCancel` `onHorizontalDragDown` `onHorizontalDragStart` `onHorizontalDragUpdate` `onHorizontalDragEnd` `onHorizontalDragCancel` `onPanDown` `onPanStart` `onPanUpdate` `onPanEnd` `onPanCancel` `onScaleStart` `onScaleUpdate` `onScaleEnd` `onForcePressStart` `onForcePressPeak` `onForcePressUpdate` `onForcePressEnd` `child` | 手势容器（对应 GestureDetector）：单击、双击、长按、右键、中键、拖动（垂直 / 水平 / 平移）、缩放、压感各自可接动作，另带按下、抬起、移动、取消这些过程回调；没写任何回调时只是个透明容器。行为默认 opaque（整块接收，与 Flutter 的 deferToChild 不同：透明子块也能点到）；同时写单击与双击时，单击要等双击判定超时（约 300 毫秒）。缩放、平移、单向拖动三组不能同时生效（与 Flutter 相同），同时写了按「缩放 > 平移 > 单向拖动」只接一组，其余忽略并记一条警告。回调动作会带上指针位置（参数里的 pointer 对象） |
 | `GestureListener` | optional | — | `behavior` `onPointerDown` `onPointerMove` `onPointerUp` `onPointerCancel` `onPointerHover` `onPointerSignal` `onPointerPanZoomStart` `onPointerPanZoomUpdate` `onPointerPanZoomEnd` `child` | 原始指针事件容器（对应 Listener）：按下 / 移动 / 抬起 / 取消 / 悬停 / 滚轮 / 触控板平移缩放各自可接一个动作；没有回调时不拦截任何事件。动作参数带 pointer 对象（本地坐标、设备类型、按键位，移动类回调还有位移、滚轮还有滚动量）；移动类回调触发很密，插件自己节流 |
 | `MouseRegion` | optional | — | `cursor` `opaque` `onEnter` `onExit` `onHover` `child` | 鼠标区域（对应 MouseRegion）：进入 / 离开 / 悬停各自可接一个动作，cursor 定鼠标指针形状（默认 defer = 交给外层）；opaque 为真（默认）时拦截子块下方的悬停事件。悬停只在桌面端有效，触屏不会触发 |
@@ -180,7 +137,7 @@
 
 | kind | 规则 | 含义 |
 |---|---|---|
-| `Text` | `terminal` | 最终降级目标（Text）：任何客户端都必须支持 |
+| `Text` | `terminal` | 收敛终点（Text）：任何客户端都必须支持 |
 | `Divider` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Gap` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `Button` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
@@ -195,6 +152,7 @@
 | `Collapse` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `Spinner` | `skip` | 跳过（无降级形态） |
 | `ThemeScope` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
+| `ValueScope` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `GestureDetector` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `GestureListener` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
 | `MouseRegion` | `flatten` | 展开子节点（容器不再成立，子节点各自降级） |
@@ -213,13 +171,13 @@
 | `ListView` | `plainTextMono` | 该节点的纯文本，包成 Text(mono=true) |
 | `UISlot` | `skip` | 跳过（无降级形态） |
 
-适配保证可降级：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。
+适配保证收敛：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。
 
 ## 能力段（客户端如实上报）
 
 ```jsonc
 {
-  "apiVersion": 6,
+  "apiVersion": 7,
   "kind": "gui",                       // tui / gui，只用于粗判断
   "blocks": ["Text", "Divider", "…"],  // 实际支持的块
   "controls": ["buttons", "select", "…"],

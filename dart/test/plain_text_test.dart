@@ -182,6 +182,20 @@ void main() {
     expect(plainText(items), '带样式的子块\n[▶]');
   });
 
+  test('纯文本：ValueScope 只看内容', () {
+    final List<ItemData> items = parseBlocks(<Object?>[
+      <String, Object?>{
+        'kind': 'ValueScope',
+        'id': 'panel',
+        'values': <Object?>[
+          <String, Object?>{'id': 'count', 'value': 0},
+        ],
+        'child': <String, Object?>{'kind': 'Text', 'text': '值作用域'},
+      },
+    ]);
+    expect(plainText(items), '值作用域');
+  });
+
   test('纯文本与 C++ 侧逐字节一致（金文件）', () {
     final File goldenFile = File('$fixturesDir/plaintext.golden.json');
     if (!goldenFile.existsSync()) {

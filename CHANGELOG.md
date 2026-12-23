@@ -2,6 +2,11 @@
 
 ## 0.2.0（未发布）
 
+- **新增 `ValueScope` 基础块（`uiApiVersion` 7）**：在子树里声明一组具名值。`values` 是条目数组，每项
+  `{ id, value, final? }`：`id` 是作用域里的名字；`final` 缺省 `false` 是可写值（第一次出现时用 `value`
+  做初值，之后由客户端按块 `id` 保留，客户端的写入动作可以改它）；`final: true` 是只读值（用当前上下文
+  求值，不能写、不存状态）。块字段由库原样往返（`Item.valueScopeValuesJson` / `ItemData.valueScopeValues`），
+  值的含义与状态由客户端解释；不支持它的客户端按 `adapt` 展开 `child`，纯文本只看子块。
 - **文档按挂载点句柄各算一份**：同一插槽可以有多个挂载点、作用域各不相同；以前每份内容只有
   一份文档（按最后激活的挂载点求值）：
   - `ContentRuntime::render(entry, handle)` 的记忆化按 (内容全名, 句柄) 存，

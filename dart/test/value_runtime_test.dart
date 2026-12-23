@@ -135,7 +135,7 @@ void main() {
       expect(value, greaterThan(0.9));
     });
 
-    test('局部作用域里的通道互相引用', () {
+    test('值作用域里的通道互相引用', () {
       final UiValueNode node = _node(<String, Object?>{
         'kind': 'add',
         'of': <Object?>[

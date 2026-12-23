@@ -266,11 +266,36 @@ PLUGINXX_UI_TEST(手势块在不支持时展开子块) {
     PLUGINXX_UI_CHECK_EQ(full[2].cursor, std::string("click"), "光标不丢");
 }
 
+PLUGINXX_UI_TEST(值作用域在不支持时展开子块) {
+    const Capabilities     caps  = capsWithout({"ValueScope"});
+    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+        {"kind":"ValueScope","id":"panel",
+         "values":[{"id":"count","value":0}],
+         "child":{"kind":"Text","text":"值作用域"}}
+    ])"));
+    const auto out = pluginxx::ui::adaptBlocks(items, caps);
+    PLUGINXX_UI_CHECK_EQ(out.size(), static_cast<std::size_t>(1), "展开成子块");
+    PLUGINXX_UI_CHECK_EQ(out[0].kind, std::string("Text"), "值作用域展开成子块");
+    PLUGINXX_UI_CHECK_EQ(out[0].text.fallback, std::string("值作用域"), "保留子块内容");
+
+    // 声明支持时原样保留（含块 id 与 values）
+    const auto full = pluginxx::ui::adaptBlocks(items, Capabilities::full());
+    PLUGINXX_UI_CHECK_EQ(full.size(), static_cast<std::size_t>(1), "完整能力下块数不变");
+    PLUGINXX_UI_CHECK_EQ(full[0].kind, std::string("ValueScope"), "完整能力保留值作用域");
+    PLUGINXX_UI_CHECK_EQ(full[0].id, std::string("panel"), "块 id 不丢");
+    PLUGINXX_UI_CHECK(!full[0].valueScopeValuesJson.empty(), "values 不丢");
+}
+
 PLUGINXX_UI_TEST(适配规则表与定义一致) {
     PLUGINXX_UI_CHECK(
         pluginxx::ui::adaptRuleOf("ThemeScope") == pluginxx::ui::AdaptRule::Flatten,
         "ThemeScope → flatten"
-    );    PLUGINXX_UI_CHECK(
+    );
+    PLUGINXX_UI_CHECK(
+        pluginxx::ui::adaptRuleOf("ValueScope") == pluginxx::ui::AdaptRule::Flatten,
+        "ValueScope → flatten"
+    );
+    PLUGINXX_UI_CHECK(
         pluginxx::ui::adaptRuleOf("Stack") == pluginxx::ui::AdaptRule::LastChild, "Stack → lastChild"
     );
     PLUGINXX_UI_CHECK(

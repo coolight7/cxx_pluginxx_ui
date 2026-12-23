@@ -265,6 +265,30 @@ PLUGINXX_UI_TEST(UISlot解析与往返) {
     PLUGINXX_UI_CHECK_EQ(again.text.fallback, std::string(), "UISlot 自己没有文本");
 }
 
+PLUGINXX_UI_TEST(ValueScope解析与往返) {
+    const pluginxx::ui::Item item = pluginxx::ui::parseBlock(Json::parse(R"({
+        "kind":"ValueScope",
+        "id":"panel",
+        "values":[
+            {"id":"count","value":0},
+            {"id":"title","value":"值作用域","final":true}
+        ],
+        "child":{"kind":"Text","text":"值作用域"}
+    })"));
+    PLUGINXX_UI_CHECK_EQ(item.kind, std::string("ValueScope"), "kind");
+    PLUGINXX_UI_CHECK_EQ(item.id, std::string("panel"), "块 id");
+    PLUGINXX_UI_CHECK(!item.valueScopeValuesJson.empty(), "values 按原文本携带");
+    PLUGINXX_UI_CHECK_EQ(item.children.size(), static_cast<std::size_t>(1), "child 一块");
+    PLUGINXX_UI_CHECK_EQ(item.children.front().text.fallback, std::string("值作用域"), "child 文本");
+
+    const Json dumped = pluginxx::ui::dumpItem(item);
+    PLUGINXX_UI_CHECK_EQ(dumped["id"].get<std::string>(), item.id, "序列化保留 id");
+    PLUGINXX_UI_CHECK(dumped["values"].is_array(), "序列化保留 values 数组");
+    const pluginxx::ui::Item again = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(again.valueScopeValuesJson, item.valueScopeValuesJson, "values 往返稳定");
+    PLUGINXX_UI_CHECK_EQ(dumped.dump(), pluginxx::ui::dumpItem(again).dump(), "整体往返稳定");
+}
+
 PLUGINXX_UI_TEST(手势与鼠标块解析与往返) {
     const pluginxx::ui::Item detector = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"GestureDetector",

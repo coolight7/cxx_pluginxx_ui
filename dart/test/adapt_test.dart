@@ -275,6 +275,7 @@ void main() {
     expect(adaptRuleOf('Image'), AdaptRule.altText);
     expect(adaptRuleOf('Block'), AdaptRule.flatten);
     expect(adaptRuleOf('ThemeScope'), AdaptRule.flatten);
+    expect(adaptRuleOf('ValueScope'), AdaptRule.flatten);
     expect(adaptRuleOf('Text'), AdaptRule.terminal);
     expect(kAdaptRules.length, kBlockTable.length);
   });
@@ -294,5 +295,23 @@ void main() {
     expect(out.length, 1);
     expect(out[0].kind, 'Text');
     expect(out[0].text.fallback, '还在');
+  });
+
+  test('不支持 ValueScope 时只展开内容（值不生效）', () {
+    final PluginCapabilities caps = capsWithout(<String>['ValueScope']);
+    final List<ItemData> items = parseBlocks(<Object?>[
+      <String, Object?>{
+        'kind': 'ValueScope',
+        'id': 'panel',
+        'values': <Object?>[
+          <String, Object?>{'id': 'count', 'value': 0},
+        ],
+        'child': <String, Object?>{'kind': 'Text', 'text': '值作用域'},
+      },
+    ]);
+    final List<ItemData> out = adaptBlocks(items, caps);
+    expect(out.length, 1);
+    expect(out[0].kind, 'Text');
+    expect(out[0].text.fallback, '值作用域');
   });
 }

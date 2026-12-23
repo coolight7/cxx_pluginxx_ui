@@ -565,6 +565,11 @@ class ItemData {
   /// 解析与序列化都原样往返，库不解释内容。
   Object? themeData;
 
+  /// `ValueScope.values`：条目数组的原始 JSON（每项 `{ id, value, final? }`）
+  ///
+  /// 含义由客户端解释（可写值的状态与写入动作都在客户端），解析与序列化都原样往返。
+  Object? valueScopeValues;
+
   // ---- 按钮 / 图标 ----
   TextValue label = TextValue.empty;
   String variant = '';
@@ -1020,6 +1025,7 @@ class ItemData {
     ..margin = margin
     ..children = children
     ..themeData = themeData
+    ..valueScopeValues = valueScopeValues
     ..label = label
     ..variant = variant
     ..icon = icon
