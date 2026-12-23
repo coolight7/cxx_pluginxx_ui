@@ -15,6 +15,26 @@ namespace {
 
 using utilxx_base::Json;
 
+/// 变量名：字母或下划线开头，后面是字母、数字或下划线
+bool isParamName(const std::string_view name) {
+    if (name.empty()) {
+        return false;
+    }
+    const auto isAlpha = [](const char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    };
+    if (!isAlpha(name[0])) {
+        return false;
+    }
+    for (std::size_t i = 1; i < name.size(); ++i) {
+        const char c = name[i];
+        if (!isAlpha(c) && !(c >= '0' && c <= '9')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// 值是否存在（null 与空字符串视为"没有给"）
 bool present(const Json& value) {
     if (value.is_null()) {
@@ -111,7 +131,7 @@ Json pickVariant(const Json& kitDef, const Capabilities* env) {
 
 Json expandNode(const Json& node, const Json& values, const Capabilities* env);
 
-/// `$map`：把列表参数逐项展开（当前项以 `$item` 提供给 wrap 模板）
+/// `$map`：把列表参数逐项展开（当前项默认以 `$item` 提供给 wrap 模板）
 Json expandMap(const Json& node, const Json& values, const Capabilities* env) {
     Json out = Json::array();
     if (!node.is_object() || !node.contains("$map")) {
@@ -126,12 +146,20 @@ Json expandMap(const Json& node, const Json& values, const Capabilities* env) {
     if (param.empty() || !values.contains(param) || !values[param].is_array()) {
         return out;
     }
+    // 当前项默认叫 item；节点写 item 可以换名，嵌套时外层项仍然能读到
+    std::string_view itemKey = "item";
+    if (node.contains("item") && node["item"].is_string()) {
+        const std::string_view named = node["item"].get_string_view();
+        if (isParamName(named)) {
+            itemKey = named;
+        }
+    }
     for (const Json& element : values[param]) {
         Json scope = Json::object();
         for (const auto& kv : values.items()) {
             scope[std::string(kv.first)] = kv.second;
         }
-        scope["item"] = element;
+        scope[std::string(itemKey)] = element;
         const Json expanded = expandNode(node["wrap"], scope, env);
         if (!expanded.is_null()) {
             out.push_back(expanded);
@@ -145,6 +173,10 @@ Json expandNode(const Json& node, const Json& values, const Capabilities* env) {
         const std::string_view text = node.get_string_view();
         if (text.size() > 1 && text[0] == '$' && text.find('{') == std::string_view::npos) {
             const std::string_view name = text.substr(1);
+            // 只有合法变量名才算引用；`$100` 这类当成普通文本
+            if (!isParamName(name)) {
+                return node;
+            }
             return values.contains(name) ? values[name] : Json();
         }
         if (text.find("${") != std::string_view::npos) {

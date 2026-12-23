@@ -2,6 +2,7 @@
 #include "pluginxx/ui/gen/blocks.g.h"
 #include "pluginxx/ui/gen/kit.g.h"
 
+#include "pluginxx/ui/kit_runtime.h"
 #include "pluginxx/ui/parse.h"
 #include "test_framework.h"
 
@@ -202,4 +203,86 @@ PLUGINXX_UI_TEST(kit_组件表与定义一致) {
   // 客户端专属块不在基础表里：它们由客户端自己的定义提供
   PLUGINXX_UI_CHECK(!pluginxx::ui::isKnownBlock("demo.Panel"),
                     "客户端专属块不在基础表里");
+}
+
+PLUGINXX_UI_TEST(kit_嵌套映射换名后能读到外层项) {
+  const Json tmpl = Json::parse(R"({
+    "kind": "Column",
+    "children": {
+      "$map": "rows",
+      "item": "row",
+      "wrap": {
+        "kind": "Column",
+        "children": {
+          "$map": "cells",
+          "item": "cell",
+          "wrap": {"kind": "Text", "text": "${row}-${cell}"}
+        }
+      }
+    }
+  })");
+  const Json values = Json::parse(R"({"rows": ["A", "B"], "cells": [1, 2]})");
+  const Json out = pluginxx::ui::detail::expandKitTemplate(tmpl, values, nullptr);
+  const auto text = [](const Json &item) {
+    return item["children"][0]["text"].is_string()
+               ? std::string(item["children"][0]["text"].get_string_view())
+               : std::string();
+  };
+  const Json &rows = out["children"];
+  PLUGINXX_UI_CHECK_EQ(rows.size(), static_cast<std::size_t>(2), "两行");
+  PLUGINXX_UI_CHECK_EQ(text(rows[0]), std::string("A-1"), "第一行第一项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[0]["children"][1]["text"].get_string_view()),
+                       std::string("A-2"), "第一行第二项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[1]["children"][0]["text"].get_string_view()),
+                       std::string("B-1"), "第二行第一项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[1]["children"][1]["text"].get_string_view()),
+                       std::string("B-2"), "第二行第二项");
+}
+
+PLUGINXX_UI_TEST(kit_嵌套映射可以逐项遍历外层项) {
+  const Json tmpl = Json::parse(R"({
+    "kind": "Column",
+    "children": {
+      "$map": "rows",
+      "item": "row",
+      "wrap": {
+        "kind": "Column",
+        "children": {
+          "$map": "row",
+          "item": "cell",
+          "wrap": {"kind": "Text", "text": "$cell"}
+        }
+      }
+    }
+  })");
+  const Json values = Json::parse(R"({"rows": [["a", "b"], ["c"]]})");
+  const Json out = pluginxx::ui::detail::expandKitTemplate(tmpl, values, nullptr);
+  const Json &rows = out["children"];
+  PLUGINXX_UI_CHECK_EQ(rows.size(), static_cast<std::size_t>(2), "两行");
+  PLUGINXX_UI_CHECK_EQ(rows[0]["children"].size(), static_cast<std::size_t>(2), "第一行两项");
+  PLUGINXX_UI_CHECK_EQ(rows[1]["children"].size(), static_cast<std::size_t>(1), "第二行一项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[0]["children"][0]["text"].get_string_view()),
+                       std::string("a"), "第一项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[0]["children"][1]["text"].get_string_view()),
+                       std::string("b"), "第二项");
+  PLUGINXX_UI_CHECK_EQ(std::string(rows[1]["children"][0]["text"].get_string_view()),
+                       std::string("c"), "第三项");
+}
+
+PLUGINXX_UI_TEST(kit_美元开头的非变量名按普通文本保留) {
+  const Json tmpl = Json::parse(R"({"kind": "Column", "children": [
+    {"kind": "Text", "text": "$100"},
+    {"kind": "Text", "text": "$ 5"},
+    {"kind": "Text", "text": "$left"}
+  ]})");
+  const Json values = Json::parse(R"({"left": "左"})");
+  const Json out = pluginxx::ui::detail::expandKitTemplate(tmpl, values, nullptr);
+  const Json &items = out["children"];
+  PLUGINXX_UI_CHECK_EQ(items.size(), static_cast<std::size_t>(3), "三项");
+  PLUGINXX_UI_CHECK_EQ(std::string(items[0]["text"].get_string_view()),
+                       std::string("$100"), "数字开头保留");
+  PLUGINXX_UI_CHECK_EQ(std::string(items[1]["text"].get_string_view()),
+                       std::string("$ 5"), "带空格保留");
+  PLUGINXX_UI_CHECK_EQ(std::string(items[2]["text"].get_string_view()),
+                       std::string("左"), "合法变量名照常替换");
 }

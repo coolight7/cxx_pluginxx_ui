@@ -7,7 +7,7 @@
 // | `"$name"` | 整值替换：字段/元素换成该参数的值（缺省或空 → 字段省略、元素跳过） |
 // | `"${name}"` | 字符串插值：把参数值拼进字面文本 |
 // | `{"$require": "name", …}` | 该参数缺省或为空时整个节点跳过 |
-// | `{"$map": "name", "wrap": {…"$item"…}}` | 把列表参数逐项展开（`$item` 是当前项） |
+// | `{"$map": "name", "item": "var", "wrap": {…"$var"…}}` | 把列表参数逐项展开（`item` 缺省用 `item`；换名后嵌套时外层项仍然能读到） |
 import 'capabilities.dart';
 import 'model.dart';
 
@@ -59,7 +59,12 @@ class KitRuntime {
   ) {
     if (node is String) {
       if (node.length > 1 && node.startsWith(r'$') && !node.contains('{')) {
-        return values[node.substring(1)];
+        final String name = node.substring(1);
+        // 只有合法变量名才算引用；`$100` 这类当成普通文本
+        if (!_isParamName(name)) {
+          return node;
+        }
+        return values[name];
       }
       return node.contains(r'${') ? interpolate(node, values) : node;
     }
@@ -120,8 +125,11 @@ class KitRuntime {
     if (list is! List) {
       return out;
     }
+    // 当前项默认叫 item；节点写 item 可以换名，嵌套时外层项仍然能读到
+    final Object? named = map['item'];
+    final String itemKey = named is String && _isParamName(named) ? named : 'item';
     for (final Object? element in list) {
-      final Map<String, Object?> scope = Map<String, Object?>.of(values)..['item'] = element;
+      final Map<String, Object?> scope = Map<String, Object?>.of(values)..[itemKey] = element;
       final Object? expanded = expandNode(map['wrap'], scope, env);
       if (null != expanded) {
         out.add(expanded);
@@ -129,6 +137,10 @@ class KitRuntime {
     }
     return out;
   }
+
+  /// 变量名：字母或下划线开头，后面是字母、数字或下划线
+  static bool _isParamName(String name) =>
+      RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name);
 
   /// 变体选择：第一个 `requires` 全部被 env 支持的变体生效；
   /// env 为空时用第一个变体

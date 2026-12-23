@@ -123,6 +123,9 @@ String _pascal(String value) =>
 String _num(num value) =>
     value == value.roundToDouble() ? value.toInt().toString() : value.toString();
 
+/// 模板里变量名的写法：字母或下划线开头，后面是字母、数字或下划线
+bool _isParamName(String name) => RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(name);
+
 /// 字段/参数类型：基本类型或 `enum:<枚举名>`
 bool _isKnownType(String type) => _fieldTypes.contains(type) || type.startsWith('enum:');
 
@@ -609,7 +612,19 @@ class KitDef {
       if (null == node['wrap']) {
         _fail('$name 的 \$map 缺少 wrap（每一项要展开成的节点）');
       }
-      _checkTemplate(node['wrap'], name, <String>{...params, 'item'}, depth + 1);
+      // 当前项默认叫 `item`；写 `item` 可以换名，嵌套映射据此保留外层项
+      String itemName = 'item';
+      if (node.containsKey('item')) {
+        final Object? named = node['item'];
+        if (named is! String || !_isParamName(named)) {
+          _fail('$name 的 \$map 的 item 必须是合法的变量名');
+        }
+        itemName = named;
+      }
+      if (params.contains(itemName)) {
+        _fail('$name 的 \$map 的 item 与已有参数或外层项重名：`$itemName`');
+      }
+      _checkTemplate(node['wrap'], name, <String>{...params, itemName}, depth + 1);
       return;
     }
     final Object? require = node[r'$require'];
@@ -662,6 +677,10 @@ class KitDef {
     }
     if (value.startsWith(r'$') && !value.contains('{')) {
       final String param = value.substring(1);
+      if (!_isParamName(param)) {
+        // 不是变量名（例如 `$100`）就按普通文本处理
+        return;
+      }
       if (!params.contains(param)) {
         _fail('$name 的模板引用了未声明的参数 `$param`');
       }
@@ -1622,20 +1641,27 @@ class Generator {
       ..writeln('  var root = global.pluginxx || (global.pluginxx = {});')
       ..writeln('  var ui = root.ui || (root.ui = {});')
       ..writeln('  var kit = ui.kit || (ui.kit = {});')
+      // 版本常量与 C++ / Dart 产物取自同一份定义（kit 定义 + ui.def.json）
+      ..writeln('  // 版本常量：由生成器从同一份定义写入（kit 定义 + ui.def.json）')
       ..writeln('  kit.kitVersion = ${kit.kitVersion};')
       ..writeln('  kit.apiVersion = ${ui.uiApiVersion};')
       ..writeln('  kit.defaultGap = ${_num(ui.defaultGap)};')
       ..writeln('  kit.cell = { width: ${_num(ui.defaultCellWidth)}, '
           'height: ${_num(ui.defaultCellHeight)} };')
       ..writeln()
-      ..writeln('  // 组件模板：变体数组 + 参数默认值')
-      ..writeln('  var TEMPLATES = ${jsonEncode(<String, Object?>{
-        for (final Map<String, Object?> c in components)
-          c['name']! as String: <String, Object?>{
-            'variants': c['variants'],
-            'params': defaultsOfComponent(c),
-          },
-      })};')
+      ..writeln('  // 组件模板：变体数组 + 参数默认值（一个组件一行）')
+      ..writeln('  var TEMPLATES = {');
+    for (int i = 0; i < components.length; i++) {
+      final Map<String, Object?> c     = components[i];
+      final Map<String, Object?> entry = <String, Object?>{
+        'variants': c['variants'],
+        'params': defaultsOfComponent(c),
+      };
+      final String suffix = i + 1 < components.length ? ',' : '';
+      out.writeln('    ${jsonEncode(c['name'])}: ${jsonEncode(entry)}$suffix');
+    }
+    out
+      ..writeln('  };')
       ..writeln()
       ..writeln(_jsExpander)
       ..writeln()
@@ -1973,7 +1999,7 @@ class Generator {
 }
 
 /// JS 展开器（三个绑定语义一致：整值替换 `$p`、字符串插值 `${p}`、
-/// 条件节点 `$require`、列表映射 `$map` / `$item`）
+/// 条件节点 `$require`、列表映射 `$map` / `$item`；`$map` 节点可写 `item` 给当前项换名）
 const String _jsExpander = r'''
   function present(v) {
     if (v === undefined || v === null) return false;
@@ -2031,20 +2057,30 @@ const String _jsExpander = r'''
     }
     var list = values[node.$map];
     if (!Array.isArray(list)) return out;
+    // 当前项默认叫 item；节点写 item 可以换名，嵌套时外层项仍然能读到
+    var itemKey = typeof node.item === 'string' && isParamName(node.item) ? node.item : 'item';
     for (var i = 0; i < list.length; i++) {
       var scope = {};
       for (var key in values) scope[key] = values[key];
-      scope.item = list[i];
+      scope[itemKey] = list[i];
       var item = expandNode(node.wrap, scope);
       if (item !== undefined) out.push(item);
     }
     return out;
   }
 
+  // 变量名：字母或下划线开头，后面是字母、数字或下划线
+  function isParamName(name) {
+    return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+  }
+
   function expandNode(node, values) {
     if (typeof node === 'string') {
       if (node.length > 1 && node.charAt(0) === '$' && node.indexOf('{') < 0) {
-        var value = values[node.substring(1)];
+        var name = node.substring(1);
+        // 只有合法变量名才算引用；`$100` 这类当成普通文本
+        if (!isParamName(name)) return node;
+        var value = values[name];
         return value === undefined ? null : value;
       }
       return node.indexOf('${') >= 0 ? interpolate(node, values) : node;
@@ -2083,6 +2119,7 @@ const String _jsExpander = r'''
   }
 
   kit.expand = expand;
+  kit.expandTemplate = expandNode;
 ''';
 
 void main(List<String> args) {

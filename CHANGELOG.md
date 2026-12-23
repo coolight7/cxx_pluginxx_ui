@@ -2,6 +2,10 @@
 
 ## 0.2.0（未发布）
 
+- **kit 展开器**：`$map` 节点可以写 `item` 给当前项换名（缺省用 `item`），嵌套映射因此仍能
+  读到外层项，也能直接逐项遍历外层项；`$` 开头但不是合法变量名的文本（如 `$100`）按普通
+  文本原样保留；JS 产物模板按组件分行输出，并补上 `kit.expandTemplate`（与 C++
+  `expandKitTemplate`、Dart `KitRuntime.expandNode` 一致）。
 - **文档按挂载点句柄各算一份**：同一插槽可以有多个挂载点、作用域各不相同；以前每份内容只有
   一份文档（按最后激活的挂载点求值）：
   - `ContentRuntime::render(entry, handle)` 的记忆化按 (内容全名, 句柄) 存，

@@ -90,6 +90,65 @@ const card = kit.card({ title: 'T', child: { kind: 'Text', text: 'x' } });
 check(card.kind === 'Block', 'card 是内容块');
 check(card.child.kind === 'Text', 'card 的子块放在 child');
 
+// ---- 展开器：嵌套映射换名后能读到外层项 ----
+const nested = kit.expandTemplate({
+  kind: 'Column',
+  children: {
+    $map: 'rows',
+    item: 'row',
+    wrap: {
+      kind: 'Column',
+      children: {
+        $map: 'cells',
+        item: 'cell',
+        wrap: { kind: 'Text', text: '${row}-${cell}' },
+      },
+    },
+  },
+}, { rows: ['A', 'B'], cells: [1, 2] });
+check(nested.children.length === 2, '嵌套映射两行');
+check(nested.children[0].children.length === 2, '第一行两项');
+check(nested.children[0].children[0].text === 'A-1', '第一行第一项');
+check(nested.children[0].children[1].text === 'A-2', '第一行第二项');
+check(nested.children[1].children[0].text === 'B-1', '第二行第一项');
+check(nested.children[1].children[1].text === 'B-2', '第二行第二项');
+
+// ---- 展开器：内层映射可以逐项遍历外层项 ----
+const nestedList = kit.expandTemplate({
+  kind: 'Column',
+  children: {
+    $map: 'rows',
+    item: 'row',
+    wrap: {
+      kind: 'Column',
+      children: {
+        $map: 'row',
+        item: 'cell',
+        wrap: { kind: 'Text', text: '$cell' },
+      },
+    },
+  },
+}, { rows: [['a', 'b'], ['c']] });
+check(nestedList.children.length === 2, '外层两项');
+check(nestedList.children[0].children.length === 2, '第一项两项');
+check(nestedList.children[1].children.length === 1, '第二项一项');
+check(nestedList.children[0].children[0].text === 'a', '第一项第一子项');
+check(nestedList.children[0].children[1].text === 'b', '第一项第二子项');
+check(nestedList.children[1].children[0].text === 'c', '第二项第一子项');
+
+// ---- 展开器：不是变量名的美元文本原样保留 ----
+const literals = kit.expandTemplate({
+  kind: 'Column',
+  children: [
+    { kind: 'Text', text: '$100' },
+    { kind: 'Text', text: '$ 5' },
+    { kind: 'Text', text: '$left' },
+  ],
+}, { left: '左' });
+check(literals.children[0].text === '$100', '$100 保留');
+check(literals.children[1].text === '$ 5', '$ 5 保留');
+check(literals.children[2].text === '左', '合法变量名照常替换');
+
 if (failures > 0) {
   console.error('kit JS 自检失败：' + failures + ' 条');
   process.exit(1);
