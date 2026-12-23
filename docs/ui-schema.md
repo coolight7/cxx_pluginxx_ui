@@ -21,12 +21,12 @@
 | 数值（u） | `12`、`8.5` | 逻辑长度：GUI 1u = 1 逻辑像素；终端按 `caps.cell` 换算成列/行 |
 | percent | `{ "percent": 50 }` | 占**直接父容器**可分配空间的比例 |
 | auto | `"auto"` 或省略 | 由内容决定 |
-| 值表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧每帧求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |
+| 同步计算表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧在构建 / 每帧同步求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |
 
 相对关系用节点表达：`Expanded{flex}` / `Spacer{flex}` / `Row.main` / `Align`。
 数值不允许为负（解析时负数按 0 处理并记一条日志）。
 
-尺寸字段（以及 `Progress.value`）除了字面量还能写**值表达式**：一个带 `kind` 的对象，GUI 用与着色器参数同一套引擎求值（来源、过渡、动画、组合都在一份声明里，见 `plugin-shader-bundle.md` §7）。求值结果按 u 解释；写 `unit: "percent"` 就是"父容器比例"。
+尺寸字段（以及 `Progress.value`）除了字面量还能写**同步计算表达式**（值表达式：一个带 `kind` 的对象）：GUI 用与着色器参数同一套引擎在构建或每一帧同步求值（来源、过渡、动画、组合都在一份声明里，见 `plugin-shader-bundle.md` §7）。求值结果按 u 解释；写 `unit: "percent"` 就是"父容器比例"。
 
 复数字段用 `Edges`：`12` / `{ "horizontal": 20, "vertical": 8 }` / `{ "left": 20, "top": 8 }`。
 
@@ -37,15 +37,15 @@
 字符串，或 `{ "key": "i18n.key", "fallback": "缺键时的文本", "args": { "n": 3 } }`。
 客户端优先按 `key` 取自己的语言表，取不到用 `fallback`；`args` 用于 `{n}` 这类命名占位替换。
 
-## 值位置：字面量 / 变量 / 插值 / 表达式
+## 值位置：字面量 / 变量 / 插值 / 计算表达式
 
-尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、着色器参数这类"值位置"接受**四种写法**：
+尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、着色器参数这类"值位置"接受**四种写法**；属性上还可以写 `{"$bind": …}`（第五种，异步计算表达式，见下一节）：
 
 ```jsonc
 12                                       // 1. 字面量
 { "var": "demo.song.name" }            // 2. 变量绑定（渲染前算一次）
 "当前歌曲 {demo.song.name}"             // 3. 字符串插值（渲染前算一次）
-{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 值表达式（可能每帧算）
+{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 同步计算表达式（构建 / 每帧求值）
 ```
 
 | 写法 | 什么时候算 | 说明 |
@@ -53,20 +53,26 @@
 | 字面量 | —— | 原值 |
 | `{"var": id, "default"?, "unit"?}` | 每次构建前 | 取不到值时用 `default`，没有 `default` 就按"这个键没写"处理；`unit: "percent"` 把数字变成 `{"percent": n}` |
 | 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\{` → 字面量 `{`，`\\` → 字面量 `\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |
-| `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |
+| `{"kind": …}`（同步计算表达式） | 构建 / 每帧 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |
+| `{"$bind": …}`（异步计算表达式） | 内容刷新时（解析前） | 结果写回属性，随新内容异步推到界面；见下一节 |
+
+**"异步 / 同步"说的是界面拿到结果的时机，不是表达式能做异步操作**：两种都是纯计算，
+不能发请求，也没有 Promise 或 `await`。同步计算表达式由客户端渲染层在本次构建或每一帧当场求值；
+异步计算表达式由插件框架在内容生成 / 刷新时算好，随新内容推到界面。
 
 手写这几种写法容易写错键名，用 `build::valueVar` / `valueText` / `valueBind` / `valueNode`
 （Dart：`valueVar` / `valueText` / `valueBind` / `valueNode`）生成。
 
 模型里的 `TextValue` 带一个 `rawJson`：kit 里传给 `text` 的值对象（`{"var": …}` / `{"kind": …}`）
-原样保存并在序列化时写回，主程序求值时再换（`$bind` 由属性绑定单独记录）。
+原样保存并在序列化时写回，主程序求值时再换（`$bind` 由异步计算表达式单独记录）。
 
 变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `inputs`）才会被订阅，也只有它们进 `context`。
 
-### 属性表达式（`$bind`）
+### 异步计算表达式（`$bind`，旧称属性表达式）
 
 第五种写法写在**属性上**：`$bind` 求值一次，结果写回该属性（可以是数字 / 文本 / 布尔 /
 数组 / 对象）。它与上面四种不重叠：那四种是值位置本身，`$bind` 是“这个属性由表达式算”。
+插件框架在内容刷新时求值，结果随新内容异步推到界面；它不支持 Promise / `await`，只能读变量与作用域。
 
 ```jsonc
 { "text": { "$bind": "song.name + \" - \" + song.artist" } }
@@ -122,9 +128,9 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `visible` | `value` | 是否渲染（字面量布尔或值表达式；求值为假时不画这一块） |
+| `visible` | `value` | 是否渲染（字面量布尔或同步计算表达式；求值为假时不画这一块） |
 | `action` | `action` | 整块可点（写法见「动作」一节） |
-`value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）**或值表达式**（`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；
+`value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）**或同步计算表达式**（值表达式：`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；
 `visible` 求值为假时这一块**不渲染**（表达式由客户端现算：客户端按自己的刷新节奏求值，就能做显隐动画）。
 
 ## 组件全集

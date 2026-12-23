@@ -139,12 +139,12 @@ for (const auto& w : report.warnings) { log(w); }
 
 ### 2.3.1 解析前先把值位置换成当前值
 
-插件给的是 JSON 描述，`{"var": …}` / 字符串插值 / `$bind` 要客户端在解析前换一次
-（写法与语法见 `docs/ui-schema.md` 的“值位置”与“属性表达式”）：
+插件给的是 JSON 描述，`{"var": …}` / 字符串插值 / 异步计算表达式 `$bind` 要客户端在解析前换一次
+（写法与语法见 `docs/ui-schema.md` 的“值位置”与“异步计算表达式”）：
 
 | 步骤 | C++ | Dart |
 |---|---|---|
-| 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
+| 1. `$bind` 求值（异步计算表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
 | 2. `{"var": …}` 与 `{id}` 插值 | `applyValues(raw, context, table, report)` | `bindVariables(raw, values)` |
 | 两步合起来 | `applyValues` / `applyDocumentValues(raw, context, table, report)` | `applyValues` / `applyDocumentValues(raw, values, broadcasts: …)` |
 | 3. 解析 | `parseDocument` | `parseDocument` |

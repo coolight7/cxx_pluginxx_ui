@@ -325,7 +325,7 @@ class UiDef {
   static String commonFieldNote(String name) {
     switch (name) {
       case 'visible':
-        return '是否渲染（字面量布尔或值表达式；求值为假时不画这一块）';
+        return '是否渲染（字面量布尔或同步计算表达式；求值为假时不画这一块）';
       case 'action':
         return '整块可点（写法见「动作」一节）';
       default:
@@ -1689,13 +1689,13 @@ class Generator {
       ..writeln('| 数值（u） | `12`、`8.5` | 逻辑长度：GUI 1u = 1 逻辑像素；终端按 `caps.cell` 换算成列/行 |')
       ..writeln('| percent | `{ "percent": 50 }` | 占**直接父容器**可分配空间的比例 |')
       ..writeln('| auto | `"auto"` 或省略 | 由内容决定 |')
-      ..writeln('| 值表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧每帧求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |')
+      ..writeln('| 同步计算表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧在构建 / 每帧同步求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |')
       ..writeln()
       ..writeln('相对关系用节点表达：`Expanded{flex}` / `Spacer{flex}` / `Row.main` / `Align`。')
       ..writeln('数值不允许为负（解析时负数按 0 处理并记一条日志）。')
       ..writeln()
-      ..writeln('尺寸字段（以及 `Progress.value`）除了字面量还能写**值表达式**：'
-          '一个带 `kind` 的对象，GUI 用与着色器参数同一套引擎求值'
+      ..writeln('尺寸字段（以及 `Progress.value`）除了字面量还能写**同步计算表达式**（值表达式：'
+          '一个带 `kind` 的对象）：GUI 用与着色器参数同一套引擎在构建或每一帧同步求值'
           '（来源、过渡、动画、组合都在一份声明里，见 `plugin-shader-bundle.md` §7）。'
           '求值结果按 u 解释；写 `unit: "percent"` 就是"父容器比例"。')
       ..writeln()
@@ -1709,16 +1709,16 @@ class Generator {
       ..writeln('字符串，或 `{ "key": "i18n.key", "fallback": "缺键时的文本", "args": { "n": 3 } }`。')
       ..writeln('客户端优先按 `key` 取自己的语言表，取不到用 `fallback`；`args` 用于 `{n}` 这类命名占位替换。')
       ..writeln()
-      ..writeln('## 值位置：字面量 / 变量 / 插值 / 表达式')
+      ..writeln('## 值位置：字面量 / 变量 / 插值 / 计算表达式')
       ..writeln()
       ..writeln('尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、'
-          '着色器参数这类"值位置"接受**四种写法**：')
+          '着色器参数这类"值位置"接受**四种写法**；属性上还可以写 `{"\$bind": …}`（异步计算表达式）：')
       ..writeln()
       ..writeln('```jsonc')
       ..writeln('12                                       // 1. 字面量')
       ..writeln('{ "var": "demo.song.name" }            // 2. 变量绑定（渲染前算一次）')
       ..writeln('"当前歌曲 {demo.song.name}"             // 3. 字符串插值（渲染前算一次）')
-      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 值表达式（可能每帧算）')
+      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 同步计算表达式（构建 / 每帧求值）')
       ..writeln('```')
       ..writeln()
       ..writeln('| 写法 | 什么时候算 | 说明 |')
@@ -1726,7 +1726,12 @@ class Generator {
       ..writeln('| 字面量 | —— | 原值 |')
       ..writeln('| `{"var": id, "default"?, "unit"?}` | 每次构建前 | 取不到值时用 `default`，没有 `default` 就按"这个键没写"处理；`unit: "percent"` 把数字变成 `{"percent": n}` |')
       ..writeln('| 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\\{` → 字面量 `{`，`\\\\` → 字面量 `\\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |')
-      ..writeln('| `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
+      ..writeln('| `{"kind": …}`（同步计算表达式） | 构建 / 每帧 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
+      ..writeln('| `{"\$bind": …}`（异步计算表达式） | 内容刷新时（解析前） | 结果写回属性，随新内容异步推到界面；见 `docs/ui-schema.md` 的「异步计算表达式」 |')
+      ..writeln()
+      ..writeln('**"异步 / 同步"说的是界面拿到结果的时机，不是表达式能做异步操作**：两种都是纯计算，'
+          '没有 Promise 或 `await`；同步计算表达式由客户端渲染层在本次构建或每一帧当场求值，'
+          '异步计算表达式由插件框架在内容生成 / 刷新时算好、随新内容推到界面。')
       ..writeln()
       ..writeln('变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、'
           '`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，'
@@ -1767,7 +1772,7 @@ class Generator {
       )
       ..writeln()
       ..writeln('`value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）'
-          '**或值表达式**（`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；')
+          '**或同步计算表达式**（值表达式：`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；')
       ..writeln('`visible` 求值为假时这一块**不渲染**（表达式由客户端现算：客户端按自己的刷新节奏求值，'
           '就能做显隐动画）。')
       ..writeln()
