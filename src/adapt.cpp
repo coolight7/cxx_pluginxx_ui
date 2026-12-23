@@ -90,25 +90,33 @@ const std::vector<Item>& flattenChildrenOf(const Item& item) {
     return item.children;
 }
 
-/// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
-///
-/// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
-/// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
+/// 枚举节点上 `children` 之外的块容器
+/// - 客户端块的字段容器、列表项的 `custom`、列表块的头/尾/工具条
+/// - 新增这类字段只改这里; 渲染层不再自己补一次适配
+/// - 它们都是块 (不是列表数据), 所以同样要过适配: 不支持的组件在那里也要按规则
+///   降级, 否则只会在客户端里静默消失, 也不会出现在 `AdaptReport` 里
+template<typename Fn>
+void forEachNestedBlockVector(Item& node, Fn&& fn) {
+    for (auto& entry : node.client) {
+        if (entry.second.type == ClientFieldType::Blocks) {
+            fn(entry.second.blocks);
+        }
+    }
+    for (ListItem& listItem : node.items) {
+        fn(listItem.custom);
+    }
+    fn(node.headerBlocks);
+    fn(node.footerBlocks);
+    fn(node.toolbar);
+}
+
 void adaptNestedBlocks(Item& node, const Capabilities& caps, AdaptReport* report, const int depth) {
     auto adaptAll = [&](std::vector<Item>& blocks) {
         if (!blocks.empty()) {
             blocks = adaptList(blocks, caps, report, depth);
         }
     };
-    // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
-    for (auto& entry : node.client) {
-        if (entry.second.type == ClientFieldType::Blocks) {
-            adaptAll(entry.second.blocks);
-        }
-    }
-    for (ListItem& listItem : node.items) {
-        adaptAll(listItem.custom);
-    }
+    forEachNestedBlockVector(node, adaptAll);
 }
 
 std::vector<Item> adaptItemImpl(const Item& item, const Capabilities& caps, AdaptReport* report,
