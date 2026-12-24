@@ -304,7 +304,14 @@ public:
         std::vector<std::string> ids; ///< 只关心这几个内容全名（空 = 全部）
     };
 
-    explicit ContentRuntime(Options options = {});
+    /// 用默认设置创建一个内容运行时
+    ///
+    /// 不写成 `Options options = {}`：默认参数要用到 [Options] 的默认成员初始值，而 clang
+    /// 不允许在类定义里（成员函数体之外）使用它，Android 上会直接编译失败。
+    ContentRuntime();
+
+    /// 用给定设置创建一个内容运行时
+    explicit ContentRuntime(Options options);
 
     ~ContentRuntime();
 
