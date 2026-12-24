@@ -304,7 +304,11 @@ public:
         std::vector<std::string> ids; ///< 只关心这几个内容全名（空 = 全部）
     };
 
-    explicit ContentRuntime(Options options = {});
+    explicit ContentRuntime(Options options);
+    /// 默认选项构造。
+    /// 不写成 `Options options = {}` 默认实参：GCC 16 在类内求值嵌套结构体 Options
+    /// 的默认成员初始化器会报 "required before the end of its enclosing class"。
+    ContentRuntime() : ContentRuntime(Options{}) {}
 
     ~ContentRuntime();
 
