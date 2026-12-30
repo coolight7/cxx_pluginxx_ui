@@ -51,13 +51,13 @@ struct ResolveReport {
 };
 
 /// 递归求值一个块（返回写回后的副本；原对象不变）
-Item resolveItem(const Item& item, const BindEnv& env, ResolveReport* report);
+ItemPtr resolveItem(const Item& item, const BindEnv& env, ResolveReport* report);
 
 /// 求值一组块
-std::vector<Item> resolveItems(
-    const std::vector<Item>& items,
-    const BindEnv&           env,
-    ResolveReport*           report
+std::vector<ItemPtr> resolveItems(
+    const std::vector<ItemPtr>& items,
+    const BindEnv&              env,
+    ResolveReport*              report
 );
 
 /// 文档（标题 + 块）
@@ -90,7 +90,7 @@ BroadcastTable mergeBroadcasts(const BroadcastTable& inherited, const BroadcastT
 BindTopics collectBindTopics(const Document& doc, const BroadcastTable& inherited = {});
 
 /// 一组块的绑定依赖（块的广播表另行给出）
-BindTopics collectBindTopics(const std::vector<Item>& blocks, const BroadcastTable& broadcasts);
+BindTopics collectBindTopics(const std::vector<ItemPtr>& blocks, const BroadcastTable& broadcasts);
 
 } // namespace ui
 } // namespace pluginxx

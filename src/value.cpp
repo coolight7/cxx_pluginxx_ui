@@ -1,6 +1,7 @@
 #include "pluginxx/ui/value.h"
 
 #include "pluginxx/ui/client.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/resolve.h"
 #include "pluginxx/ui/value_node.h"
 
@@ -787,17 +788,17 @@ bool hasPerFrameValues(const Item& item) {
     if (!item.valueNodes.empty()) {
         return true;
     }
-    for (const Item& child : item.children) {
-        if (hasPerFrameValues(child)) {
+    for (const ItemPtr& child : item.children) {
+        if (hasPerFrameValues(*child)) {
             return true;
         }
     }
     return false;
 }
 
-bool hasPerFrameValues(const std::vector<Item>& items) {
-    for (const Item& item : items) {
-        if (hasPerFrameValues(item)) {
+bool hasPerFrameValues(const std::vector<ItemPtr>& items) {
+    for (const ItemPtr& item : items) {
+        if (hasPerFrameValues(*item)) {
             return true;
         }
     }
@@ -962,59 +963,26 @@ bool itemRunsAnimation(const Item& item) {
     if (!item.valueNodes.empty()) {
         return true; // 每帧值（tween / lfo / smooth…）
     }
-    if (item.kind == "Spinner" && item.active) {
+    if (const auto* spinner = as<SpinnerItem>(item); spinner != nullptr && spinner->active) {
         return true;
     }
-    if (item.kind == "Collapse" && item.loading) {
+    if (const auto* collapse = as<CollapseItem>(item); collapse != nullptr && collapse->loading) {
         return true;
     }
-    for (const Item& child : item.children) {
-        if (itemRunsAnimation(child)) {
-            return true;
+    // 子块：自己持有的全部子块数组（含列表项自定义内容与客户端块的块字段）
+    bool runs = false;
+    forEachChildBlocks(item, [&runs](const std::vector<ItemPtr>& blocks) {
+        if (runs) {
+            return;
         }
-    }
-    for (const Item& child : item.headerBlocks) {
-        if (itemRunsAnimation(child)) {
-            return true;
-        }
-    }
-    for (const Item& child : item.footerBlocks) {
-        if (itemRunsAnimation(child)) {
-            return true;
-        }
-    }
-    for (const Item& child : item.toolbar) {
-        if (itemRunsAnimation(child)) {
-            return true;
-        }
-    }
-    for (const Item& child : item.slotFallback) {
-        if (itemRunsAnimation(child)) {
-            return true;
-        }
-    }
-    for (const auto& listItem : item.items) {
-        for (const Item& child : listItem.custom) {
-            if (itemRunsAnimation(child)) {
-                return true;
+        for (const ItemPtr& child : blocks) {
+            if (itemRunsAnimation(*child)) {
+                runs = true;
+                return;
             }
         }
-    }
-    for (const auto& entry : item.client) {
-        for (const Item& child : entry.second.blocks) {
-            if (itemRunsAnimation(child)) {
-                return true;
-            }
-        }
-        for (const auto& listItem : entry.second.listItems) {
-            for (const Item& child : listItem.custom) {
-                if (itemRunsAnimation(child)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    });
+    return runs;
 }
 
 } // namespace
@@ -1079,8 +1047,8 @@ bool runsAnimation(const utilxx_base::Json& node) {
 }
 
 bool runsAnimation(const Document& document) {
-    for (const Item& block : document.blocks) {
-        if (itemRunsAnimation(block)) {
+    for (const ItemPtr& block : document.blocks) {
+        if (itemRunsAnimation(*block)) {
             return true;
         }
     }

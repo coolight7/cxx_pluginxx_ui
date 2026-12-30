@@ -42,14 +42,14 @@ PLUGINXX_UI_API Document parseDocument(
 );
 
 /// 解析块数组（也接受 `{"blocks":[…]}` 包装）
-PLUGINXX_UI_API std::vector<Item> parseBlocks(
+PLUGINXX_UI_API std::vector<ItemPtr> parseBlocks(
     const utilxx_base::Json& json,
     const Limits&             limits = {},
     ParseReport*              report = nullptr
 );
 
 /// 解析单个块
-PLUGINXX_UI_API Item parseBlock(
+PLUGINXX_UI_API ItemPtr parseBlock(
     const utilxx_base::Json& json,
     const Limits&             limits = {},
     ParseReport*              report = nullptr
@@ -64,7 +64,7 @@ PLUGINXX_UI_API Action parseAction(const utilxx_base::Json& json);
 /// 规范模型 → JSON（字段取缺省值时不输出；用于往返测试与日志）
 PLUGINXX_UI_API utilxx_base::Json dumpDocument(const Document& doc);
 PLUGINXX_UI_API utilxx_base::Json dumpItem(const Item& item);
-PLUGINXX_UI_API utilxx_base::Json dumpBlocks(const std::vector<Item>& items);
+PLUGINXX_UI_API utilxx_base::Json dumpBlocks(const std::vector<ItemPtr>& items);
 
 /// 动作 → JSON（空动作输出 null；用于往返测试与日志）
 PLUGINXX_UI_API utilxx_base::Json dumpAction(const Action& action);

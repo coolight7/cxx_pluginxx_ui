@@ -29,7 +29,7 @@ struct LintNote {
 
 /// 按客户端能力检查一组块
 PLUGINXX_UI_API std::vector<LintNote>
-    lintWithCaps(const std::vector<Item>& items, const Capabilities& caps);
+    lintWithCaps(const std::vector<ItemPtr>& items, const Capabilities& caps);
 
 /// 检查单块（`path` 是它的位置描述）
 PLUGINXX_UI_API std::vector<LintNote>

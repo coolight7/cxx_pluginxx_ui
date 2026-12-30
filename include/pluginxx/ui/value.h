@@ -265,7 +265,7 @@ PLUGINXX_UI_API utilxx_base::Json dataOf(const utilxx_base::Json& payload);
 PLUGINXX_UI_API bool hasPerFrameValues(const Item& item);
 
 /// 一组块里有没有每帧值
-PLUGINXX_UI_API bool hasPerFrameValues(const std::vector<Item>& items);
+PLUGINXX_UI_API bool hasPerFrameValues(const std::vector<ItemPtr>& items);
 
 // ===== 随时间变化的内容 =====
 

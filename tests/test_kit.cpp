@@ -2,6 +2,7 @@
 #include "pluginxx/ui/gen/blocks.g.h"
 #include "pluginxx/ui/gen/kit.g.h"
 
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/parse.h"
 #include "test_framework.h"
 
@@ -13,6 +14,7 @@
 
 using pluginxx::ui::Capabilities;
 using pluginxx::ui::Item;
+using pluginxx::ui::ItemPtr;
 using utilxx_base::Json;
 
 namespace {
@@ -37,37 +39,60 @@ Capabilities capsWithout(const std::vector<std::string> &remove) {
   return caps;
 }
 
+std::string kindOf(const Item &item) {
+  return std::string(item.kindName());
+}
+
+/// 第 index 个子块的文本（没有文本字段返回空）
+std::string textAt(const Item &item, const std::size_t index) {
+  const pluginxx::ui::TextValue *text =
+      pluginxx::ui::fieldText(*item.children.at(index), "text");
+  return text != nullptr ? text->resolve() : std::string();
+}
+
 } // namespace
 
 PLUGINXX_UI_TEST(kit_列表行按参数加载) {
-  const Item row =
+  const ItemPtr row =
       pluginxx::ui::kit::listRow({{"title", "切歌次数"}, {"trailing", "3"}});
-  PLUGINXX_UI_CHECK_EQ(row.kind, std::string("Block"), "外层是内容块");
-  PLUGINXX_UI_CHECK_EQ(row.variant, std::string("inset"), "内嵌样式");
-  PLUGINXX_UI_CHECK_EQ(row.children.size(), static_cast<std::size_t>(1),
+  const auto *block = pluginxx::ui::as<pluginxx::ui::BlockItem>(*row);
+  PLUGINXX_UI_CHECK(block != nullptr, "外层是内容块");
+  PLUGINXX_UI_CHECK_EQ(block->variant, std::string("inset"), "内嵌样式");
+  PLUGINXX_UI_CHECK_EQ(row->children.size(), static_cast<std::size_t>(1),
                        "一个子块");
-  const Item &line = row.children[0];
-  PLUGINXX_UI_CHECK_EQ(line.kind, std::string("Row"), "行");
-  PLUGINXX_UI_CHECK_EQ(line.cross, std::string("center"), "垂直居中");
+  const Item &line = *row->children[0];
+  PLUGINXX_UI_CHECK_EQ(kindOf(line), std::string("Row"), "行");
+  PLUGINXX_UI_CHECK_EQ(pluginxx::ui::fieldString(line, "cross") != nullptr
+                           ? *pluginxx::ui::fieldString(line, "cross")
+                           : std::string(),
+                       std::string("center"), "垂直居中");
   PLUGINXX_UI_CHECK_EQ(line.children.size(), static_cast<std::size_t>(2),
                        "左侧 + 右侧");
-  PLUGINXX_UI_CHECK_EQ(line.children[0].kind, std::string("Expanded"),
+  PLUGINXX_UI_CHECK_EQ(kindOf(*line.children[0]), std::string("Expanded"),
                        "左侧占满剩余");
-  PLUGINXX_UI_CHECK_EQ(line.children[0].children[0].children[0].text.fallback,
-                       std::string("切歌次数"), "标题文本");
-  PLUGINXX_UI_CHECK_EQ(line.children[1].text.fallback, std::string("3"),
+  // Expanded -> Column -> Text
+  const Item &column = *line.children[0]->children[0];
+  const auto *titleText =
+      pluginxx::ui::as<pluginxx::ui::TextItem>(*column.children[0]);
+  PLUGINXX_UI_CHECK(titleText != nullptr, "标题是 Text");
+  PLUGINXX_UI_CHECK_EQ(titleText->text.fallback, std::string("切歌次数"),
+                       "标题文本");
+  const auto *trailingText =
+      pluginxx::ui::as<pluginxx::ui::TextItem>(*line.children[1]);
+  PLUGINXX_UI_CHECK(trailingText != nullptr, "右侧是 Text");
+  PLUGINXX_UI_CHECK_EQ(trailingText->text.fallback, std::string("3"),
                        "右侧文本");
 }
 
 PLUGINXX_UI_TEST(kit_缺省参数让节点退掉) {
-  const Item row = pluginxx::ui::kit::listRow({{"title", "只有标题"}});
-  PLUGINXX_UI_CHECK_EQ(row.children.size(), static_cast<std::size_t>(1),
+  const ItemPtr row = pluginxx::ui::kit::listRow({{"title", "只有标题"}});
+  PLUGINXX_UI_CHECK_EQ(row->children.size(), static_cast<std::size_t>(1),
                        "一个子块");
-  const Item &line = row.children[0];
+  const Item &line = *row->children[0];
   PLUGINXX_UI_CHECK_EQ(line.children.size(), static_cast<std::size_t>(1),
                        "没有右侧文本");
-  const Item &column = line.children[0].children[0];
-  PLUGINXX_UI_CHECK_EQ(column.kind, std::string("Column"), "左列");
+  const Item &column = *line.children[0]->children[0];
+  PLUGINXX_UI_CHECK_EQ(kindOf(column), std::string("Column"), "左列");
   PLUGINXX_UI_CHECK_EQ(column.children.size(), static_cast<std::size_t>(1),
                        "没有副标题");
 }
@@ -78,59 +103,71 @@ PLUGINXX_UI_TEST(kit_列表映射生成等宽按钮) {
       {{"kind", "Button"}, {"label", "保存"}, {"action", "apply"}}));
   buttons.push_back(Json::object(
       {{"kind", "Button"}, {"label", "取消"}, {"action", "cancel"}}));
-  const Item row = pluginxx::ui::kit::actionsRow({{"buttons", buttons}});
-  PLUGINXX_UI_CHECK_EQ(row.kind, std::string("Row"), "一排");
-  PLUGINXX_UI_CHECK_EQ(row.children.size(), static_cast<std::size_t>(2),
+  const ItemPtr row = pluginxx::ui::kit::actionsRow({{"buttons", buttons}});
+  PLUGINXX_UI_CHECK_EQ(kindOf(*row), std::string("Row"), "一排");
+  PLUGINXX_UI_CHECK_EQ(row->children.size(), static_cast<std::size_t>(2),
                        "两个等份");
-  for (const Item &child : row.children) {
-    PLUGINXX_UI_CHECK_EQ(child.kind, std::string("Expanded"), "每项占一等份");
-    PLUGINXX_UI_CHECK_EQ(child.children[0].kind, std::string("Button"),
+  for (const ItemPtr &child : row->children) {
+    PLUGINXX_UI_CHECK_EQ(kindOf(*child), std::string("Expanded"), "每项占一等份");
+    PLUGINXX_UI_CHECK_EQ(kindOf(*child->children[0]), std::string("Button"),
                          "里面是按钮");
   }
-  PLUGINXX_UI_CHECK_EQ(row.children[0].children[0].label.fallback,
-                       std::string("保存"), "按钮一");
-  PLUGINXX_UI_CHECK_EQ(row.children[1].children[0].label.fallback,
-                       std::string("取消"), "按钮二");
+  const auto *first =
+      pluginxx::ui::as<pluginxx::ui::ButtonItem>(*row->children[0]->children[0]);
+  const auto *second =
+      pluginxx::ui::as<pluginxx::ui::ButtonItem>(*row->children[1]->children[0]);
+  PLUGINXX_UI_CHECK(first != nullptr && second != nullptr, "按钮是 Button 块");
+  PLUGINXX_UI_CHECK_EQ(first->label.fallback, std::string("保存"), "按钮一");
+  PLUGINXX_UI_CHECK_EQ(second->label.fallback, std::string("取消"), "按钮二");
 }
 
 PLUGINXX_UI_TEST(kit_按目标选择变体) {
   const Capabilities withIcon = Capabilities::full();
-  const Item icon =
+  const ItemPtr icon =
       pluginxx::ui::kit::icon({{"name", "play"}, {"glyph", "▶"}}, &withIcon);
-  PLUGINXX_UI_CHECK_EQ(icon.kind, std::string("Icon"), "支持 Icon 时用它");
+  PLUGINXX_UI_CHECK_EQ(kindOf(*icon), std::string("Icon"), "支持 Icon 时用它");
 
   const Capabilities noIcon = capsWithout({"Icon"});
-  const Item text =
+  const ItemPtr text =
       pluginxx::ui::kit::icon({{"name", "play"}, {"glyph", "▶"}}, &noIcon);
-  PLUGINXX_UI_CHECK_EQ(text.kind, std::string("Text"),
+  PLUGINXX_UI_CHECK_EQ(kindOf(*text), std::string("Text"),
                        "不支持 Icon 时退成文本");
-  PLUGINXX_UI_CHECK_EQ(text.text.fallback, std::string("▶"), "用 glyph");
+  const pluginxx::ui::TextValue *textValue =
+      pluginxx::ui::fieldText(*text, "text");
+  PLUGINXX_UI_CHECK(textValue != nullptr &&
+                        textValue->fallback == std::string("▶"),
+                    "用 glyph");
 
   // 目标未知（没有 env）：给中立描述，由客户端的 adapt() 决定最终形态
-  const Item neutral =
+  const ItemPtr neutral =
       pluginxx::ui::kit::icon({{"name", "play"}, {"glyph", "▶"}});
-  PLUGINXX_UI_CHECK_EQ(neutral.kind, std::string("Icon"),
+  PLUGINXX_UI_CHECK_EQ(kindOf(*neutral), std::string("Icon"),
                        "中立描述用第一个变体");
 }
 
 PLUGINXX_UI_TEST(kit_默认留白交给客户端) {
-  const Item gap = pluginxx::ui::kit::gap();
-  PLUGINXX_UI_CHECK_EQ(gap.kind, std::string("Gap"), "留白块");
-  PLUGINXX_UI_CHECK(gap.size.isAuto(), "缺省不写死尺寸（客户端用 caps.gap）");
+  const ItemPtr gap = pluginxx::ui::kit::gap();
+  PLUGINXX_UI_CHECK_EQ(kindOf(*gap), std::string("Gap"), "留白块");
+  const pluginxx::ui::SizeValue *gapSize = pluginxx::ui::fieldSize(*gap, "size");
+  PLUGINXX_UI_CHECK(gapSize != nullptr && gapSize->isAuto(),
+                    "缺省不写死尺寸（客户端用 caps.gap）");
 
-  const Item sized = pluginxx::ui::kit::gap({{"size", 24}});
-  PLUGINXX_UI_CHECK(sized.size.isValue(), "给了尺寸就用它");
-  PLUGINXX_UI_CHECK_EQ(sized.size.value, 24.0, "尺寸值");
+  const ItemPtr sized = pluginxx::ui::kit::gap({{"size", 24}});
+  const pluginxx::ui::SizeValue *sizedValue =
+      pluginxx::ui::fieldSize(*sized, "size");
+  PLUGINXX_UI_CHECK(sizedValue != nullptr && sizedValue->isValue(),
+                    "给了尺寸就用它");
+  PLUGINXX_UI_CHECK_EQ(sizedValue->value, 24.0, "尺寸值");
 }
 
 PLUGINXX_UI_TEST(kit_展开结果可以直接解析) {
-  const Item row =
+  const ItemPtr row =
       pluginxx::ui::kit::listRow({{"title", "标题"}, {"subtitle", "副标题"}});
-  const Json json = pluginxx::ui::dumpItem(row);
-  const Item again = pluginxx::ui::parseBlock(json);
-  PLUGINXX_UI_CHECK(again.known, "展开结果能重新解析");
-  PLUGINXX_UI_CHECK_EQ(again.kind, row.kind, "组件名一致");
-  PLUGINXX_UI_CHECK_EQ(again.children.size(), row.children.size(), "结构一致");
+  const Json json = pluginxx::ui::dumpItem(*row);
+  const ItemPtr again = pluginxx::ui::parseBlock(json);
+  PLUGINXX_UI_CHECK(again->isKnown(), "展开结果能重新解析");
+  PLUGINXX_UI_CHECK_EQ(kindOf(*again), kindOf(*row), "组件名一致");
+  PLUGINXX_UI_CHECK_EQ(again->children.size(), row->children.size(), "结构一致");
 }
 
 PLUGINXX_UI_TEST(kit_列表项是数据对象) {
@@ -170,15 +207,23 @@ PLUGINXX_UI_TEST(kit_列表项是数据对象) {
                                       {"items", items},
                                       {"emptyText", "空"},
                                       {"showCount", true}});
-  const Item list = pluginxx::ui::parseBlock(document);
-  PLUGINXX_UI_CHECK(list.known, "列表块可解析");
-  PLUGINXX_UI_CHECK_EQ(list.items.size(), static_cast<std::size_t>(1),
-                       "一项列表项");
-  PLUGINXX_UI_CHECK_EQ(list.items[0].title.resolve(), std::string("每周新歌"),
-                       "项标题");
-  PLUGINXX_UI_CHECK_EQ(list.emptyText.resolve(), std::string("空"),
-                       "空列表提示");
-  PLUGINXX_UI_CHECK(list.showCount, "工具条标记项数");
+  const ItemPtr list = pluginxx::ui::parseBlock(document);
+  PLUGINXX_UI_CHECK(list->isKnown(), "列表块可解析");
+  const std::vector<pluginxx::ui::ListItem> *listItems =
+      pluginxx::ui::itemListItems(*list);
+  PLUGINXX_UI_CHECK(listItems != nullptr && listItems->size() == 1,
+                    "一项列表项");
+  if (listItems != nullptr && !listItems->empty()) {
+    PLUGINXX_UI_CHECK_EQ((*listItems)[0].title.resolve(),
+                         std::string("每周新歌"), "项标题");
+  }
+  const pluginxx::ui::TextValue *emptyText =
+      pluginxx::ui::fieldText(*list, "emptyText");
+  PLUGINXX_UI_CHECK(emptyText != nullptr &&
+                        emptyText->resolve() == std::string("空"),
+                    "空列表提示");
+  const bool *showCount = pluginxx::ui::fieldBool(*list, "showCount");
+  PLUGINXX_UI_CHECK(showCount != nullptr && *showCount, "工具条标记项数");
 }
 
 PLUGINXX_UI_TEST(kit_按格换算) {

@@ -481,9 +481,9 @@ PLUGINXX_UI_TEST(kit文本参数可以是值对象) {
 
     Json params    = Json::object();
     params["text"] = pluginxx::ui::build::valueVar("scope:demo.plugin");
-    const pluginxx::ui::Item item
-        = pluginxx::ui::kit::text(params, nullptr);
-    const std::vector<pluginxx::ui::Item> items{item};
+    const pluginxx::ui::ItemPtr item = pluginxx::ui::kit::text(params, nullptr);
+    std::vector<pluginxx::ui::ItemPtr> items;
+    items.push_back(item->clone());
     const Json doc = pluginxx::ui::dumpBlocks(items);
 
     UiScope scope;

@@ -3,25 +3,31 @@
 /// 插件界面描述层的**规范模型**（schema v1）
 ///
 /// 本文件是描述层的数据模型：插件交一份界面 JSON，客户端把它解析成本文件的
-/// [Document] / [Item]，再按自己的渲染器画出来。模型只描述"界面上有什么"，
-/// 不含任何渲染概念（没有终端转义、没有像素精度要求、没有"必须悬停"这类交互）。
+/// [Document] / [Item]（按 kind 拆分的子类在 gen/model.g.h），再按自己的渲染器画出来。
+/// 模型只描述"界面上有什么"，不含任何渲染概念（没有终端转义、没有像素精度要求、
+/// 没有"必须悬停"这类交互）。
 ///
 /// 三条约定：
 /// - **不依赖任何第三方库**（只用标准库）：插件、主程序、终端渲染、GUI 渲染共用
 ///   同一份模型；JSON 解析在 parse.h（实现依赖 cxx_utilxx_base）。
 /// - **JSON 片段按原文携带**：动作参数、控件值这类"任意 JSON"字段保存的是**紧凑
-///   JSON 文本**（`argsJson` / `valueJson`），客户端需要结构化时自行再解析。这样
+///   JSON 文本**（`argsJson` / `value`），客户端需要结构化时自行再解析。这样
 ///   模型不引入 JSON 依赖，也不会因为"反序列化再序列化"改掉原值。
+/// - **按 kind 拆分的模型**：公共字段在 [Item]，每个 kind 自己的字段在它的子类里
+///   （gen/model.g.h，成员名 = JSON 字段名）；`item.kind` 与动态类型始终一致，
+///   用 `as<TextItem>(item)` 这样的就近转换取子类。
 /// - **尺寸只有一个单位 u**（逻辑长度，允许小数）：GUI 1u = 1 逻辑像素，终端按
 ///   客户端的 `cell`（每个字符格相当于多少 u）换算成列/行，见 capabilities.h。
 ///
 /// 组件全集与字段见生成的 docs/ui-schema.md（源：schema/ui.def.json）。
 #include "pluginxx/ui/export.h"
+#include "pluginxx/ui/gen/kinds.g.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,13 +48,21 @@ PLUGINXX_UI_API std::string_view
 PLUGINXX_UI_API bool
     enumContains(const std::string_view* values, std::size_t count, std::string_view v);
 
-/// 数值格式化（两端一致的文本形态）：整数不带小数点，小数最多两位且去掉尾随 0
+/// 数值格式化（两端一致的文本形态）：整数不带小数点，小数最多两位并去掉尾随 0
 PLUGINXX_UI_API std::string formatNumber(double value);
 
 /// 忽略大小写的相等比较（组件名与枚举值都用它比较）
 PLUGINXX_UI_API bool iequals(std::string_view a, std::string_view b);
 
 } // namespace detail
+
+struct Item;
+
+/// 块的所有权指针（按 kind 拆分的子类都靠它持有）
+using ItemPtr = std::unique_ptr<Item>;
+
+/// 深拷贝一组子块（clone 每个元素）
+PLUGINXX_UI_API std::vector<ItemPtr> cloneItems(const std::vector<ItemPtr>& items);
 
 // ===== 基本取值形态 =====
 
@@ -278,8 +292,6 @@ struct TreeNode {
     }
 };
 
-struct Item; ///< 前向声明：列表项的 `custom` 要用 `std::vector<Item>`
-
 /// 列表项（`ListViewBase.items` / `ListView.items` 的元素）
 ///
 /// 它默认是**数据**而不是块：外观由客户端统一决定
@@ -305,12 +317,19 @@ struct ListItem {
     /// 在模型里加字段或结构体（依赖库只放通用内容，见 README「只放通用内容」）。
     std::string dataJson;
 
-    std::vector<Item> custom; ///< 自定义内容（非空 = 整项内容由它画）
+    std::vector<ItemPtr> custom; ///< 自定义内容（非空 = 整项内容由它画）
 
     Action action; ///< 点这一项派发的动作
 
     /// 属性绑定（`title` / `subtitle` / `trailing` / `color` / `selected`）
     std::vector<AttrBind> binds;
+
+    ListItem() = default;
+    /// 深拷贝（custom 里的子块一并克隆）
+    ListItem(const ListItem& other);
+    ListItem& operator=(const ListItem& other);
+    ListItem(ListItem&&) = default;
+    ListItem& operator=(ListItem&&) = default;
 };
 
 /// 菜单项（`ListView.menu` / `ListView.itemMenu` 的元素）
@@ -385,66 +404,48 @@ struct ClientField {
     SizeValue                 size;      ///< Size
     Edges                     edges;     ///< Edges
     Action                    action;    ///< Action
-    std::vector<Item>         blocks;    ///< Blocks
+    std::vector<ItemPtr>      blocks;    ///< Blocks
     std::vector<ListItem>     listItems; ///< ListItems
     std::vector<MenuItem>     menuItems; ///< MenuItems
+
+    ClientField() = default;
+    /// 深拷贝（blocks 与 listItems 里的子块一并克隆）
+    ClientField(const ClientField& other);
+    ClientField& operator=(const ClientField& other);
+    ClientField(ClientField&&) = default;
+    ClientField& operator=(ClientField&&) = default;
 };
 
-/// 一个组件项
+/// 一个组件项（基类）：公共字段 + 按 kind 拆分的子类（见 gen/model.g.h）
 ///
-/// 各组件只使用与自己相关的字段（用不到的字段保持缺省值）；字段含义见生成的
-/// docs/ui-schema.md。JSON 片段（`argsJson` / `valueJson`）保存紧凑 JSON 文本。
+/// - 公共字段（所有块都有）：`id` / `fallback` / `foreign` / `visible` / `action`；
+/// - `children` 是子块容器（单块容器的 child 也放这里，最多一项）；
+/// - `binds` / `valueNodes` 是绑定机制的载体；
+/// - 各 kind 自己的字段在子类里（成员名 = JSON 字段名）。
 ///
-/// 客户端专属块（`<客户端>.<名字>`）的字段放在 [client] 里：库只当通用容器携带，
-/// 字段含义、渲染与回写都由客户端负责。
+/// 子类只由 parse / builder / kit 构造，`kind` 与动态类型始终一致（`as<T>(item)`
+/// 靠它直接转，不再做 RTTI）。
 struct Item {
-    /// 组件类型（规范名，如 `Text`；解析时忽略大小写）
-    std::string kind;
+    /// 组件类型（内置块见 gen/kinds.g.h；客户端块 Client，未识别 Unknown）
+    BlockKind kind = BlockKind::Unknown;
+
     /// 组件标识（控件必填；其它组件可选，用于状态保持与诊断）
     std::string id;
-    /// 解析结果是否被识别（false = 未知 kind / 解析失败 → 走 `fallback`）
-    bool known = true;
+
+    /// 客户端不认识这个块时显示的文本
+    std::string fallback;
 
     /// 是不是别的客户端的块（`<其它客户端>.<名字>`）：适配时整块丢弃
     bool foreign = false;
 
-    // ---- 文本与排版 ----
-    TextValue   text;               ///< Text.text
-    std::string textType = "body";  ///< body / caption / title
-    std::string color     = "normal";
-    bool        bold     = false;
-    bool        dim      = false;
-    bool        mono     = false;
-    bool        wrap     = true;
-    int         maxLines = 0;       ///< 0 = 不限制
-    std::string align    = "start"; ///< start / center / end（Align 用 start/center/end/stretch）
-    std::string vertical = "center";///< Align.vertical
-    std::string main     = "start"; ///< Row/Column.main（含 spaceBetween）
-    std::string cross    = "start"; ///< Row/Column.cross
-
-    // ---- 尺寸与留白 ----
-    SizeValue   size;             ///< Gap.size / Icon.size / Button.size（按钮高度）
-    SizeValue   width;            ///< SizedBox.width / Image.width / Progress.width
-    SizeValue   height;           ///< SizedBox.height / Image.height
-    SizeValue   keyWidth;         ///< KV.keyWidth（Auto = 按最长键自适应）
-    double      aspect = 0.0;     ///< >0 = 纵横比（宽/高）
-    double      radius = 0.0;     ///< 圆角（Image）
-    double      blur = 0.0;       ///< 模糊强度（Image.blur，sigma，逻辑像素；0 = 不模糊）
-    double      opacity = 1.0;    ///< 不透明度（Image.opacity，0~1）
-    std::string fit;              ///< Image.fit（contain/cover/…）
-    int         flex = 1;         ///< Expanded.flex / Spacer.flex（≥1）
-
-    bool      hasGap     = false; ///< Row/Column.gap 是否给出
-    SizeValue gap;
-    bool      hasPadding = false;
-    Edges     padding;
-    bool      hasMargin  = false;
-    Edges     margin;
-
-    std::vector<Item> children; ///< 子块（单块容器的 `child` 也存在这里，最多一项）
-
-    /// 是否画出这一块（`visible` 的字面量；写成绑定时为真，求值后由 [applyBindings] 写回）
+    /// 是否画出这一块（`visible` 的字面量；写成绑定时为真，求值后由 [resolveItem] 写回）
     bool visible = true;
+
+    /// 整块可点（schema 的 commonFields 里的 action）
+    Action action;
+
+    /// 子块（单块容器的 `child` 也存在这里，最多一项）
+    std::vector<ItemPtr> children;
 
     /// 属性绑定（属性名 → 表达式）
     ///
@@ -456,428 +457,67 @@ struct Item {
     ///
     /// 值位置写成 `{"kind": …}` 节点时记进这里，字段保留声明的字面量或默认值（同属性两者都有时
     /// 节点优先）；求值不改结构、不触发内容重生成，渲染层每帧问值运行时一次（见 resolve.h）。
-    ///
-    /// 名字不叫 `nodes`：`Item::nodes` 已经是 `Tree` 的子节点列表。
     std::vector<AttrNode> valueNodes;
 
-    // ---- 按钮 / 图标 ----
-    TextValue   label;   ///< Button.label
-    std::string variant; ///< Button.variant / Block.variant
-    std::string icon;    ///< Button.icon / Icon.name（客户端图标名）
-    std::string glyph;   ///< Icon.glyph（文本替代字符）
-    bool        disabled  = false;
-    bool        highlight = false; ///< Button.highlight（选中态）
+    Item() = default;
+    /// 深拷贝（children 里的子块一并克隆；子类的默认拷贝构造会调到它）
+    Item(const Item& other);
+    Item& operator=(const Item& other);
+    Item(Item&&) = default;
+    Item& operator=(Item&&) = default;
+    virtual ~Item() = default;
 
-    // ---- 内容块 / 折叠 / 加载动画 ----
-    TextValue title;           ///< Block.title / Collapse.title
-    bool      expanded = true; ///< Collapse.expanded
-    bool      loading  = false; ///< Collapse.loading（真 = 前导标记换成加载动画）
-    bool      active   = true;  ///< Spinner.active
-    int       intervalMs = 0;   ///< Spinner.intervalMs（0 = 客户端默认帧间隔）
+    /// 结构完全相同的副本（子类实现：`std::make_unique<它的子类>(*this)`）
+    virtual ItemPtr clone() const = 0;
 
-    // ---- 键值 / 表格 / 树 ----
-    std::vector<KeyValuePair>           pairs;
-    std::string                         sep = " : ";
-    bool                                header = true;
-    std::vector<TableColumn>            columns;
-    std::vector<std::vector<TableCell>> rows;
-    bool                                connector = true;
-    std::vector<TreeNode>               nodes;
+    /// 规范名（内置块是字面量；客户端块与未识别块是记下来的名字）
+    virtual std::string_view kindName() const = 0;
 
-    // ---- 进度 / 趋势 ----
-    double                   value      = 0.0;
-    double                   total      = 100.0;
-    std::string              unit;             ///< 数值单位（如 `%`）
-    bool                     showValue  = true;
-    std::vector<Threshold>   thresholds;
-    std::vector<double>      data;             ///< Sparkline 数据点
-    int                      glyphHeight = 1;  ///< Sparkline 图形高度（行）
-    std::string              glyphStyle = "block"; ///< block / bar
-    bool                     showLast   = true;
-    std::vector<std::string> colors;           ///< 按值分档的语义色（空 = 单色）
-
-    // ---- 控件 ----
-    std::string                control; ///< buttons / select / checkbox / switch / text / number
-    TextValue                  help;
-    std::vector<ControlOption> options;
-    std::string                valueJson; ///< 初始值（紧凑 JSON 文本）
-    bool                       integer   = false;
-    bool                       multiline = false;
-
-    // 数值型字段的上下限（Control.min/max/step 与 Sparkline.min/max 共用）
-    bool   hasMin   = false;
-    double minValue = 0.0;
-    bool   hasMax   = false;
-    double maxValue = 0.0;
-    bool   hasStep  = false;
-    double step     = 0.0;
-
-    // ---- Markdown ----
-    std::string markdown; ///< Markdown.text（markdown 源码）
-
-    // ---- 图片 ----
-    std::string source; ///< Image.source（惯例 cover/file/asset/url，不做限制）
-    std::string src;    ///< Image.src
-    TextValue   alt;    ///< 取不到图时的替代文本
-
-    // ---- 列表块（ListViewBase / ListView）----
-    std::vector<ListItem> items;     ///< items
-    TextValue             emptyText; ///< 空列表提示
-
-    /// 列表头 / 尾（任意块；对应列表组件的 headerBuilder / footerBuilder）
-    ///
-    /// 字段名故意与 `header`（Table 的布尔）区分：描述里两者都叫 `header`，模型里不能重名。
-    std::vector<Item> headerBlocks;
-    std::vector<Item> footerBlocks;
-
-    /// 顶部工具条中间的自定义内容（任意块，ListView 才有）
-    std::vector<Item> toolbar;
-
-    Action itemAction; ///< 所有项共用的点击动作（项自己的 action 优先）
-
-    std::vector<MenuItem> menu;     ///< 顶部“更多”菜单（完全由插件定义）
-    std::vector<MenuItem> itemMenu; ///< 每项的菜单（长按 / 右键）
-
-    std::string layout = "auto"; ///< auto / list / grid / multiList
-
-    // 工具条 / 编辑相关动作（没写的就不出现对应按钮）
-    Action editAction;
-    Action saveAction;
-    Action addAction;
-    Action removeAction;
-    Action removeCheckedAction;
-    Action positionAction;
-    Action refreshAction;  ///< 下拉刷新
-    Action loadMoreAction; ///< 加载更多（同上；给了才套刷新头）
-
-    TextValue removeTipTitle; ///< 编辑态删除选中项时的确认弹窗标题
-
-    bool enableCheck = true;
-    bool enableDrop  = true;
-    bool showCount   = false;
-
-    // ---- 手势 / 指针 / 鼠标块（GestureDetector / GestureListener / MouseRegion）----
-    //
-    // 三个块各自只用自己的字段；没写任何回调动作时它们只是透明容器（不拦事件）。
-    // 回调动作派发时，客户端会把指针信息合并进动作参数（参数里的 `pointer` 对象）。
-
-    /// 命中行为：deferToChild / opaque / translucent（GestureDetector 与 GestureListener）
-    std::string behavior = "opaque";
-
-    /// GestureDetector：单击
-    Action onTapDown;
-    Action onTapUp;
-    Action onTapCancel;
-    Action onTap;
-    /// GestureDetector：按下未抬起时的位置变化
-    Action onTapMove;
-
-    /// GestureDetector：双击
-    Action onDoubleTapDown;
-    Action onDoubleTapCancel;
-    Action onDoubleTap;
-
-    /// GestureDetector：长按
-    Action onLongPressDown;
-    Action onLongPressCancel;
-    Action onLongPressStart;
-    Action onLongPressMoveUpdate;
-    Action onLongPressUp;
-    Action onLongPressEnd;
-    Action onLongPress;
-
-    /// GestureDetector：右键（secondary tap）
-    Action onSecondaryTapDown;
-    Action onSecondaryTapUp;
-    Action onSecondaryTapCancel;
-    Action onSecondaryTap;
-
-    /// GestureDetector：中键（tertiary tap）
-    ///
-    /// 与单击一样只有按下 / 抬起 / 取消三个过程回调（Flutter 没提供“中键单击完成”这个回调）。
-    Action onTertiaryTapDown;
-    Action onTertiaryTapUp;
-    Action onTertiaryTapCancel;
-
-    /// GestureDetector：右键长按
-    Action onSecondaryLongPressDown;
-    Action onSecondaryLongPressCancel;
-    Action onSecondaryLongPressStart;
-    Action onSecondaryLongPressMoveUpdate;
-    Action onSecondaryLongPressUp;
-    Action onSecondaryLongPressEnd;
-    Action onSecondaryLongPress;
-
-    /// GestureDetector：中键长按
-    Action onTertiaryLongPressDown;
-    Action onTertiaryLongPressCancel;
-    Action onTertiaryLongPressStart;
-    Action onTertiaryLongPressMoveUpdate;
-    Action onTertiaryLongPressUp;
-    Action onTertiaryLongPressEnd;
-    Action onTertiaryLongPress;
-
-    /// GestureDetector：单向拖动
-    ///
-    /// 垂直与水平两组同时写时客户端只接一组（与 Flutter 的断言对应）。
-    Action onVerticalDragDown;
-    Action onVerticalDragStart;
-    Action onVerticalDragUpdate;
-    Action onVerticalDragEnd;
-    Action onVerticalDragCancel;
-    Action onHorizontalDragDown;
-    Action onHorizontalDragStart;
-    Action onHorizontalDragUpdate;
-    Action onHorizontalDragEnd;
-    Action onHorizontalDragCancel;
-
-    /// GestureDetector：平移
-    ///
-    /// 与缩放、单向拖动互斥；同时写时客户端按「缩放 > 平移 > 单向拖动」只接一组。
-    Action onPanDown;
-    Action onPanStart;
-    Action onPanUpdate;
-    Action onPanEnd;
-    Action onPanCancel;
-
-    /// GestureDetector：缩放
-    Action onScaleStart;
-    Action onScaleUpdate;
-    Action onScaleEnd;
-
-    /// GestureDetector：压感（只在支持压感的屏幕上有事件）
-    Action onForcePressStart;
-    Action onForcePressPeak;
-    Action onForcePressUpdate;
-    Action onForcePressEnd;
-
-    /// GestureListener：原始指针事件
-    Action onPointerDown;
-    Action onPointerMove;
-    Action onPointerUp;
-    Action onPointerCancel;
-    Action onPointerHover;
-    Action onPointerSignal;
-    Action onPointerPanZoomStart;
-    Action onPointerPanZoomUpdate;
-    Action onPointerPanZoomEnd;
-
-    /// MouseRegion：鼠标指针形状（defer / basic / click / …，未知取 defer）
-    std::string cursor = "defer";
-    /// MouseRegion.opaque：是否拦子块下方的悬停事件
-    bool opaque = true;
-
-    /// MouseRegion：进入 / 离开 / 悬停
-    Action onEnter;
-    Action onExit;
-    Action onHover;
-
-    // ---- 动作与回退 ----
-    /// `ThemeScope.data`：子树样式的原始 JSON（紧凑文本，可为空）
-    ///
-    /// **通用扩展数据**：含义由客户端定义（客户端的配色规格在它自己的仓库里），
-    /// 解析与序列化都原样往返，库不解释它。
-    std::string themeDataJson;
-
-    /// `ValueScope.values`：条目数组的原始 JSON（紧凑文本，可为空）
-    ///
-    /// 每项是 `{ "id": 名字, "value": 字面量或值表达式, "final"?: bool }`：含义由客户端解释
-    /// （可写值的状态与写入动作都在客户端），解析与序列化都原样往返，库不解释它。
-    std::string valueScopeValuesJson;
-
-    // ---- 通用块：UISlot（在界面里嵌一个插槽） ----
-    std::string slot;         ///< UISlot.slot（插槽 id）
-    std::string slotArgsJson; ///< UISlot.args（传给嵌套插槽的上下文）
-
-    /// UISlot.fallback（0 或 1 项）：没有内容时画的块
-    ///
-    /// 写成 vector 是为了能放在 `Item` 里（`Item` 不能按值包含自己）。
-    std::vector<Item> slotFallback;
-
-    Action      action;   ///< 点击动作（可点组件）
-    std::string fallback; ///< 客户端不认识这个块时显示的文本
-
-    /// 手势块（GestureDetector / GestureListener / MouseRegion）写了几个回调动作
-    ///
-    /// 0 表示它只是个透明容器：不接收事件、也不算“含可交互内容”。
-    std::size_t gestureActionCount() const {
-        const Action* const all[] = {
-            &onTapDown, &onTapUp, &onTapCancel, &onTap, &onTapMove,
-            &onDoubleTapDown, &onDoubleTapCancel, &onDoubleTap,
-            &onLongPressDown, &onLongPressCancel, &onLongPressStart,
-            &onLongPressMoveUpdate, &onLongPressUp, &onLongPressEnd, &onLongPress,
-            &onSecondaryTapDown, &onSecondaryTapUp, &onSecondaryTapCancel, &onSecondaryTap,
-            &onTertiaryTapDown, &onTertiaryTapUp, &onTertiaryTapCancel,
-            &onSecondaryLongPressDown, &onSecondaryLongPressCancel, &onSecondaryLongPressStart,
-            &onSecondaryLongPressMoveUpdate, &onSecondaryLongPressUp, &onSecondaryLongPressEnd,
-            &onSecondaryLongPress,
-            &onTertiaryLongPressDown, &onTertiaryLongPressCancel, &onTertiaryLongPressStart,
-            &onTertiaryLongPressMoveUpdate, &onTertiaryLongPressUp, &onTertiaryLongPressEnd,
-            &onTertiaryLongPress,
-            &onVerticalDragDown, &onVerticalDragStart, &onVerticalDragUpdate,
-            &onVerticalDragEnd, &onVerticalDragCancel,
-            &onHorizontalDragDown, &onHorizontalDragStart, &onHorizontalDragUpdate,
-            &onHorizontalDragEnd, &onHorizontalDragCancel,
-            &onPanDown, &onPanStart, &onPanUpdate, &onPanEnd, &onPanCancel,
-            &onScaleStart, &onScaleUpdate, &onScaleEnd,
-            &onForcePressStart, &onForcePressPeak, &onForcePressUpdate, &onForcePressEnd,
-            &onPointerDown, &onPointerMove, &onPointerUp, &onPointerCancel,
-            &onPointerHover, &onPointerSignal,
-            &onPointerPanZoomStart, &onPointerPanZoomUpdate, &onPointerPanZoomEnd,
-            &onEnter, &onExit, &onHover,
-        };
-        std::size_t count = 0;
-        for (const Action* actionPtr : all) {
-            if (!actionPtr->empty()) {
-                ++count;
-            }
-        }
-        return count;
-    }
-
-    /// 是否含可交互内容（控件 / 带动作的可点组件 / 写了回调的手势块）
-    bool interactive() const {
-        return kind == "Control" || isListKind() || !action.empty() || gestureActionCount() > 0;
+    /// 解析结果是否被识别（false = 未知组件 → 走 `fallback`）
+    bool isKnown() const {
+        return kind != BlockKind::Unknown;
     }
 
     /// 是否列表块（交互在项上，不算整块可点）
     bool isListKind() const {
-        return kind == "ListViewBase" || kind == "ListView";
+        return kind == BlockKind::ListViewBase || kind == BlockKind::ListView;
     }
 
-    // ---- 客户端专属块的字段容器 ----
-    //
-    // 键 = JSON 字段名；类型由客户端定义里该字段的 `type` 决定。取值用下面这组
-    // `client*` 方法：类型不符时返回缺省值（不抛错），与“未知不致命”的解析规则一致。
-    std::map<std::string, ClientField, std::less<>> client;
+    /// 手势块（GestureDetector / GestureListener / MouseRegion）写了几个回调动作
+    ///
+    /// 0 表示它只是个透明容器：不接收事件、也不算"含可交互内容"。其它块是 0。
+    std::size_t gestureActionCount() const;
 
-    /// 一组子块（`items` / `item` 类型）
-    const std::vector<Item>& clientBlocks(std::string_view key) const {
-        static const std::vector<Item> empty;
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Blocks) {
-            return empty;
-        }
-        return it->second.blocks;
-    }
-
-    /// 文本
-    const TextValue& clientText(std::string_view key) const {
-        static const TextValue empty;
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Text) {
-            return empty;
-        }
-        return it->second.text;
-    }
-
-    /// 动作（没给返回 nullptr）
-    const Action* clientAction(std::string_view key) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Action) {
-            return nullptr;
-        }
-        return &it->second.action;
-    }
-
-    /// 尺寸（没给返回 nullptr）
-    const SizeValue* clientSize(std::string_view key) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Size) {
-            return nullptr;
-        }
-        return &it->second.size;
-    }
-
-    /// 四边数值（没给返回 nullptr）
-    const Edges* clientEdges(std::string_view key) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Edges) {
-            return nullptr;
-        }
-        return &it->second.edges;
-    }
-
-    /// 列表项
-    const std::vector<ListItem>& clientListItems(std::string_view key) const {
-        static const std::vector<ListItem> empty;
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::ListItems) {
-            return empty;
-        }
-        return it->second.listItems;
-    }
-
-    /// 菜单项
-    const std::vector<MenuItem>& clientMenuItems(std::string_view key) const {
-        static const std::vector<MenuItem> empty;
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::MenuItems) {
-            return empty;
-        }
-        return it->second.menuItems;
-    }
-
-    /// 字符串
-    std::string_view clientString(std::string_view key) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::String) {
-            return {};
-        }
-        return it->second.str;
-    }
-
-    /// 布尔
-    bool clientBool(std::string_view key, const bool fallback = false) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Bool) {
-            return fallback;
-        }
-        return it->second.flag;
-    }
-
-    /// 数值
-    double clientNumber(std::string_view key, const double fallback = 0.0) const {
-        const auto it = client.find(key);
-        if (it == client.end() || it->second.type != ClientFieldType::Number) {
-            return fallback;
-        }
-        return it->second.number;
-    }
-
-    /// 原始 JSON（`json` / `value` 类型；紧凑 JSON 文本，没给返回空串）
-    std::string_view clientJson(std::string_view key) const {
-        const auto it = client.find(key);
-        if (it == client.end() || (it->second.type != ClientFieldType::Json &&
-                                   it->second.type != ClientFieldType::Value)) {
-            return {};
-        }
-        return it->second.str;
-    }
-
-    // ---- 客户端专属块的字段写入（拼内容时用；字段名与类型按客户端定义） ----
-
-    /// 字符串字段
-    void setClientString(std::string_view key, std::string text) {
-        ClientField& field = client[std::string(key)];
-        field.type         = ClientFieldType::String;
-        field.str          = std::move(text);
-    }
-
-    /// 布尔字段
-    void setClientBool(std::string_view key, const bool flag) {
-        ClientField& field = client[std::string(key)];
-        field.type         = ClientFieldType::Bool;
-        field.flag         = flag;
-    }
-
-    /// 数值字段
-    void setClientNumber(std::string_view key, const double number) {
-        ClientField& field = client[std::string(key)];
-        field.type         = ClientFieldType::Number;
-        field.number       = number;
+    /// 是否含可交互内容（控件 / 带动作的可点组件 / 写了回调的手势块）
+    bool interactive() const {
+        return kind == BlockKind::Control || isListKind() || !action.empty() ||
+               gestureActionCount() > 0;
     }
 };
+
+/// 把 Item 转成它实际的子类（类型不符返回 nullptr）
+template <typename T>
+T* as(Item& item) {
+    return item.kind == T::kKind ? static_cast<T*>(&item) : nullptr;
+}
+
+/// 同上（只读）
+template <typename T>
+const T* as(const Item& item) {
+    return item.kind == T::kKind ? static_cast<const T*>(&item) : nullptr;
+}
+
+/// 同上（按所有权指针取）
+template <typename T>
+T* as(ItemPtr& item) {
+    return item ? as<T>(*item) : nullptr;
+}
+
+/// 同上（只读）
+template <typename T>
+const T* as(const ItemPtr& item) {
+    return item ? as<T>(*item) : nullptr;
+}
 
 /// 广播表：表达式里的名字 → 广播 id
 ///
@@ -887,14 +527,21 @@ using BroadcastTable = std::map<std::string, std::string, std::less<>>;
 
 /// 一份界面内容：可选包装 + 块数组
 struct Document {
-    TextValue         title;
-    TextValue         subtitle;
-    std::vector<Item> blocks;
+    TextValue            title;
+    TextValue            subtitle;
+    std::vector<ItemPtr> blocks;
 
     /// 广播表（名字 → 广播 id）；绑定表达式里可直接用这些名字
     ///
     /// JSON 里叫 `broadcasts`；旧键 `vars` 仍能解析（已废弃）。
     BroadcastTable broadcasts;
+
+    Document() = default;
+    /// 深拷贝（blocks 一并克隆）
+    Document(const Document& other);
+    Document& operator=(const Document& other);
+    Document(Document&&) = default;
+    Document& operator=(Document&&) = default;
 
     bool empty() const {
         return blocks.empty() && title.empty() && subtitle.empty();

@@ -2,6 +2,7 @@
 #include "pluginxx/ui/parse.h"
 #include "pluginxx/ui/value.h"
 
+#include "pluginxx/ui/gen/model.g.h"
 #include "test_framework.h"
 
 #include <utilxx_base/json.h>
@@ -12,10 +13,20 @@
 using pluginxx::ui::Action;
 using pluginxx::ui::Document;
 using pluginxx::ui::Item;
+using pluginxx::ui::ItemPtr;
 using pluginxx::ui::Limits;
 using pluginxx::ui::ParseReport;
 using pluginxx::ui::SizeValue;
 using utilxx_base::Json;
+
+namespace {
+
+/// 块的 `text` 文本（没有这个字段返回空）
+const pluginxx::ui::TextValue* textOf(const Item& item, const char* name = "text") {
+    return pluginxx::ui::fieldText(item, name);
+}
+
+} // namespace
 
 PLUGINXX_UI_TEST(样例夹具里的组件全部被识别) {
     const std::string text = pluginxx_ui_test::readFixture("schema_samples.json");
@@ -23,69 +34,74 @@ PLUGINXX_UI_TEST(样例夹具里的组件全部被识别) {
     ParseReport report;
     const Document doc = pluginxx::ui::parseDocument(Json::parse(text), {}, &report);
     PLUGINXX_UI_CHECK_EQ(doc.blocks.size(), pluginxx::ui::gen::kBlockCount, "样例块数 = 组件数");
-    for (const Item& item : doc.blocks) {
-        PLUGINXX_UI_CHECK(item.known, "样例组件被识别：" + item.kind);
+    for (const ItemPtr& item : doc.blocks) {
+        PLUGINXX_UI_CHECK(item->isKnown(), "样例组件被识别：" + std::string(item->kindName()));
     }
 }
 
 PLUGINXX_UI_TEST(组件名忽略大小写) {
-    const Item item = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"TEXT","text":"大小写"})"));
-    PLUGINXX_UI_CHECK_EQ(item.kind, std::string("Text"), "规范名");
-    PLUGINXX_UI_CHECK_EQ(item.text.fallback, std::string("大小写"), "文本");
+    const ItemPtr item = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"TEXT","text":"大小写"})"));
+    PLUGINXX_UI_CHECK_EQ(std::string(item->kindName()), std::string("Text"), "规范名");
+    PLUGINXX_UI_CHECK_EQ(textOf(*item)->fallback, std::string("大小写"), "文本");
 }
 
 PLUGINXX_UI_TEST(未知组件保留兜底文本) {
-    const Item item =
+    const ItemPtr item =
         pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Whatever","fallback":"兜底"})"));
-    PLUGINXX_UI_CHECK(!item.known, "未知组件标记为未识别");
-    PLUGINXX_UI_CHECK_EQ(item.fallback, std::string("兜底"), "保留 fallback");
+    PLUGINXX_UI_CHECK(!item->isKnown(), "未知组件标记为未识别");
+    PLUGINXX_UI_CHECK_EQ(item->fallback, std::string("兜底"), "保留 fallback");
 }
 
 PLUGINXX_UI_TEST(负尺寸按0处理并记提示) {
     ParseReport report;
-    const Item  item =
+    const ItemPtr  item =
         pluginxx::ui::parseBlock(Json::parse(R"({"kind":"SizedBox","width":-10})"), {}, &report);
-    PLUGINXX_UI_CHECK(item.width.isValue(), "仍是数值尺寸");
-    PLUGINXX_UI_CHECK_EQ(item.width.value, 0.0, "负值按 0");
+    const SizeValue* width = pluginxx::ui::fieldSize(*item, "width");
+    PLUGINXX_UI_CHECK(width != nullptr && width->isValue(), "仍是数值尺寸");
+    PLUGINXX_UI_CHECK_EQ(width->value, 0.0, "负值按 0");
     PLUGINXX_UI_CHECK(!report.warnings.empty(), "记了一条提示");
 }
 
 PLUGINXX_UI_TEST(尺寸的三种形态) {
-    const Item a = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap","size":12})"));
-    PLUGINXX_UI_CHECK(a.size.isValue(), "数值");
-    PLUGINXX_UI_CHECK_EQ(a.size.value, 12.0, "数值大小");
+    const ItemPtr a = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap","size":12})"));
+    const SizeValue* aSize = pluginxx::ui::fieldSize(*a, "size");
+    PLUGINXX_UI_CHECK(aSize->isValue(), "数值");
+    PLUGINXX_UI_CHECK_EQ(aSize->value, 12.0, "数值大小");
 
-    const Item b = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap","size":"auto"})"));
-    PLUGINXX_UI_CHECK(b.size.isAuto(), "auto");
+    const ItemPtr b = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap","size":"auto"})"));
+    PLUGINXX_UI_CHECK(pluginxx::ui::fieldSize(*b, "size")->isAuto(), "auto");
 
-    const Item c = pluginxx::ui::parseBlock(
+    const ItemPtr c = pluginxx::ui::parseBlock(
         Json::parse(R"({"kind":"Gap","size":{"percent":40}})")
     );
-    PLUGINXX_UI_CHECK(c.size.isPercent(), "percent");
-    PLUGINXX_UI_CHECK_EQ(c.size.value, 40.0, "percent 大小");
+    const SizeValue* cSize = pluginxx::ui::fieldSize(*c, "size");
+    PLUGINXX_UI_CHECK(cSize->isPercent(), "percent");
+    PLUGINXX_UI_CHECK_EQ(cSize->value, 40.0, "percent 大小");
 
     // 缺省 = auto（客户端用 caps.gap 回退）
-    const Item d = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap"})"));
-    PLUGINXX_UI_CHECK(d.size.isAuto(), "缺省 auto");
+    const ItemPtr d = pluginxx::ui::parseBlock(Json::parse(R"({"kind":"Gap"})"));
+    PLUGINXX_UI_CHECK(pluginxx::ui::fieldSize(*d, "size")->isAuto(), "缺省 auto");
 }
 
 PLUGINXX_UI_TEST(文本取值支持键与命名占位) {
-    const Item item = pluginxx::ui::parseBlock(Json::parse(
+    const ItemPtr item = pluginxx::ui::parseBlock(Json::parse(
         R"({"kind":"Text","text":{"key":"demo.total","fallback":"共 {n} 项","args":{"n":3}}})"
     ));
-    PLUGINXX_UI_CHECK_EQ(item.text.key, std::string("demo.total"), "键");
-    PLUGINXX_UI_CHECK_EQ(item.text.resolve(), std::string("共 3 项"), "缺键时用 fallback 并替换占位");
+    const pluginxx::ui::TextValue* text = textOf(*item);
+    PLUGINXX_UI_CHECK_EQ(text->key, std::string("demo.total"), "键");
+    PLUGINXX_UI_CHECK_EQ(text->resolve(), std::string("共 3 项"), "缺键时用 fallback 并替换占位");
     const auto lookup = [](const std::string_view key) {
         return key == "demo.total" ? std::string("total {n}") : std::string();
     };
-    PLUGINXX_UI_CHECK_EQ(item.text.resolve(lookup), std::string("total 3"), "命中语言表");
+    PLUGINXX_UI_CHECK_EQ(text->resolve(lookup), std::string("total 3"), "命中语言表");
 }
 
 PLUGINXX_UI_TEST(动作的四种形态) {
     const auto actionOf = [](const char* text) {
         const std::string source =
             std::string(R"({"kind":"Button","label":"x","action":)") + text + "}";
-        return pluginxx::ui::parseBlock(Json::parse(source)).action;
+        const ItemPtr block = pluginxx::ui::parseBlock(Json::parse(source));
+        return block->action;
     };
     const Action shortForm = actionOf(R"("openSettings")");
     PLUGINXX_UI_CHECK(shortForm.kind == Action::Kind::Call, "字符串短写 = call");
@@ -158,57 +174,61 @@ PLUGINXX_UI_TEST(列表块解析与往返) {
   "showCount": true
 }
 )JSON";
-    const Item item = pluginxx::ui::parseBlock(Json::parse(text));
-    PLUGINXX_UI_CHECK(item.known, "列表块被识别");
-    PLUGINXX_UI_CHECK_EQ(item.layout, std::string("grid"), "布局取值");
-    PLUGINXX_UI_CHECK_EQ(item.variant, std::string("plain"), "列表变体");
-    PLUGINXX_UI_CHECK(item.items.size() == 2, "两项");
-    PLUGINXX_UI_CHECK_EQ(item.items[0].id, std::string("weekly"), "项 id");
-    PLUGINXX_UI_CHECK_EQ(item.items[0].title.resolve(), std::string("每周新歌"), "项标题");
-    PLUGINXX_UI_CHECK_EQ(item.items[0].subtitle.resolve(), std::string("每周一更新"), "项副标题");
-    PLUGINXX_UI_CHECK_EQ(item.items[0].trailing.resolve(), std::string("12 首"), "项右侧文字");
-    PLUGINXX_UI_CHECK_EQ(item.items[0].image, std::string("cover"), "项封面");
-    PLUGINXX_UI_CHECK(item.items[0].selected, "项高亮");
-    PLUGINXX_UI_CHECK(item.items[0].action.kind == pluginxx::ui::Action::Kind::Call, "项动作");
-    PLUGINXX_UI_CHECK_EQ(item.items[1].color, std::string("hint"), "项语义色");
-    PLUGINXX_UI_CHECK(item.toolbar.size() == 1, "工具条块");
-    PLUGINXX_UI_CHECK(item.menu.size() == 1, "顶部菜单");
-    PLUGINXX_UI_CHECK_EQ(item.menu[0].icon, std::string("resource/svg/refresh.svg"), "菜单图标");
-    PLUGINXX_UI_CHECK(item.itemMenu.size() == 1, "每项菜单");
-    PLUGINXX_UI_CHECK(item.editAction.kind == pluginxx::ui::Action::Kind::Call, "编辑动作");
-    PLUGINXX_UI_CHECK(item.saveAction.kind == pluginxx::ui::Action::Kind::Call, "保存动作");
-    PLUGINXX_UI_CHECK_EQ(item.removeTipTitle.resolve(), std::string("确认删除"), "删除确认标题");
-    PLUGINXX_UI_CHECK(item.showCount, "显示条数");
+    const ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(text));
+    const auto* item = pluginxx::ui::as<pluginxx::ui::ListViewItem>(*parsed);
+    PLUGINXX_UI_CHECK(item != nullptr, "列表块被识别");
+    PLUGINXX_UI_CHECK_EQ(item->layout, std::string("grid"), "布局取值");
+    PLUGINXX_UI_CHECK_EQ(item->variant, std::string("plain"), "列表变体");
+    PLUGINXX_UI_CHECK(item->items.size() == 2, "两项");
+    PLUGINXX_UI_CHECK_EQ(item->items[0].id, std::string("weekly"), "项 id");
+    PLUGINXX_UI_CHECK_EQ(item->items[0].title.resolve(), std::string("每周新歌"), "项标题");
+    PLUGINXX_UI_CHECK_EQ(item->items[0].subtitle.resolve(), std::string("每周一更新"), "项副标题");
+    PLUGINXX_UI_CHECK_EQ(item->items[0].trailing.resolve(), std::string("12 首"), "项右侧文字");
+    PLUGINXX_UI_CHECK_EQ(item->items[0].image, std::string("cover"), "项封面");
+    PLUGINXX_UI_CHECK(item->items[0].selected, "项高亮");
+    PLUGINXX_UI_CHECK(item->items[0].action.kind == pluginxx::ui::Action::Kind::Call, "项动作");
+    PLUGINXX_UI_CHECK_EQ(item->items[1].color, std::string("hint"), "项语义色");
+    PLUGINXX_UI_CHECK(item->toolbar.size() == 1, "工具条块");
+    PLUGINXX_UI_CHECK(item->menu.size() == 1, "顶部菜单");
+    PLUGINXX_UI_CHECK_EQ(item->menu[0].icon, std::string("resource/svg/refresh.svg"), "菜单图标");
+    PLUGINXX_UI_CHECK(item->itemMenu.size() == 1, "每项菜单");
+    PLUGINXX_UI_CHECK(item->editAction.kind == pluginxx::ui::Action::Kind::Call, "编辑动作");
+    PLUGINXX_UI_CHECK(item->saveAction.kind == pluginxx::ui::Action::Kind::Call, "保存动作");
+    PLUGINXX_UI_CHECK_EQ(item->removeTipTitle.resolve(), std::string("确认删除"), "删除确认标题");
+    PLUGINXX_UI_CHECK(item->showCount, "显示条数");
 
     // 默认值
-    const Item plain = pluginxx::ui::parseBlock(
+    const ItemPtr plain = pluginxx::ui::parseBlock(
         Json::object({{"kind", "ListViewBase"}, {"items", Json::array()}})
     );
-    PLUGINXX_UI_CHECK_EQ(plain.layout, std::string("auto"), "默认布局");
-    PLUGINXX_UI_CHECK_EQ(plain.variant, std::string("card"), "默认变体");
-    PLUGINXX_UI_CHECK(plain.items.empty(), "默认空列表");
+    const auto* plainList = pluginxx::ui::as<pluginxx::ui::ListViewBaseItem>(*plain);
+    PLUGINXX_UI_CHECK_EQ(plainList->layout, std::string("auto"), "默认布局");
+    PLUGINXX_UI_CHECK_EQ(plainList->variant, std::string("card"), "默认变体");
+    PLUGINXX_UI_CHECK(plainList->items.empty(), "默认空列表");
 
     // 往返稳定
-    const Json dumped = pluginxx::ui::dumpItem(item);
-    PLUGINXX_UI_CHECK_EQ(dumped.dump(), pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(dumped)).dump(),
+    const Json dumped = pluginxx::ui::dumpItem(*parsed);
+    PLUGINXX_UI_CHECK_EQ(dumped.dump(), pluginxx::ui::dumpItem(*pluginxx::ui::parseBlock(dumped)).dump(),
                          "列表块 dump/parse 稳定");
 
     // 非对象项只记提示，不使整份描述失效
     ParseReport report;
-    const Item  mixed = pluginxx::ui::parseBlock(
+    const ItemPtr  mixed = pluginxx::ui::parseBlock(
         Json::parse(R"JSON({ "kind": "ListViewBase", "items": ["乱写的", 3] })JSON"),
         {},
         &report
     );
-    PLUGINXX_UI_CHECK(mixed.items.empty(), "非对象项被跳过");
+    const auto* mixedList = pluginxx::ui::as<pluginxx::ui::ListViewBaseItem>(*mixed);
+    PLUGINXX_UI_CHECK(mixedList->items.empty(), "非对象项被跳过");
     PLUGINXX_UI_CHECK(!report.warnings.empty(), "记了提示");
 }
 
 PLUGINXX_UI_TEST(控件形态包含密码) {
-    const Item item = pluginxx::ui::parseBlock(Json::parse(
+    const ItemPtr item = pluginxx::ui::parseBlock(Json::parse(
         R"JSON({ "kind": "Control", "control": "PASSWORD", "id": "token", "value": "abc" })JSON"
     ));
-    PLUGINXX_UI_CHECK_EQ(item.control, std::string("password"), "形态规范化");
+    const auto* control = pluginxx::ui::as<pluginxx::ui::ControlItem>(*item);
+    PLUGINXX_UI_CHECK_EQ(control->control, std::string("password"), "形态规范化");
 }
 
 PLUGINXX_UI_TEST(不再按数量上限截断) {
@@ -233,40 +253,43 @@ PLUGINXX_UI_TEST(不再按层级上限丢弃子块) {
         node                = wrapper;
     }
     ParseReport report;
-    const Item  item = pluginxx::ui::parseBlock(node, {}, &report);
+    const ItemPtr item = pluginxx::ui::parseBlock(node, {}, &report);
     PLUGINXX_UI_CHECK(!report.truncated, "没有截断标记");
-    const pluginxx::ui::Item* cursor = &item;
+    const pluginxx::ui::Item* cursor = item.get();
     int                       depth  = 0;
     while (!cursor->children.empty()) {
-        cursor = &cursor->children.front();
+        cursor = cursor->children.front().get();
         ++depth;
     }
     PLUGINXX_UI_CHECK_EQ(depth, 20, "深层嵌套完整保留");
 }
 
 PLUGINXX_UI_TEST(UISlot解析与往返) {
-    const pluginxx::ui::Item item = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"UISlot",
         "slot":"demo.ui.playing.lyric.top",
         "args":{"rowId":"abc"},
         "fallback":{"kind":"Text","text":"（没有内容）"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(item.kind, std::string("UISlot"), "kind");
-    PLUGINXX_UI_CHECK_EQ(item.slot, std::string("demo.ui.playing.lyric.top"), "插槽 id");
-    PLUGINXX_UI_CHECK(!item.slotArgsJson.empty(), "args 按原文本携带");
-    PLUGINXX_UI_CHECK_EQ(item.slotFallback.size(), static_cast<std::size_t>(1), "fallback 一块");
-    PLUGINXX_UI_CHECK_EQ(item.slotFallback.front().text.fallback, std::string("（没有内容）"), "fallback 文本");
+    const auto* item = pluginxx::ui::as<pluginxx::ui::UISlotItem>(*parsed);
+    PLUGINXX_UI_CHECK(item != nullptr, "UISlot 被识别");
+    PLUGINXX_UI_CHECK_EQ(item->slot, std::string("demo.ui.playing.lyric.top"), "插槽 id");
+    PLUGINXX_UI_CHECK(!item->args.empty(), "args 按原文本携带");
+    PLUGINXX_UI_CHECK_EQ(item->slotFallback.size(), static_cast<std::size_t>(1), "fallback 一块");
+    PLUGINXX_UI_CHECK_EQ(textOf(*item->slotFallback.front())->fallback,
+                         std::string("（没有内容）"), "fallback 文本");
 
-    const Json dumped = pluginxx::ui::dumpItem(item);
-    PLUGINXX_UI_CHECK_EQ(dumped["slot"].get<std::string>(), item.slot, "序列化保留插槽");
+    const Json dumped = pluginxx::ui::dumpItem(*parsed);
+    PLUGINXX_UI_CHECK_EQ(dumped["slot"].get<std::string>(), item->slot, "序列化保留插槽");
     PLUGINXX_UI_CHECK(dumped["fallback"].is_object(), "序列化保留 fallback");
-    const pluginxx::ui::Item again = pluginxx::ui::parseBlock(dumped);
-    PLUGINXX_UI_CHECK_EQ(again.slot, item.slot, "往返稳定");
-    PLUGINXX_UI_CHECK_EQ(again.text.fallback, std::string(), "UISlot 自己没有文本");
+    const pluginxx::ui::ItemPtr again = pluginxx::ui::parseBlock(dumped);
+    const auto* againSlot = pluginxx::ui::as<pluginxx::ui::UISlotItem>(*again);
+    PLUGINXX_UI_CHECK_EQ(againSlot->slot, item->slot, "往返稳定");
+    PLUGINXX_UI_CHECK(pluginxx::ui::fieldText(*again, "text") == nullptr, "UISlot 自己没有文本");
 }
 
 PLUGINXX_UI_TEST(ValueScope解析与往返) {
-    const pluginxx::ui::Item item = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"ValueScope",
         "id":"panel",
         "values":[
@@ -275,22 +298,25 @@ PLUGINXX_UI_TEST(ValueScope解析与往返) {
         ],
         "child":{"kind":"Text","text":"值作用域"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(item.kind, std::string("ValueScope"), "kind");
-    PLUGINXX_UI_CHECK_EQ(item.id, std::string("panel"), "块 id");
-    PLUGINXX_UI_CHECK(!item.valueScopeValuesJson.empty(), "values 按原文本携带");
-    PLUGINXX_UI_CHECK_EQ(item.children.size(), static_cast<std::size_t>(1), "child 一块");
-    PLUGINXX_UI_CHECK_EQ(item.children.front().text.fallback, std::string("值作用域"), "child 文本");
+    const auto* item = pluginxx::ui::as<pluginxx::ui::ValueScopeItem>(*parsed);
+    PLUGINXX_UI_CHECK(item != nullptr, "ValueScope 被识别");
+    PLUGINXX_UI_CHECK_EQ(item->id, std::string("panel"), "块 id");
+    PLUGINXX_UI_CHECK(!item->values.empty(), "values 按原文本携带");
+    PLUGINXX_UI_CHECK_EQ(item->children.size(), static_cast<std::size_t>(1), "child 一块");
+    PLUGINXX_UI_CHECK_EQ(textOf(*item->children.front())->fallback, std::string("值作用域"),
+                         "child 文本");
 
-    const Json dumped = pluginxx::ui::dumpItem(item);
-    PLUGINXX_UI_CHECK_EQ(dumped["id"].get<std::string>(), item.id, "序列化保留 id");
+    const Json dumped = pluginxx::ui::dumpItem(*parsed);
+    PLUGINXX_UI_CHECK_EQ(dumped["id"].get<std::string>(), item->id, "序列化保留 id");
     PLUGINXX_UI_CHECK(dumped["values"].is_array(), "序列化保留 values 数组");
-    const pluginxx::ui::Item again = pluginxx::ui::parseBlock(dumped);
-    PLUGINXX_UI_CHECK_EQ(again.valueScopeValuesJson, item.valueScopeValuesJson, "values 往返稳定");
-    PLUGINXX_UI_CHECK_EQ(dumped.dump(), pluginxx::ui::dumpItem(again).dump(), "整体往返稳定");
+    const pluginxx::ui::ItemPtr again = pluginxx::ui::parseBlock(dumped);
+    const auto* againScope = pluginxx::ui::as<pluginxx::ui::ValueScopeItem>(*again);
+    PLUGINXX_UI_CHECK_EQ(againScope->values, item->values, "values 往返稳定");
+    PLUGINXX_UI_CHECK_EQ(dumped.dump(), pluginxx::ui::dumpItem(*again).dump(), "整体往返稳定");
 }
 
 PLUGINXX_UI_TEST(手势与鼠标块解析与往返) {
-    const pluginxx::ui::Item detector = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"GestureDetector",
         "behavior":"translucent",
         "onTap":"open",
@@ -298,62 +324,76 @@ PLUGINXX_UI_TEST(手势与鼠标块解析与往返) {
         "onSecondaryTap":{"kind":"route","route":"ext://demo/detail"},
         "child":{"kind":"Text","text":"点我"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(detector.kind, std::string("GestureDetector"), "kind");
-    PLUGINXX_UI_CHECK_EQ(detector.behavior, std::string("translucent"), "命中行为");
-    PLUGINXX_UI_CHECK_EQ(detector.onTap.name, std::string("open"), "onTap 走短名");
-    PLUGINXX_UI_CHECK(detector.onLongPress.kind == pluginxx::ui::Action::Kind::Call, "长按是 call");
-    PLUGINXX_UI_CHECK_EQ(detector.onLongPress.argsJson, std::string(R"({"why":"long"})"),
+    const auto* detector = pluginxx::ui::as<pluginxx::ui::GestureDetectorItem>(*parsed);
+    PLUGINXX_UI_CHECK(detector != nullptr, "GestureDetector 被识别");
+    PLUGINXX_UI_CHECK_EQ(detector->behavior, std::string("translucent"), "命中行为");
+    PLUGINXX_UI_CHECK_EQ(detector->onTap.name, std::string("open"), "onTap 走短名");
+    PLUGINXX_UI_CHECK(detector->onLongPress.kind == pluginxx::ui::Action::Kind::Call, "长按是 call");
+    PLUGINXX_UI_CHECK_EQ(detector->onLongPress.argsJson, std::string(R"({"why":"long"})"),
                          "长按参数原文本携带");
-    PLUGINXX_UI_CHECK(detector.onSecondaryTap.kind == pluginxx::ui::Action::Kind::Route, "右键是 route");
-    PLUGINXX_UI_CHECK(detector.onTapDown.empty(), "没写的回调是空动作");
-    PLUGINXX_UI_CHECK_EQ(detector.children.size(), static_cast<std::size_t>(1), "child 一块");
-    PLUGINXX_UI_CHECK_EQ(detector.gestureActionCount(), static_cast<std::size_t>(3), "写了三个回调");
-    PLUGINXX_UI_CHECK(detector.interactive(), "有回调就算可交互");
+    PLUGINXX_UI_CHECK(detector->onSecondaryTap.kind == pluginxx::ui::Action::Kind::Route,
+                      "右键是 route");
+    PLUGINXX_UI_CHECK(detector->onTapDown.empty(), "没写的回调是空动作");
+    PLUGINXX_UI_CHECK_EQ(detector->children.size(), static_cast<std::size_t>(1), "child 一块");
+    PLUGINXX_UI_CHECK_EQ(detector->gestureActionCount(), static_cast<std::size_t>(3),
+                         "写了三个回调");
+    PLUGINXX_UI_CHECK(detector->interactive(), "有回调就算可交互");
 
-    const Json              dumped = pluginxx::ui::dumpItem(detector);
-    const pluginxx::ui::Item again  = pluginxx::ui::parseBlock(dumped);
-    PLUGINXX_UI_CHECK_EQ(again.behavior, detector.behavior, "往返：命中行为");
-    PLUGINXX_UI_CHECK_EQ(again.onTap.name, detector.onTap.name, "往返：onTap");
-    PLUGINXX_UI_CHECK_EQ(again.onLongPress.argsJson, detector.onLongPress.argsJson, "往返：长按参数");
-    PLUGINXX_UI_CHECK_EQ(again.onSecondaryTap.route, detector.onSecondaryTap.route, "往返：右键跳转");
+    const Json              dumped = pluginxx::ui::dumpItem(*parsed);
+    const pluginxx::ui::ItemPtr again = pluginxx::ui::parseBlock(dumped);
+    const auto* againDetector = pluginxx::ui::as<pluginxx::ui::GestureDetectorItem>(*again);
+    PLUGINXX_UI_CHECK_EQ(againDetector->behavior, detector->behavior, "往返：命中行为");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onTap.name, detector->onTap.name, "往返：onTap");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onLongPress.argsJson, detector->onLongPress.argsJson,
+                         "往返：长按参数");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onSecondaryTap.route, detector->onSecondaryTap.route,
+                         "往返：右键跳转");
     PLUGINXX_UI_CHECK_EQ(dumped["behavior"].get<std::string>(), std::string("translucent"),
                          "非默认行为写出来");
     PLUGINXX_UI_CHECK(dumped["onTapDown"].is_null(), "空动作不写");
 
-    const pluginxx::ui::Item listener = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr listenerParsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"GestureListener",
         "onPointerDown":"down",
         "onPointerSignal":"wheel",
         "child":{"kind":"Text","text":"拖"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(listener.kind, std::string("GestureListener"), "kind");
-    PLUGINXX_UI_CHECK_EQ(listener.behavior, std::string("opaque"), "命中行为缺省 opaque");
-    PLUGINXX_UI_CHECK_EQ(listener.onPointerDown.name, std::string("down"), "按下回调");
-    PLUGINXX_UI_CHECK_EQ(listener.onPointerSignal.name, std::string("wheel"), "滚轮回调");
-    PLUGINXX_UI_CHECK(listener.onPointerMove.empty(), "移动回调没写");
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(listener).dump(),
-                         pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(pluginxx::ui::dumpItem(listener))).dump(),
-                         "往返稳定");
+    const auto* listener = pluginxx::ui::as<pluginxx::ui::GestureListenerItem>(*listenerParsed);
+    PLUGINXX_UI_CHECK(listener != nullptr, "GestureListener 被识别");
+    PLUGINXX_UI_CHECK_EQ(listener->behavior, std::string("opaque"), "命中行为缺省 opaque");
+    PLUGINXX_UI_CHECK_EQ(listener->onPointerDown.name, std::string("down"), "按下回调");
+    PLUGINXX_UI_CHECK_EQ(listener->onPointerSignal.name, std::string("wheel"), "滚轮回调");
+    PLUGINXX_UI_CHECK(listener->onPointerMove.empty(), "移动回调没写");
+    PLUGINXX_UI_CHECK_EQ(
+        pluginxx::ui::dumpItem(*listenerParsed).dump(),
+        pluginxx::ui::dumpItem(*pluginxx::ui::parseBlock(pluginxx::ui::dumpItem(*listenerParsed)))
+            .dump(),
+        "往返稳定");
 
-    const pluginxx::ui::Item region = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr regionParsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"MouseRegion",
         "cursor":"CLICK",
         "opaque":false,
         "onHover":"hover",
         "child":{"kind":"Text","text":"悬停"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(region.cursor, std::string("click"), "枚举取值规范化（忽略大小写）");
-    PLUGINXX_UI_CHECK(!region.opaque, "opaque 读得到");
-    PLUGINXX_UI_CHECK_EQ(region.onHover.name, std::string("hover"), "悬停回调");
-    const Json regionDump = pluginxx::ui::dumpItem(region);
-    PLUGINXX_UI_CHECK_EQ(regionDump["cursor"].get<std::string>(), std::string("click"), "往返：光标");
+    const auto* region = pluginxx::ui::as<pluginxx::ui::MouseRegionItem>(*regionParsed);
+    PLUGINXX_UI_CHECK(region != nullptr, "MouseRegion 被识别");
+    PLUGINXX_UI_CHECK_EQ(region->cursor, std::string("click"), "枚举取值规范化（忽略大小写）");
+    PLUGINXX_UI_CHECK(!region->opaque, "opaque 读得到");
+    PLUGINXX_UI_CHECK_EQ(region->onHover.name, std::string("hover"), "悬停回调");
+    const Json regionDump = pluginxx::ui::dumpItem(*regionParsed);
+    PLUGINXX_UI_CHECK_EQ(regionDump["cursor"].get<std::string>(), std::string("click"),
+                         "往返：光标");
     PLUGINXX_UI_CHECK(!regionDump["opaque"].get<bool>(), "往返：opaque");
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::parseBlock(Json::parse(R"({"kind":"MouseRegion","cursor":"no-such-cursor"})")).cursor,
+    const pluginxx::ui::ItemPtr fallbackRegion =
+        pluginxx::ui::parseBlock(Json::parse(R"({"kind":"MouseRegion","cursor":"no-such-cursor"})"));
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::as<pluginxx::ui::MouseRegionItem>(*fallbackRegion)->cursor,
                          std::string("defer"), "未知光标取 defer");
 }
 
 PLUGINXX_UI_TEST(手势块拖动缩放与压感解析与往返) {
-    const pluginxx::ui::Item detector = pluginxx::ui::parseBlock(Json::parse(R"({
+    const pluginxx::ui::ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(R"({
         "kind":"GestureDetector",
         "onTapMove":"move",
         "onTertiaryTapUp":"middle",
@@ -367,26 +407,35 @@ PLUGINXX_UI_TEST(手势块拖动缩放与压感解析与往返) {
         "onForcePressPeak":"peak",
         "child":{"kind":"Text","text":"拖我"}
     })"));
-    PLUGINXX_UI_CHECK_EQ(detector.onTapMove.name, std::string("move"), "按下未抬起时的移动");
-    PLUGINXX_UI_CHECK_EQ(detector.onTertiaryTapUp.name, std::string("middle"), "中键单击抬起");
-    PLUGINXX_UI_CHECK_EQ(detector.onSecondaryLongPress.name, std::string("rightMenu"), "右键长按");
-    PLUGINXX_UI_CHECK_EQ(detector.onTertiaryLongPress.name, std::string("midLong"), "中键长按");
-    PLUGINXX_UI_CHECK_EQ(detector.onVerticalDragUpdate.name, std::string("vUpdate"), "垂直拖动更新");
-    PLUGINXX_UI_CHECK_EQ(detector.onHorizontalDragEnd.name, std::string("hEnd"), "水平拖动结束");
-    PLUGINXX_UI_CHECK_EQ(detector.onPanUpdate.name, std::string("panUpdate"), "平移更新");
-    PLUGINXX_UI_CHECK_EQ(detector.onScaleUpdate.name, std::string("zoom"), "缩放更新");
-    PLUGINXX_UI_CHECK_EQ(detector.onForcePressPeak.name, std::string("peak"), "压感峰值");
-    PLUGINXX_UI_CHECK(detector.onScaleStart.empty(), "没写的缩放开始是空动作");
-    PLUGINXX_UI_CHECK_EQ(detector.gestureActionCount(), static_cast<std::size_t>(10), "写了十个回调");
+    const auto* detector = pluginxx::ui::as<pluginxx::ui::GestureDetectorItem>(*parsed);
+    PLUGINXX_UI_CHECK(detector != nullptr, "GestureDetector 被识别");
+    PLUGINXX_UI_CHECK_EQ(detector->onTapMove.name, std::string("move"), "按下未抬起时的移动");
+    PLUGINXX_UI_CHECK_EQ(detector->onTertiaryTapUp.name, std::string("middle"), "中键单击抬起");
+    PLUGINXX_UI_CHECK_EQ(detector->onSecondaryLongPress.name, std::string("rightMenu"), "右键长按");
+    PLUGINXX_UI_CHECK_EQ(detector->onTertiaryLongPress.name, std::string("midLong"), "中键长按");
+    PLUGINXX_UI_CHECK_EQ(detector->onVerticalDragUpdate.name, std::string("vUpdate"),
+                         "垂直拖动更新");
+    PLUGINXX_UI_CHECK_EQ(detector->onHorizontalDragEnd.name, std::string("hEnd"), "水平拖动结束");
+    PLUGINXX_UI_CHECK_EQ(detector->onPanUpdate.name, std::string("panUpdate"), "平移更新");
+    PLUGINXX_UI_CHECK_EQ(detector->onScaleUpdate.name, std::string("zoom"), "缩放更新");
+    PLUGINXX_UI_CHECK_EQ(detector->onForcePressPeak.name, std::string("peak"), "压感峰值");
+    PLUGINXX_UI_CHECK(detector->onScaleStart.empty(), "没写的缩放开始是空动作");
+    PLUGINXX_UI_CHECK_EQ(detector->gestureActionCount(), static_cast<std::size_t>(10),
+                         "写了十个回调");
 
-    const Json              dumped = pluginxx::ui::dumpItem(detector);
-    const pluginxx::ui::Item again  = pluginxx::ui::parseBlock(dumped);
-    PLUGINXX_UI_CHECK_EQ(again.onTertiaryTapUp.name, detector.onTertiaryTapUp.name, "往返：中键单击抬起");
-    PLUGINXX_UI_CHECK_EQ(again.onSecondaryLongPress.name, detector.onSecondaryLongPress.name,
-                         "往返：右键长按");
-    PLUGINXX_UI_CHECK_EQ(again.onPanUpdate.name, detector.onPanUpdate.name, "往返：平移更新");
-    PLUGINXX_UI_CHECK_EQ(again.onScaleUpdate.name, detector.onScaleUpdate.name, "往返：缩放更新");
-    PLUGINXX_UI_CHECK_EQ(again.onForcePressPeak.name, detector.onForcePressPeak.name, "往返：压感");
+    const Json              dumped = pluginxx::ui::dumpItem(*parsed);
+    const pluginxx::ui::ItemPtr again = pluginxx::ui::parseBlock(dumped);
+    const auto* againDetector = pluginxx::ui::as<pluginxx::ui::GestureDetectorItem>(*again);
+    PLUGINXX_UI_CHECK_EQ(againDetector->onTertiaryTapUp.name, detector->onTertiaryTapUp.name,
+                         "往返：中键单击抬起");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onSecondaryLongPress.name,
+                         detector->onSecondaryLongPress.name, "往返：右键长按");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onPanUpdate.name, detector->onPanUpdate.name,
+                         "往返：平移更新");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onScaleUpdate.name, detector->onScaleUpdate.name,
+                         "往返：缩放更新");
+    PLUGINXX_UI_CHECK_EQ(againDetector->onForcePressPeak.name, detector->onForcePressPeak.name,
+                         "往返：压感");
     PLUGINXX_UI_CHECK(dumped["onScaleStart"].is_null(), "空动作不写");
 }
 
@@ -453,34 +502,34 @@ PLUGINXX_UI_TEST(广播表的保留名与非法项被忽略) {
 }
 
 PLUGINXX_UI_TEST(绑定follow解析与往返) {
-    const Item shortForm = pluginxx::ui::parseBlock(
+    const pluginxx::ui::ItemPtr shortForm = pluginxx::ui::parseBlock(
         Json::parse(R"JSON({ "kind": "Text", "text": { "$bind": "vol.value" } })JSON")
     );
-    PLUGINXX_UI_CHECK_EQ(shortForm.binds.size(), static_cast<std::size_t>(1), "一条绑定");
-    PLUGINXX_UI_CHECK(shortForm.binds.front().follow, "默认跟随");
+    PLUGINXX_UI_CHECK_EQ(shortForm->binds.size(), static_cast<std::size_t>(1), "一条绑定");
+    PLUGINXX_UI_CHECK(shortForm->binds.front().follow, "默认跟随");
 
-    const Item frozen = pluginxx::ui::parseBlock(Json::parse(R"JSON({
+    const pluginxx::ui::ItemPtr frozen = pluginxx::ui::parseBlock(Json::parse(R"JSON({
         "kind": "Text",
         "text": { "$bind": { "expr": "vol.name", "fallback": "-", "follow": false } }
     })JSON"));
-    PLUGINXX_UI_CHECK(!frozen.binds.front().follow, "follow: false 解析生效");
-    PLUGINXX_UI_CHECK_EQ(frozen.binds.front().fallbackJson, std::string("\"-\""), "fallback 原文本");
-    const Json dumped = pluginxx::ui::dumpItem(frozen);
+    PLUGINXX_UI_CHECK(!frozen->binds.front().follow, "follow: false 解析生效");
+    PLUGINXX_UI_CHECK_EQ(frozen->binds.front().fallbackJson, std::string("\"-\""), "fallback 原文本");
+    const Json dumped = pluginxx::ui::dumpItem(*frozen);
     PLUGINXX_UI_CHECK(dumped["text"]["$bind"].contains("follow"), "序列化写出 follow");
     PLUGINXX_UI_CHECK(!dumped["text"]["$bind"]["follow"].get<bool>(), "值是 false");
-    PLUGINXX_UI_CHECK(!pluginxx::ui::dumpItem(shortForm)["text"]["$bind"].contains("follow"),
+    PLUGINXX_UI_CHECK(!pluginxx::ui::dumpItem(*shortForm)["text"]["$bind"].contains("follow"),
                       "默认真不写");
-    const Item again = pluginxx::ui::parseBlock(dumped);
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(again).dump(), dumped.dump(), "往返稳定");
+    const pluginxx::ui::ItemPtr again = pluginxx::ui::parseBlock(dumped);
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(*again).dump(), dumped.dump(), "往返稳定");
 
     // follow 不是布尔值：记提示，按 true 处理
     ParseReport report;
-    const Item  wrong = pluginxx::ui::parseBlock(
+    const pluginxx::ui::ItemPtr wrong = pluginxx::ui::parseBlock(
         Json::parse(R"JSON({ "kind": "Text", "text": { "$bind": { "expr": "a", "follow": "no" } } })JSON"),
         {},
         &report
     );
-    PLUGINXX_UI_CHECK(wrong.binds.front().follow, "按 true 处理");
+    PLUGINXX_UI_CHECK(wrong->binds.front().follow, "按 true 处理");
     PLUGINXX_UI_CHECK(!report.warnings.empty(), "记了一条提示");
 }
 
@@ -496,23 +545,26 @@ PLUGINXX_UI_TEST(非块结构的值绑定往返) {
             "columns": [ { "title": { "$bind": "vol.col" }, "width": { "$bind": "vol.w" } } ],
             "rows": [ [ { "text": { "$bind": "vol.cell" } } ] ] } ]
     })JSON";
-    const Item list = pluginxx::ui::parseBlock(Json::parse(text));
-    PLUGINXX_UI_CHECK_EQ(list.items.size(), static_cast<std::size_t>(2), "两项");
-    PLUGINXX_UI_CHECK_EQ(list.items[0].binds.size(), static_cast<std::size_t>(1), "项标题绑定");
-    PLUGINXX_UI_CHECK_EQ(list.items[0].binds.front().attr, std::string("title"), "属性名");
-    PLUGINXX_UI_CHECK(list.items[0].title.empty(), "字段保持默认值");
-    PLUGINXX_UI_CHECK_EQ(list.items[1].binds.front().attr, std::string("selected"), "勾选态绑定");
-    PLUGINXX_UI_CHECK_EQ(list.menu[0].binds.size(), static_cast<std::size_t>(1), "菜单项绑定");
-    const Item table = list.toolbar.front();
-    PLUGINXX_UI_CHECK_EQ(table.columns[0].binds.size(), static_cast<std::size_t>(2), "列的标题与宽度");
-    PLUGINXX_UI_CHECK_EQ(table.rows[0][0].binds.size(), static_cast<std::size_t>(1), "单元格绑定");
-    PLUGINXX_UI_CHECK(table.rows[0][0].binds.front().follow, "默认跟随");
+    const pluginxx::ui::ItemPtr parsed = pluginxx::ui::parseBlock(Json::parse(text));
+    const auto* list = pluginxx::ui::as<pluginxx::ui::ListViewItem>(*parsed);
+    PLUGINXX_UI_CHECK_EQ(list->items.size(), static_cast<std::size_t>(2), "两项");
+    PLUGINXX_UI_CHECK_EQ(list->items[0].binds.size(), static_cast<std::size_t>(1), "项标题绑定");
+    PLUGINXX_UI_CHECK_EQ(list->items[0].binds.front().attr, std::string("title"), "属性名");
+    PLUGINXX_UI_CHECK(list->items[0].title.empty(), "字段保持默认值");
+    PLUGINXX_UI_CHECK_EQ(list->items[1].binds.front().attr, std::string("selected"), "勾选态绑定");
+    PLUGINXX_UI_CHECK_EQ(list->menu[0].binds.size(), static_cast<std::size_t>(1), "菜单项绑定");
+    const auto* table = pluginxx::ui::as<pluginxx::ui::TableItem>(*list->toolbar.front());
+    PLUGINXX_UI_CHECK(table != nullptr, "工具条里是表格");
+    PLUGINXX_UI_CHECK_EQ(table->columns[0].binds.size(), static_cast<std::size_t>(2),
+                         "列的标题与宽度");
+    PLUGINXX_UI_CHECK_EQ(table->rows[0][0].binds.size(), static_cast<std::size_t>(1), "单元格绑定");
+    PLUGINXX_UI_CHECK(table->rows[0][0].binds.front().follow, "默认跟随");
 
     // 写了绑定的单元格必须写成对象，否则绑定在往返里丢掉
-    const Json dumped = pluginxx::ui::dumpItem(list);
+    const Json dumped = pluginxx::ui::dumpItem(*parsed);
     PLUGINXX_UI_CHECK(dumped["items"][0].contains("title"), "序列化保留项标题");
     PLUGINXX_UI_CHECK(dumped["items"][0]["title"]["$bind"].is_object(), "项标题写成绑定");
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(*pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
                          "往返稳定");
 }
 
@@ -523,18 +575,19 @@ PLUGINXX_UI_TEST(每帧值节点存原文且往返稳定) {
         "color":{"kind":"smooth","ms":120,"of":{"kind":"source","name":"demo.level"}}
     })");
     ParseReport report;
-    const Item  item = pluginxx::ui::parseBlock(json, {}, &report);
-    PLUGINXX_UI_CHECK(item.known, "块被识别");
-    PLUGINXX_UI_CHECK_EQ(item.valueNodes.size(), static_cast<std::size_t>(1), "只记了一个节点");
-    PLUGINXX_UI_CHECK_EQ(item.valueNodes.front().attr, std::string("color"), "节点位置是 color");
-    PLUGINXX_UI_CHECK(item.text.fallback == std::string("静态文本"), "别的字段照常解析");
-    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(item), "有每帧值");
-    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(item, "color") != nullptr, "按属性找得到节点");
-    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(item, "text") == nullptr, "没写节点的属性找不到");
+    const pluginxx::ui::ItemPtr item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK(item->isKnown(), "块被识别");
+    PLUGINXX_UI_CHECK_EQ(item->valueNodes.size(), static_cast<std::size_t>(1), "只记了一个节点");
+    PLUGINXX_UI_CHECK_EQ(item->valueNodes.front().attr, std::string("color"), "节点位置是 color");
+    PLUGINXX_UI_CHECK(textOf(*item)->fallback == std::string("静态文本"), "别的字段照常解析");
+    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(*item), "有每帧值");
+    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(*item, "color") != nullptr, "按属性找得到节点");
+    PLUGINXX_UI_CHECK(pluginxx::ui::nodeOf(*item, "text") == nullptr, "没写节点的属性找不到");
 
-    const Json dumped = pluginxx::ui::dumpItem(item);
-    PLUGINXX_UI_CHECK_EQ(dumped["color"]["kind"].get<std::string>(), std::string("smooth"), "节点原样写回");
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
+    const Json dumped = pluginxx::ui::dumpItem(*item);
+    PLUGINXX_UI_CHECK_EQ(dumped["color"]["kind"].get<std::string>(), std::string("smooth"),
+                         "节点原样写回");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::dumpItem(*pluginxx::ui::parseBlock(dumped)).dump(), dumped.dump(),
                          "往返稳定");
 }
 
@@ -545,10 +598,12 @@ PLUGINXX_UI_TEST(每帧值在子块里也算且尺寸位置不告警) {
         "children":[{"kind":"Progress","value":{"kind":"smooth","of":{"kind":"source","name":"plugin.demo.position"}}}]
     })");
     ParseReport report;
-    const Item  item = pluginxx::ui::parseBlock(json, {}, &report);
-    PLUGINXX_UI_CHECK_EQ(item.valueNodes.size(), static_cast<std::size_t>(1), "只记顶层写了节点的属性");
-    PLUGINXX_UI_CHECK(item.hasGap, "gap 字段仍在（保持默认值）");
-    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(item), "子块里有节点也算");
+    const pluginxx::ui::ItemPtr item = pluginxx::ui::parseBlock(json, {}, &report);
+    PLUGINXX_UI_CHECK_EQ(item->valueNodes.size(), static_cast<std::size_t>(1),
+                         "只记顶层写了节点的属性");
+    const auto* column = pluginxx::ui::as<pluginxx::ui::ColumnItem>(*item);
+    PLUGINXX_UI_CHECK(column != nullptr && column->hasGap, "gap 字段仍在（保持默认值）");
+    PLUGINXX_UI_CHECK(pluginxx::ui::hasPerFrameValues(*item), "子块里有节点也算");
     PLUGINXX_UI_CHECK(report.warnings.empty(), "节点不当成非法尺寸/子块");
 }
 
@@ -568,4 +623,3 @@ PLUGINXX_UI_TEST(能力段往返) {
     PLUGINXX_UI_CHECK_EQ(minBack.blocks.size(), static_cast<std::size_t>(1), "最小能力只有 Text");
     PLUGINXX_UI_CHECK(!minBack.percent, "最小能力不支持 percent");
 }
-

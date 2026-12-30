@@ -43,7 +43,7 @@ PLUGINXX_UI_TEST(纯文本的基本形态) {
 }
 
 PLUGINXX_UI_TEST(纯文本逐行形态) {
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"KV","pairs":[{"k":"a","v":"1"},{"k":"bb","v":"2"}]},
         {"kind":"Progress","label":"进度","value":50,"unit":"%"},
         {"kind":"Badge","text":"OK"}
@@ -53,11 +53,11 @@ PLUGINXX_UI_TEST(纯文本逐行形态) {
 }
 
 PLUGINXX_UI_TEST(纯文本按宽度折行) {
-    const std::vector<Item> items =
+    const auto items =
         pluginxx::ui::parseBlocks(Json::parse(R"([{"kind":"Text","text":"abcdefgh"}])"));
     PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainText(items, 4), std::string("abcd\nefgh"), "硬折行");
     // 宽字符不会被从中间切开
-    const std::vector<Item> wide =
+    const auto wide =
         pluginxx::ui::parseBlocks(Json::parse(R"([{"kind":"Text","text":"中文abc"}])"));
     PLUGINXX_UI_CHECK_EQ(
         pluginxx::ui::plainText(wide, 4), std::string("中文\nabc"), "按显示列宽折行"
@@ -66,19 +66,19 @@ PLUGINXX_UI_TEST(纯文本按宽度折行) {
 
 PLUGINXX_UI_TEST(纯文本的缩进留白) {
     // Padding 的左留白折算成缩进列数（u → 列，默认每列 8u）; 折行宽度扣掉缩进
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Padding","padding":16,"child":{"kind":"Text","text":"abc"}}
     ])"));
     PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainText(items), std::string("  abc"), "两列缩进");
     PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainText(items, 6), std::string("  abc"), "缩进后仍放得下");
-    const std::vector<Item> wrapped = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto wrapped = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Padding","padding":16,"child":{"kind":"Text","text":"abcdefgh"}}
     ])"));
     PLUGINXX_UI_CHECK_EQ(
         pluginxx::ui::plainText(wrapped, 6), std::string("  abcd\n  efgh"), "折行后每行都带缩进"
     );
     // 其余三边的留白在行式文本里没有意义（忽略）；左留白不足半列时折算结果是 0 列
-    const std::vector<Item> others = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto others = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Padding","padding":{"left":3,"top":40,"right":40,"bottom":40},
          "child":{"kind":"Text","text":"x"}}
     ])"));
@@ -86,7 +86,7 @@ PLUGINXX_UI_TEST(纯文本的缩进留白) {
 }
 
 PLUGINXX_UI_TEST(纯文本的容器与降级形态) {
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Block","title":"卡片","child":{"kind":"Text","text":"内容"}},
         {"kind":"Row","children":[{"kind":"Text","text":"左"},{"kind":"Text","text":"右"}]},
         {"kind":"Button","label":"保存"},
@@ -172,7 +172,7 @@ PLUGINXX_UI_TEST(纯文本两侧结果一致) {
 }
 
 PLUGINXX_UI_TEST(列表块与密码的纯文本) {
-    const Item item = pluginxx::ui::parseBlock(Json::parse(R"JSON(
+    const pluginxx::ui::ItemPtr item = pluginxx::ui::parseBlock(Json::parse(R"JSON(
 {
   "kind": "ListViewBase",
   "items": [
@@ -180,19 +180,19 @@ PLUGINXX_UI_TEST(列表块与密码的纯文本) {
     { "title": "我的收藏" }
   ]
 })JSON"));
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(item),
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(*item),
                          std::string("每周新歌 - 每周一更新  12 首\n我的收藏"), "列表行格式");
 
-    const Item empty = pluginxx::ui::parseBlock(Json::parse(
+    const pluginxx::ui::ItemPtr empty = pluginxx::ui::parseBlock(Json::parse(
         R"JSON({ "kind": "ListView", "emptyText": "还没有订阅", "items": [] })JSON"
     ));
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(empty), std::string("还没有订阅"), "空列表提示");
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(*empty), std::string("还没有订阅"), "空列表提示");
 
-    const Item password = pluginxx::ui::parseBlock(Json::parse(
+    const pluginxx::ui::ItemPtr password = pluginxx::ui::parseBlock(Json::parse(
         R"JSON({ "kind": "Control", "control": "password", "id": "t", "label": "访问令牌",
                  "value": "secret" })JSON"
     ));
-    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(password), std::string("访问令牌: ***"),
+    PLUGINXX_UI_CHECK_EQ(pluginxx::ui::plainTextItem(*password), std::string("访问令牌: ***"),
                          "密码打码");
 }
 
@@ -203,7 +203,7 @@ PLUGINXX_UI_TEST(显示列宽) {
 }
 
 PLUGINXX_UI_TEST(样式容器只看内容与按钮glyph兜底) {
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"ThemeScope","data":{"text":{"main":"#ff000000"}},
          "child":{"kind":"Text","text":"带样式的子块"}},
         {"kind":"Button","glyph":"▶","variant":"simple"},
@@ -215,7 +215,7 @@ PLUGINXX_UI_TEST(样式容器只看内容与按钮glyph兜底) {
 }
 
 PLUGINXX_UI_TEST(值作用域只看内容) {
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"ValueScope","id":"panel",
          "values":[{"id":"count","value":0}],
          "child":{"kind":"Text","text":"值作用域"}}

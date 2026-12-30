@@ -5,20 +5,26 @@
 /// 适合"主程序自己画界面"以及插件需要按逻辑动态决定结构时使用；跨语言复用同一套
 /// 结构时优先用生成的 kit（kit.g.h / pluginxx_ui.kit）。
 ///
+/// 每个构建器返回 `ItemPtr`（按 kind 拆分的子类，见 gen/model.g.h），容器把子块
+/// 以参数形式收下（`std::unique_ptr` 不能放进 `initializer_list`）。
+///
 /// 用法：
 /// ```cpp
 /// using namespace pluginxx::ui;
-/// Item card = build::card(
-///     build::title("统计"),
-///     build::row({build::text("切歌次数"), build::spacer(), build::badge("3")})
+/// ItemPtr card = build::card(
+///     build::withGap(build::row(
+///         build::text("切歌次数"), build::spacer(), build::badge("3")), 8),
+///     "统计"
 /// );
 /// ```
+#include "pluginxx/ui/client.h"
 #include "pluginxx/ui/gen/blocks.g.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/item.h"
 
 #include <utilxx_base/json.h>
 
-#include <initializer_list>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,194 +44,232 @@ inline bool isKnownKind(std::string_view kind) {
     return false;
 }
 
-inline Item node(std::string_view kind) {
-    Item item;
-    item.kind.assign(kind);
-    item.known = isKnownKind(kind);
+/// 按名字建一个块：内置块给对应子类，客户端定义的块给 ClientItem，认不出给 UnknownItem
+inline ItemPtr node(std::string_view kind) {
+    if (kind.empty()) {
+        return std::make_unique<UnknownItem>();
+    }
+    for (const BlockMeta& meta : gen::kBlockTable) {
+        if (detail::iequals(meta.kind, kind)) {
+            return makeItem(static_cast<BlockKind>(&meta - gen::kBlockTable));
+        }
+    }
+    if (clientDefinition().metaOf(kind) != nullptr) {
+        auto item       = std::make_unique<ClientItem>();
+        item->kindText  = std::string(kind);
+        return item;
+    }
+    auto item      = std::make_unique<UnknownItem>();
+    item->kindText = std::string(kind);
     return item;
+}
+
+/// 把一个或多个子块收进容器的 children
+template <typename... Args>
+inline void appendChildren(std::vector<ItemPtr>& out, Args&&... args) {
+    (out.push_back(std::forward<Args>(args)), ...);
 }
 
 /// 文本类
-inline Item text(std::string_view value) {
-    Item item = node("Text");
-    item.text = TextValue::of(value);
+inline ItemPtr text(std::string_view value) {
+    auto item  = std::make_unique<TextItem>();
+    item->text = TextValue::of(value);
     return item;
 }
 
-inline Item title(std::string_view value) {
-    Item item = text(value);
-    item.textType = "title";
+inline ItemPtr title(std::string_view value) {
+    auto item  = std::make_unique<TextItem>();
+    item->text = TextValue::of(value);
+    item->type = "title";
     return item;
 }
 
-inline Item caption(std::string_view value) {
-    Item item = text(value);
-    item.textType = "caption";
-    item.color     = "hint";
+inline ItemPtr caption(std::string_view value) {
+    auto item   = std::make_unique<TextItem>();
+    item->text  = TextValue::of(value);
+    item->type  = "caption";
+    item->color = "hint";
     return item;
 }
 
-inline Item markdown(std::string_view source) {
-    Item item = node("Markdown");
-    item.markdown.assign(source);
+inline ItemPtr markdown(std::string_view source) {
+    auto item  = std::make_unique<MarkdownItem>();
+    item->text = std::string(source);
     return item;
 }
 
 /// 布局类
-inline Item divider() {
-    return node("Divider");
+inline ItemPtr divider() {
+    return std::make_unique<DividerItem>();
 }
 
-inline Item gap(const double size = 0.0) {
-    Item item = node("Gap");
-    item.size = size > 0.0 ? SizeValue::of(size) : SizeValue::autoValue();
+inline ItemPtr gap(const double size = 0.0) {
+    auto item  = std::make_unique<GapItem>();
+    item->size = size > 0.0 ? SizeValue::of(size) : SizeValue::autoValue();
     return item;
 }
 
-inline Item spacer(const int flex = 1) {
-    Item item = node("Spacer");
-    item.flex = flex < 1 ? 1 : flex;
+inline ItemPtr spacer(const int flex = 1) {
+    auto item  = std::make_unique<SpacerItem>();
+    item->flex = flex < 1 ? 1 : flex;
     return item;
 }
 
-inline Item row(std::initializer_list<Item> children, const double gapSize = 0.0) {
-    Item item = node("Row");
-    item.children.assign(children);
-    if (gapSize > 0.0) {
-        item.hasGap = true;
-        item.gap    = SizeValue::of(gapSize);
+/// Row / Column 的间距（`gapSize` <= 0 不改）
+inline ItemPtr withGap(ItemPtr item, const double gapSize) {
+    if (item == nullptr || gapSize <= 0.0) {
+        return item;
+    }
+    if (auto* row = as<RowItem>(*item)) {
+        row->hasGap = true;
+        row->gap    = SizeValue::of(gapSize);
+    } else if (auto* column = as<ColumnItem>(*item)) {
+        column->hasGap = true;
+        column->gap    = SizeValue::of(gapSize);
     }
     return item;
 }
 
-inline Item column(std::initializer_list<Item> children, const double gapSize = 0.0) {
-    Item item = node("Column");
-    item.children.assign(children);
-    if (gapSize > 0.0) {
-        item.hasGap = true;
-        item.gap    = SizeValue::of(gapSize);
+template <typename... Args>
+inline ItemPtr row(Args&&... children) {
+    auto item = std::make_unique<RowItem>();
+    appendChildren(item->children, std::forward<Args>(children)...);
+    return item;
+}
+
+template <typename... Args>
+inline ItemPtr column(Args&&... children) {
+    auto item = std::make_unique<ColumnItem>();
+    appendChildren(item->children, std::forward<Args>(children)...);
+    return item;
+}
+
+inline ItemPtr expanded(ItemPtr child, const int flex = 1) {
+    auto item  = std::make_unique<ExpandedItem>();
+    item->flex = flex < 1 ? 1 : flex;
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
     }
     return item;
 }
 
-inline Item expanded(Item child, const int flex = 1) {
-    Item item = node("Expanded");
-    item.flex = flex < 1 ? 1 : flex;
-    item.children.push_back(std::move(child));
-    return item;
-}
-
-inline Item sizedBox(const double width, const double height, Item child = {}) {
-    Item item = node("SizedBox");
+inline ItemPtr sizedBox(const double width, const double height, ItemPtr child = nullptr) {
+    auto item = std::make_unique<SizedBoxItem>();
     if (width > 0.0) {
-        item.width = SizeValue::of(width);
+        item->width = SizeValue::of(width);
     }
     if (height > 0.0) {
-        item.height = SizeValue::of(height);
+        item->height = SizeValue::of(height);
     }
-    if (!child.kind.empty()) {
-        item.children.push_back(std::move(child));
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
     }
     return item;
 }
 
-inline Item padding(const Edges& insets, Item child) {
-    Item item = node("Padding");
-    item.padding    = insets;
-    item.hasPadding = true;
-    item.children.push_back(std::move(child));
+inline ItemPtr padding(const Edges& insets, ItemPtr child) {
+    auto item       = std::make_unique<PaddingItem>();
+    item->padding   = insets;
+    item->hasPadding = true;
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
+    }
     return item;
 }
 
-inline Item align(Item child, std::string_view horizontal = "center",
-                  std::string_view vertical = "center") {
-    Item item = node("Align");
-    item.align.assign(horizontal);
-    item.vertical.assign(vertical);
-    item.children.push_back(std::move(child));
+inline ItemPtr align(ItemPtr child, std::string_view horizontal = "center",
+                     std::string_view vertical = "center") {
+    auto item      = std::make_unique<AlignItem>();
+    item->align    = std::string(horizontal);
+    item->vertical = std::string(vertical);
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
+    }
     return item;
 }
 
-inline Item stack(std::initializer_list<Item> children) {
-    Item item = node("Stack");
-    item.children.assign(children);
+template <typename... Args>
+inline ItemPtr stack(Args&&... children) {
+    auto item = std::make_unique<StackItem>();
+    appendChildren(item->children, std::forward<Args>(children)...);
     return item;
 }
 
 /// 内容块与交互
-inline Item card(Item child, std::string_view blockTitle = {}, std::string_view variant = "card") {
-    Item item = node("Block");
-    item.title   = TextValue::of(blockTitle);
-    item.variant.assign(variant);
-    if (!child.kind.empty()) {
-        item.children.push_back(std::move(child));
+inline ItemPtr card(ItemPtr child, std::string_view blockTitle = {},
+                    std::string_view variant = "card") {
+    auto item     = std::make_unique<BlockItem>();
+    item->title   = TextValue::of(blockTitle);
+    item->variant = std::string(variant);
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
     }
     return item;
 }
 
-inline Item button(std::string_view label, Action action = {},
-                   std::string_view variant = "normal", bool highlight = false,
-                   SizeValue size = {}) {
-    Item item = node("Button");
-    item.label = TextValue::of(label);
-    item.variant.assign(variant);
-    item.highlight = highlight;
-    item.size = size;
-    item.action = std::move(action);
+inline ItemPtr button(std::string_view label, Action action = {},
+                      std::string_view variant = "normal", bool highlight = false,
+                      SizeValue size = {}) {
+    auto item       = std::make_unique<ButtonItem>();
+    item->label     = TextValue::of(label);
+    item->variant   = std::string(variant);
+    item->highlight = highlight;
+    item->size      = size;
+    item->action    = std::move(action);
     return item;
 }
 
-inline Item badge(std::string_view value, std::string_view color = "accent") {
-    Item item = node("Badge");
-    item.text = TextValue::of(value);
-    item.color.assign(color);
+inline ItemPtr badge(std::string_view value, std::string_view color = "accent") {
+    auto item   = std::make_unique<BadgeItem>();
+    item->text  = TextValue::of(value);
+    item->color = std::string(color);
     return item;
 }
 
-inline Item progress(const double value, const double total = 100.0,
-                     std::string_view unit = "%") {
-    Item item = node("Progress");
-    item.value = value;
-    item.total = total;
-    item.unit.assign(unit);
+inline ItemPtr progress(const double value, const double total = 100.0,
+                        std::string_view unit = "%") {
+    auto item     = std::make_unique<ProgressItem>();
+    item->value   = value;
+    item->total   = total;
+    item->unit    = std::string(unit);
     return item;
 }
 
-inline Item kv(std::vector<KeyValuePair> pairs) {
-    Item item = node("KV");
-    item.pairs = std::move(pairs);
+inline ItemPtr kv(std::vector<KeyValuePair> pairs) {
+    auto item   = std::make_unique<KVItem>();
+    item->pairs = std::move(pairs);
     return item;
 }
 
 /// 折叠分组；`loading` 为真时由客户端把前导标记换成加载动画
-inline Item collapse(
+inline ItemPtr collapse(
     std::string_view id,
     std::string_view title,
-    Item             child,
+    ItemPtr          child,
     const bool       expanded = true,
     const bool       loading  = false
 ) {
-    Item item = node("Collapse");
-    item.id.assign(id);
-    item.title = TextValue::of(title);
-    item.expanded = expanded;
-    item.loading  = loading;
-    if (!child.kind.empty()) {
-        item.children.push_back(std::move(child));
+    auto item       = std::make_unique<CollapseItem>();
+    item->id        = std::string(id);
+    item->title     = TextValue::of(title);
+    item->expanded  = expanded;
+    item->loading   = loading;
+    if (child != nullptr) {
+        item->children.push_back(std::move(child));
     }
     return item;
 }
 
 /// 加载动画的一帧（帧由客户端动画时钟推进；不支持的客户端不画）
-inline Item spinner(
+inline ItemPtr spinner(
     std::string_view color      = "hint",
     const bool       active     = true,
     const int        intervalMs = 0
 ) {
-    Item item = node("Spinner");
-    item.color.assign(color);
-    item.active     = active;
-    item.intervalMs = intervalMs;
+    auto item          = std::make_unique<SpinnerItem>();
+    item->color        = std::string(color);
+    item->active       = active;
+    item->intervalMs   = intervalMs;
     return item;
 }
 
@@ -235,8 +279,8 @@ inline Item spinner(
 /// - `follow` 为假时这条广播变化不触发重算（不冻结取值）。
 ///
 /// ```cpp
-/// Item header = build::text("+");
-/// header.binds.push_back(build::bind("text", "", "vol.value"));
+/// ItemPtr header = build::text("+");
+/// header->binds.push_back(build::bind("text", "", "vol.value"));
 /// ```
 inline AttrBind bind(
     std::string_view attr,
@@ -303,7 +347,7 @@ inline utilxx_base::Json valueBind(
 
 /// `{"kind": …}` 每帧值节点（JSON 形态）：`params` 的成员平铺在同一对象里
 ///
-/// 与组件构建器 `node(kind)` 的区别：那个返回 `Item` 模型，这个返回可直接放进文档的 JSON。
+/// 与组件构建器 `node(kind)` 的区别：那个返回 `ItemPtr` 模型，这个返回可直接放进文档的 JSON。
 inline utilxx_base::Json valueNode(std::string_view kind, utilxx_base::Json params = {}) {
     utilxx_base::Json out = utilxx_base::Json::object();
     if (params.is_object()) {
@@ -313,30 +357,30 @@ inline utilxx_base::Json valueNode(std::string_view kind, utilxx_base::Json para
     return out;
 }
 
-inline Item icon(std::string_view name, std::string_view glyph) {
-    Item item = node("Icon");
-    item.icon.assign(name);
-    item.glyph.assign(glyph);
+inline ItemPtr icon(std::string_view name, std::string_view glyph) {
+    auto item    = std::make_unique<IconItem>();
+    item->name   = std::string(name);
+    item->glyph  = std::string(glyph);
     return item;
 }
 
-inline Item image(std::string_view source, std::string_view src, std::string_view alt = {}) {
-    Item item = node("Image");
-    item.source.assign(source);
-    item.src.assign(src);
-    item.alt = TextValue::of(alt);
+inline ItemPtr image(std::string_view source, std::string_view src, std::string_view alt = {}) {
+    auto item    = std::make_unique<ImageItem>();
+    item->source = std::string(source);
+    item->src    = std::string(src);
+    item->alt    = TextValue::of(alt);
     return item;
 }
 
 /// 控件：值变化时客户端派发 `action`，并在参数里补 `{"id":…,"value":…}`
-inline Item control(std::string_view form, std::string_view controlId, TextValue label = {},
-                    Action action = {}, std::string_view valueJson = {}) {
-    Item item = node("Control");
-    item.control.assign(form);
-    item.id.assign(controlId);
-    item.label       = std::move(label);
-    item.action      = std::move(action);
-    item.valueJson.assign(valueJson);
+inline ItemPtr control(std::string_view form, std::string_view controlId, TextValue label = {},
+                       Action action = {}, std::string_view valueJson = {}) {
+    auto item        = std::make_unique<ControlItem>();
+    item->control    = std::string(form);
+    item->id         = std::string(controlId);
+    item->label      = std::move(label);
+    item->action     = std::move(action);
+    item->value      = std::string(valueJson);
     return item;
 }
 

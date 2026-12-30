@@ -2,6 +2,7 @@
 #include "pluginxx/ui/parse.h"
 
 #include "pluginxx/ui/client.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/gen/blocks.g.h"
 
 #include <utilxx_base/json.h>
@@ -124,9 +125,9 @@ void ParseReport::warn(std::string message) {
 }
 
 // 客户端块字段的解析与回写（定义在序列化部分之后，那里能用到全部工具）
-void parseClientFields(const ClientBlockMeta& meta, const Json& json, Item& item,
+void parseClientFields(const ClientBlockMeta& meta, const Json& json, ClientItem& item,
                        const Limits& limits, ParseReport* report, int depth);
-void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out);
+void dumpClientFields(const ClientBlockMeta& meta, const ClientItem& item, Json& out);
 
 namespace {
 
@@ -366,7 +367,7 @@ struct Ctx {
     }
 };
 
-Item parseBlockImpl(const Json& json, const Ctx& ctx, int depth);
+ItemPtr parseBlockImpl(const Json& json, const Ctx& ctx, int depth);
 
 /// 取上限（0 = 不限制）：解析规模限制已移除，`Limits` 的默认值就是 0
 template <typename T>
@@ -379,9 +380,9 @@ std::size_t clampCount(const std::size_t value, const T limit) {
 }
 
 /// 解析子块数组（带数量与层级上限；上限为 0 时不限制）
-std::vector<Item> parseChildren(const Json& json, const Ctx& ctx, const int depth,
-                                const std::string& what) {
-    std::vector<Item> out;
+std::vector<ItemPtr> parseChildren(const Json& json, const Ctx& ctx, const int depth,
+                                   const std::string& what) {
+    std::vector<ItemPtr> out;
     if (ctx.limits->maxDepth > 0 && depth >= ctx.limits->maxDepth) {
         ctx.truncate(what + " 超过层级上限 " + std::to_string(ctx.limits->maxDepth) + "，子块被丢弃");
         return out;
@@ -404,9 +405,9 @@ std::vector<Item> parseChildren(const Json& json, const Ctx& ctx, const int dept
 /// 单块容器的子块（字段 [field]，模型里也存进 Item::children，最多一项）
 ///
 /// 写成数组时按第一块处理（旧的 `children` 写法）并记一条提示；空数组与其它类型都当作没有子块。
-std::vector<Item> parseSingleChildAt(const Json& json, const Ctx& ctx, const int depth,
-                                    const std::string& field, const std::string& what) {
-    std::vector<Item> out;
+std::vector<ItemPtr> parseSingleChildAt(const Json& json, const Ctx& ctx, const int depth,
+                                       const std::string& field, const std::string& what) {
+    std::vector<ItemPtr> out;
     if (!json.is_object()) {
         return out;
     }
@@ -437,8 +438,8 @@ std::vector<Item> parseSingleChildAt(const Json& json, const Ctx& ctx, const int
 }
 
 /// 单块容器的子块（字段固定为 `child`）
-std::vector<Item> parseSingleChild(const Json& json, const Ctx& ctx, const int depth,
-                                  const std::string& what) {
+std::vector<ItemPtr> parseSingleChild(const Json& json, const Ctx& ctx, const int depth,
+                                     const std::string& what) {
     return parseSingleChildAt(json, ctx, depth, "child", what);
 }
 
@@ -795,7 +796,7 @@ void collectNodes(const Json& json, Item& item) {
 /// 收集一个块上的属性绑定（任意 kind 都可写，与字段名一致）
 void collectBindings(const Json& json, Item& item, ParseReport* report) {    for (auto it = json.begin(); it != json.end(); ++it) {
         AttrBind bind;
-        if (!bindingOf(it.value(), bind, report, std::string{item.kind} + "." + it.key())) {
+        if (!bindingOf(it.value(), bind, report, std::string{item.kindName()} + "." + it.key())) {
             continue;
         }
         bind.attr = it.key();
@@ -804,13 +805,12 @@ void collectBindings(const Json& json, Item& item, ParseReport* report) {    for
 }
 
 /// 解析一个块
-Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
-    Item item;
+ItemPtr parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     if (!json.is_object()) {
         // 非对象既不是块也不是文本：返回未识别的空块（客户端跳过）
-        item.kind  = "Text";
-        item.known = false;
-        return item;
+        auto unknown      = std::make_unique<UnknownItem>();
+        unknown->kindText = "Text";
+        return unknown;
     }
 
     const std::string rawKind(fieldString(json, "kind"));
@@ -819,423 +819,462 @@ Item parseBlockImpl(const Json& json, const Ctx& ctx, const int depth) {
     const std::string_view canonical =
         clientMeta != nullptr ? clientMeta->kind : canonicalKind(rawKind);
     if (canonical.empty()) {
-        item.kind     = rawKind.empty() ? "Text" : rawKind;
-        item.known    = false;
+        auto unknown      = std::make_unique<UnknownItem>();
+        unknown->kindText = rawKind.empty() ? "Text" : rawKind;
         // 别的客户端的块：整块忽略（不是“本客户端不支持”），不参与降级
-        item.foreign  = client.isForeign(rawKind);
-        item.fallback = fieldString(json, "fallback");
-        return item;
+        unknown->foreign  = client.isForeign(rawKind);
+        unknown->fallback = fieldString(json, "fallback");
+        return unknown;
     }
-    item.kind = std::string(canonical);
+
+    // 按规范名建对应的子类（客户端块是 ClientItem，其余按 BlockKind 建）
+    ItemPtr item;
+    if (clientMeta != nullptr) {
+        auto clientItem   = std::make_unique<ClientItem>();
+        clientItem->kindText = std::string(canonical);
+        item = std::move(clientItem);
+    } else {
+        const BlockMeta* meta = findBlockMeta(canonical);
+        item = makeItem(meta != nullptr ? static_cast<BlockKind>(meta - gen::kBlockTable)
+                                        : BlockKind::Unknown);
+    }
+    const std::string kindText(item->kindName());
 
     // 每帧值：值位置写成节点时记下来（字段照常解析，保持字面量或默认值）
-    collectNodes(json, item);
+    collectNodes(json, *item);
 
-    item.id       = fieldString(json, "id");
-    item.fallback = fieldString(json, "fallback");
-    item.action   = actionOf(json["action"]);
+    item->id       = fieldString(json, "id");
+    item->fallback = fieldString(json, "fallback");
+    item->action   = actionOf(json["action"]);
     // 公共字段 `visible`：只取字面量；写成绑定（{"$bind": …}）时由 collectBindings 记下，
     // 字段保持默认值，客户端求值后写回
-    item.visible = fieldBool(json, "visible", true);
+    item->visible = fieldBool(json, "visible", true);
     // 属性绑定与 kind 无关：凡是值写成 {"$bind": …} 的键都记下来，字段保持默认值
-    collectBindings(json, item, ctx.report);
+    collectBindings(json, *item, ctx.report);
 
-    if (fieldHas(json, "text")) {
+    // 文本字段（带长度上限的截断；只有要它的 kind 才调）
+    const auto parseText = [&ctx, &json](TextValue& out) {
+        if (!fieldHas(json, "text")) {
+            return;
+        }
         const Json& raw = json["text"];
         if (raw.is_string()) {
-            item.text.fallback = clampTextBytes(raw.get_string_view(), ctx.limits->maxTextBytes);
+            out.fallback = clampTextBytes(raw.get_string_view(), ctx.limits->maxTextBytes);
         } else {
-            item.text = textValueOf(raw);
+            out = textValueOf(raw);
         }
-    }
-    if (ctx.limits->maxTextBytes > 0 &&
-        item.text.fallback.size() > ctx.limits->maxTextBytes) {
-        item.text.fallback = clampTextBytes(item.text.fallback, ctx.limits->maxTextBytes);
-        ctx.truncate("文本超过长度上限，已截断");
-    }
+        if (ctx.limits->maxTextBytes > 0 && out.fallback.size() > ctx.limits->maxTextBytes) {
+            out.fallback = clampTextBytes(out.fallback, ctx.limits->maxTextBytes);
+            ctx.truncate("文本超过长度上限，已截断");
+        }
+    };
 
     // 客户端专属块：公共字段已经写好，其余字段按定义里的字段表解析
     if (clientMeta != nullptr) {
-        parseClientFields(*clientMeta, json, item, *ctx.limits, ctx.report, depth);
+        parseClientFields(*clientMeta, json, static_cast<ClientItem&>(*item), *ctx.limits,
+                          ctx.report, depth);
         return item;
     }
 
-    if (canonical == "Text") {
-        item.textType = fieldEnum(json, "type", PLUGINXX_UI_ENUM(gen::kEnumTextType), "body");
-        item.color     = fieldColor(json, "color");
-        item.bold     = fieldBool(json, "bold", false);
-        item.dim      = fieldBool(json, "dim", false);
-        item.mono     = fieldBool(json, "mono", false);
-        item.wrap     = fieldBool(json, "wrap", true);
-        item.maxLines = static_cast<int>(fieldNumber(json, "maxLines", 0.0));
-        item.align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignH), "start");
+    if (auto* text = as<TextItem>(*item)) {
+        parseText(text->text);
+        text->type     = fieldEnum(json, "type", PLUGINXX_UI_ENUM(gen::kEnumTextType), "body");
+        text->color    = fieldColor(json, "color");
+        text->bold     = fieldBool(json, "bold", false);
+        text->dim      = fieldBool(json, "dim", false);
+        text->mono     = fieldBool(json, "mono", false);
+        text->wrap     = fieldBool(json, "wrap", true);
+        text->maxLines = static_cast<int>(fieldNumber(json, "maxLines", 0.0));
+        text->align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignH), "start");
         return item;
     }
     if (canonical == "Divider") {
         return item;
     }
-    if (canonical == "Gap") {
-        item.size = fieldHas(json, "size")
+    if (auto* gap = as<GapItem>(*item)) {
+        gap->size = fieldHas(json, "size")
                         ? sizeValueOf(json["size"], ctx.report, "Gap.size")
                         : SizeValue::autoValue();
         return item;
     }
-    if (canonical == "Button") {
-        item.label     = textValueOf(json["label"]);
-        item.variant   = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumButtonVariant),
-                                   "normal");
-        item.highlight = fieldBool(json, "highlight", false);
-        item.icon      = fieldString(json, "icon");
-        item.glyph     = fieldString(json, "glyph");
+    if (auto* button = as<ButtonItem>(*item)) {
+        button->label     = textValueOf(json["label"]);
+        button->variant   = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumButtonVariant),
+                                      "normal");
+        button->highlight = fieldBool(json, "highlight", false);
+        button->icon      = fieldString(json, "icon");
+        button->glyph     = fieldString(json, "glyph");
         // 不写 color 就是空串（按主题取色）；写了就用它当内容色
-        item.color     = fieldColor(json, "color", "");
-        item.size      = fieldHas(json, "size")
-                             ? sizeValueOf(json["size"], ctx.report, "Button.size")
-                             : SizeValue::autoValue();
-        item.disabled  = fieldBool(json, "disabled", false);
+        button->color     = fieldColor(json, "color", "");
+        button->size      = fieldHas(json, "size")
+                                ? sizeValueOf(json["size"], ctx.report, "Button.size")
+                                : SizeValue::autoValue();
+        button->disabled  = fieldBool(json, "disabled", false);
         return item;
     }
-    if (canonical == "Block") {
-        item.title   = textValueOf(json["title"]);
-        item.variant = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumBlockVariant), "card");
+    if (auto* block = as<BlockItem>(*item)) {
+        block->title   = textValueOf(json["title"]);
+        block->variant = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumBlockVariant),
+                                   "card");
         if (fieldHas(json, "padding")) {
-            item.padding    = edgesOf(json["padding"], ctx.report, "Block.padding");
-            item.hasPadding = true;
+            block->padding    = edgesOf(json["padding"], ctx.report, "Block.padding");
+            block->hasPadding = true;
         }
         if (fieldHas(json, "margin")) {
-            item.margin    = edgesOf(json["margin"], ctx.report, "Block.margin");
-            item.hasMargin = true;
+            block->margin    = edgesOf(json["margin"], ctx.report, "Block.margin");
+            block->hasMargin = true;
         }
-        item.children = parseSingleChild(json, ctx, depth, "Block.child");
+        block->children = parseSingleChild(json, ctx, depth, "Block.child");
         return item;
     }
-    if (canonical == "Row" || canonical == "Column") {
+    if (auto* line = as<RowItem>(*item); line != nullptr || as<ColumnItem>(*item) != nullptr) {
+        // Row 与 Column 字段相同：谁非空就是谁
+        SizeValue* gapSize = line != nullptr ? &line->gap : &as<ColumnItem>(*item)->gap;
+        bool* gapSet = line != nullptr ? &line->hasGap : &as<ColumnItem>(*item)->hasGap;
+        std::string* mainAxis = line != nullptr ? &line->main : &as<ColumnItem>(*item)->main;
+        std::string* crossAxis = line != nullptr ? &line->cross : &as<ColumnItem>(*item)->cross;
         if (fieldHas(json, "gap")) {
-            item.gap    = sizeValueOf(json["gap"], ctx.report, item.kind + ".gap");
-            item.hasGap = true;
+            *gapSize = sizeValueOf(json["gap"], ctx.report, kindText + ".gap");
+            *gapSet  = true;
         }
-        item.main     = fieldEnum(json, "main", PLUGINXX_UI_ENUM(gen::kEnumMainAxis), "start");
-        item.cross    = fieldEnum(json, "cross", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
-        item.children = parseChildren(json["children"], ctx, depth, item.kind + ".children");
+        *mainAxis  = fieldEnum(json, "main", PLUGINXX_UI_ENUM(gen::kEnumMainAxis), "start");
+        *crossAxis = fieldEnum(json, "cross", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
+        item->children = parseChildren(json["children"], ctx, depth, kindText + ".children");
         return item;
     }
-    if (canonical == "Expanded" || canonical == "Spacer") {
-        item.flex = static_cast<int>(fieldNumber(json, "flex", 1.0));
-        if (item.flex < 1) {
-            ctx.warn(item.kind + ".flex 小于 1 没有意义，按 1 处理");
-            item.flex = 1;
+    if (item->kind == BlockKind::Expanded || item->kind == BlockKind::Spacer) {
+        int* flex = item->kind == BlockKind::Expanded ? &as<ExpandedItem>(*item)->flex
+                                                      : &as<SpacerItem>(*item)->flex;
+        *flex = static_cast<int>(fieldNumber(json, "flex", 1.0));
+        if (*flex < 1) {
+            ctx.warn(kindText + ".flex 小于 1 没有意义，按 1 处理");
+            *flex = 1;
         }
-        if (canonical == "Expanded") {
-            item.children = parseSingleChild(json, ctx, depth, "Expanded.child");
+        if (item->kind == BlockKind::Expanded) {
+            item->children = parseSingleChild(json, ctx, depth, "Expanded.child");
         }
         return item;
     }
-    if (canonical == "SizedBox") {
+    if (auto* box = as<SizedBoxItem>(*item)) {
         if (fieldHas(json, "width")) {
-            item.width = sizeValueOf(json["width"], ctx.report, "SizedBox.width");
+            box->width = sizeValueOf(json["width"], ctx.report, "SizedBox.width");
         }
         if (fieldHas(json, "height")) {
-            item.height = sizeValueOf(json["height"], ctx.report, "SizedBox.height");
+            box->height = sizeValueOf(json["height"], ctx.report, "SizedBox.height");
         }
-        item.aspect   = fieldNumber(json, "aspect", 0.0);
-        item.children = parseSingleChild(json, ctx, depth, "SizedBox.child");
+        box->aspect   = fieldNumber(json, "aspect", 0.0);
+        box->children = parseSingleChild(json, ctx, depth, "SizedBox.child");
         return item;
     }
-    if (canonical == "Padding") {
-        item.padding    = edgesOf(json["padding"], ctx.report, "Padding.padding");
-        item.hasPadding = true;
-        item.children   = parseSingleChild(json, ctx, depth, "Padding.child");
+    if (auto* pad = as<PaddingItem>(*item)) {
+        pad->padding    = edgesOf(json["padding"], ctx.report, "Padding.padding");
+        pad->hasPadding = true;
+        pad->children   = parseSingleChild(json, ctx, depth, "Padding.child");
         return item;
     }
-    if (canonical == "Align") {
-        item.align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "center");
-        item.vertical = fieldEnum(json, "vertical", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "center");
-        item.children = parseSingleChild(json, ctx, depth, "Align.child");
+    if (auto* alignItem = as<AlignItem>(*item)) {
+        alignItem->align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "center");
+        alignItem->vertical = fieldEnum(json, "vertical", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "center");
+        alignItem->children = parseSingleChild(json, ctx, depth, "Align.child");
         return item;
     }
-    if (canonical == "Collapse") {
-        item.title    = textValueOf(json["title"]);
-        item.expanded = fieldBool(json, "expanded", true);
-        item.loading  = fieldBool(json, "loading", false);
-        item.children = parseSingleChild(json, ctx, depth, "Collapse.child");
+    if (auto* collapse = as<CollapseItem>(*item)) {
+        collapse->title    = textValueOf(json["title"]);
+        collapse->expanded = fieldBool(json, "expanded", true);
+        collapse->loading  = fieldBool(json, "loading", false);
+        collapse->children = parseSingleChild(json, ctx, depth, "Collapse.child");
         return item;
     }
-    if (canonical == "Spinner") {
-        item.active     = fieldBool(json, "active", true);
-        item.intervalMs = static_cast<int>(fieldNumber(json, "intervalMs", 0.0));
-        item.color      = fieldColor(json, "color", "hint");
+    if (auto* spinner = as<SpinnerItem>(*item)) {
+        spinner->active     = fieldBool(json, "active", true);
+        spinner->intervalMs = static_cast<int>(fieldNumber(json, "intervalMs", 0.0));
+        spinner->color      = fieldColor(json, "color", "hint");
         return item;
     }
-    if (canonical == "ThemeScope") {
+    if (auto* scope = as<ThemeScopeItem>(*item)) {
         // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
         if (fieldHas(json, "data")) {
-            item.themeDataJson = jsonText(json["data"]);
+            scope->data = jsonText(json["data"]);
         }
-        item.children = parseSingleChild(json, ctx, depth, "ThemeScope.child");
+        scope->children = parseSingleChild(json, ctx, depth, "ThemeScope.child");
         return item;
     }
-    if (canonical == "ValueScope") {
+    if (auto* scope = as<ValueScopeItem>(*item)) {
         // 值的意思由客户端解释（可写值的状态与写入动作都在客户端）
         if (fieldHas(json, "values")) {
-            item.valueScopeValuesJson = jsonText(json["values"]);
+            scope->values = jsonText(json["values"]);
         }
-        item.children = parseSingleChild(json, ctx, depth, "ValueScope.child");
+        scope->children = parseSingleChild(json, ctx, depth, "ValueScope.child");
         return item;
     }
-    if (canonical == "GestureDetector") {
-        item.behavior      = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
+    if (auto* gesture = as<GestureDetectorItem>(*item)) {
+        gesture->behavior      = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
                                        "opaque");
-        item.onTapDown     = actionOf(json["onTapDown"]);
-        item.onTapUp       = actionOf(json["onTapUp"]);
-        item.onTapCancel   = actionOf(json["onTapCancel"]);
-        item.onTap         = actionOf(json["onTap"]);
-        item.onDoubleTapDown   = actionOf(json["onDoubleTapDown"]);
-        item.onDoubleTapCancel = actionOf(json["onDoubleTapCancel"]);
-        item.onDoubleTap       = actionOf(json["onDoubleTap"]);
-        item.onLongPressDown       = actionOf(json["onLongPressDown"]);
-        item.onLongPressCancel     = actionOf(json["onLongPressCancel"]);
-        item.onLongPressStart      = actionOf(json["onLongPressStart"]);
-        item.onLongPressMoveUpdate = actionOf(json["onLongPressMoveUpdate"]);
-        item.onLongPressUp         = actionOf(json["onLongPressUp"]);
-        item.onLongPressEnd        = actionOf(json["onLongPressEnd"]);
-        item.onLongPress           = actionOf(json["onLongPress"]);
-        item.onSecondaryTapDown   = actionOf(json["onSecondaryTapDown"]);
-        item.onSecondaryTapUp     = actionOf(json["onSecondaryTapUp"]);
-        item.onSecondaryTapCancel = actionOf(json["onSecondaryTapCancel"]);
-        item.onSecondaryTap       = actionOf(json["onSecondaryTap"]);
-        item.onTapMove                      = actionOf(json["onTapMove"]);
-        item.onTertiaryTapDown              = actionOf(json["onTertiaryTapDown"]);
-        item.onTertiaryTapUp                = actionOf(json["onTertiaryTapUp"]);
-        item.onTertiaryTapCancel            = actionOf(json["onTertiaryTapCancel"]);
-        item.onSecondaryLongPressDown       = actionOf(json["onSecondaryLongPressDown"]);
-        item.onSecondaryLongPressCancel     = actionOf(json["onSecondaryLongPressCancel"]);
-        item.onSecondaryLongPressStart      = actionOf(json["onSecondaryLongPressStart"]);
-        item.onSecondaryLongPressMoveUpdate = actionOf(json["onSecondaryLongPressMoveUpdate"]);
-        item.onSecondaryLongPressUp         = actionOf(json["onSecondaryLongPressUp"]);
-        item.onSecondaryLongPressEnd        = actionOf(json["onSecondaryLongPressEnd"]);
-        item.onSecondaryLongPress           = actionOf(json["onSecondaryLongPress"]);
-        item.onTertiaryLongPressDown        = actionOf(json["onTertiaryLongPressDown"]);
-        item.onTertiaryLongPressCancel      = actionOf(json["onTertiaryLongPressCancel"]);
-        item.onTertiaryLongPressStart       = actionOf(json["onTertiaryLongPressStart"]);
-        item.onTertiaryLongPressMoveUpdate  = actionOf(json["onTertiaryLongPressMoveUpdate"]);
-        item.onTertiaryLongPressUp          = actionOf(json["onTertiaryLongPressUp"]);
-        item.onTertiaryLongPressEnd         = actionOf(json["onTertiaryLongPressEnd"]);
-        item.onTertiaryLongPress            = actionOf(json["onTertiaryLongPress"]);
-        item.onVerticalDragDown             = actionOf(json["onVerticalDragDown"]);
-        item.onVerticalDragStart            = actionOf(json["onVerticalDragStart"]);
-        item.onVerticalDragUpdate           = actionOf(json["onVerticalDragUpdate"]);
-        item.onVerticalDragEnd              = actionOf(json["onVerticalDragEnd"]);
-        item.onVerticalDragCancel           = actionOf(json["onVerticalDragCancel"]);
-        item.onHorizontalDragDown           = actionOf(json["onHorizontalDragDown"]);
-        item.onHorizontalDragStart          = actionOf(json["onHorizontalDragStart"]);
-        item.onHorizontalDragUpdate         = actionOf(json["onHorizontalDragUpdate"]);
-        item.onHorizontalDragEnd            = actionOf(json["onHorizontalDragEnd"]);
-        item.onHorizontalDragCancel         = actionOf(json["onHorizontalDragCancel"]);
-        item.onPanDown                      = actionOf(json["onPanDown"]);
-        item.onPanStart                     = actionOf(json["onPanStart"]);
-        item.onPanUpdate                    = actionOf(json["onPanUpdate"]);
-        item.onPanEnd                       = actionOf(json["onPanEnd"]);
-        item.onPanCancel                    = actionOf(json["onPanCancel"]);
-        item.onScaleStart                   = actionOf(json["onScaleStart"]);
-        item.onScaleUpdate                  = actionOf(json["onScaleUpdate"]);
-        item.onScaleEnd                     = actionOf(json["onScaleEnd"]);
-        item.onForcePressStart              = actionOf(json["onForcePressStart"]);
-        item.onForcePressPeak               = actionOf(json["onForcePressPeak"]);
-        item.onForcePressUpdate             = actionOf(json["onForcePressUpdate"]);
-        item.onForcePressEnd                = actionOf(json["onForcePressEnd"]);
-        item.children = parseSingleChild(json, ctx, depth, "GestureDetector.child");
+        gesture->onTapDown     = actionOf(json["onTapDown"]);
+        gesture->onTapUp       = actionOf(json["onTapUp"]);
+        gesture->onTapCancel   = actionOf(json["onTapCancel"]);
+        gesture->onTap         = actionOf(json["onTap"]);
+        gesture->onDoubleTapDown   = actionOf(json["onDoubleTapDown"]);
+        gesture->onDoubleTapCancel = actionOf(json["onDoubleTapCancel"]);
+        gesture->onDoubleTap       = actionOf(json["onDoubleTap"]);
+        gesture->onLongPressDown       = actionOf(json["onLongPressDown"]);
+        gesture->onLongPressCancel     = actionOf(json["onLongPressCancel"]);
+        gesture->onLongPressStart      = actionOf(json["onLongPressStart"]);
+        gesture->onLongPressMoveUpdate = actionOf(json["onLongPressMoveUpdate"]);
+        gesture->onLongPressUp         = actionOf(json["onLongPressUp"]);
+        gesture->onLongPressEnd        = actionOf(json["onLongPressEnd"]);
+        gesture->onLongPress           = actionOf(json["onLongPress"]);
+        gesture->onSecondaryTapDown   = actionOf(json["onSecondaryTapDown"]);
+        gesture->onSecondaryTapUp     = actionOf(json["onSecondaryTapUp"]);
+        gesture->onSecondaryTapCancel = actionOf(json["onSecondaryTapCancel"]);
+        gesture->onSecondaryTap       = actionOf(json["onSecondaryTap"]);
+        gesture->onTapMove                      = actionOf(json["onTapMove"]);
+        gesture->onTertiaryTapDown              = actionOf(json["onTertiaryTapDown"]);
+        gesture->onTertiaryTapUp                = actionOf(json["onTertiaryTapUp"]);
+        gesture->onTertiaryTapCancel            = actionOf(json["onTertiaryTapCancel"]);
+        gesture->onSecondaryLongPressDown       = actionOf(json["onSecondaryLongPressDown"]);
+        gesture->onSecondaryLongPressCancel     = actionOf(json["onSecondaryLongPressCancel"]);
+        gesture->onSecondaryLongPressStart      = actionOf(json["onSecondaryLongPressStart"]);
+        gesture->onSecondaryLongPressMoveUpdate = actionOf(json["onSecondaryLongPressMoveUpdate"]);
+        gesture->onSecondaryLongPressUp         = actionOf(json["onSecondaryLongPressUp"]);
+        gesture->onSecondaryLongPressEnd        = actionOf(json["onSecondaryLongPressEnd"]);
+        gesture->onSecondaryLongPress           = actionOf(json["onSecondaryLongPress"]);
+        gesture->onTertiaryLongPressDown        = actionOf(json["onTertiaryLongPressDown"]);
+        gesture->onTertiaryLongPressCancel      = actionOf(json["onTertiaryLongPressCancel"]);
+        gesture->onTertiaryLongPressStart       = actionOf(json["onTertiaryLongPressStart"]);
+        gesture->onTertiaryLongPressMoveUpdate  = actionOf(json["onTertiaryLongPressMoveUpdate"]);
+        gesture->onTertiaryLongPressUp          = actionOf(json["onTertiaryLongPressUp"]);
+        gesture->onTertiaryLongPressEnd         = actionOf(json["onTertiaryLongPressEnd"]);
+        gesture->onTertiaryLongPress            = actionOf(json["onTertiaryLongPress"]);
+        gesture->onVerticalDragDown             = actionOf(json["onVerticalDragDown"]);
+        gesture->onVerticalDragStart            = actionOf(json["onVerticalDragStart"]);
+        gesture->onVerticalDragUpdate           = actionOf(json["onVerticalDragUpdate"]);
+        gesture->onVerticalDragEnd              = actionOf(json["onVerticalDragEnd"]);
+        gesture->onVerticalDragCancel           = actionOf(json["onVerticalDragCancel"]);
+        gesture->onHorizontalDragDown           = actionOf(json["onHorizontalDragDown"]);
+        gesture->onHorizontalDragStart          = actionOf(json["onHorizontalDragStart"]);
+        gesture->onHorizontalDragUpdate         = actionOf(json["onHorizontalDragUpdate"]);
+        gesture->onHorizontalDragEnd            = actionOf(json["onHorizontalDragEnd"]);
+        gesture->onHorizontalDragCancel         = actionOf(json["onHorizontalDragCancel"]);
+        gesture->onPanDown                      = actionOf(json["onPanDown"]);
+        gesture->onPanStart                     = actionOf(json["onPanStart"]);
+        gesture->onPanUpdate                    = actionOf(json["onPanUpdate"]);
+        gesture->onPanEnd                       = actionOf(json["onPanEnd"]);
+        gesture->onPanCancel                    = actionOf(json["onPanCancel"]);
+        gesture->onScaleStart                   = actionOf(json["onScaleStart"]);
+        gesture->onScaleUpdate                  = actionOf(json["onScaleUpdate"]);
+        gesture->onScaleEnd                     = actionOf(json["onScaleEnd"]);
+        gesture->onForcePressStart              = actionOf(json["onForcePressStart"]);
+        gesture->onForcePressPeak               = actionOf(json["onForcePressPeak"]);
+        gesture->onForcePressUpdate             = actionOf(json["onForcePressUpdate"]);
+        gesture->onForcePressEnd                = actionOf(json["onForcePressEnd"]);
+        gesture->children = parseSingleChild(json, ctx, depth, "GestureDetector.child");
         return item;
     }
-    if (canonical == "GestureListener") {
-        item.behavior = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
+    if (auto* listener = as<GestureListenerItem>(*item)) {
+        listener->behavior = fieldEnum(json, "behavior", PLUGINXX_UI_ENUM(gen::kEnumHitTestBehavior),
                                   "opaque");
-        item.onPointerDown           = actionOf(json["onPointerDown"]);
-        item.onPointerMove           = actionOf(json["onPointerMove"]);
-        item.onPointerUp             = actionOf(json["onPointerUp"]);
-        item.onPointerCancel         = actionOf(json["onPointerCancel"]);
-        item.onPointerHover          = actionOf(json["onPointerHover"]);
-        item.onPointerSignal         = actionOf(json["onPointerSignal"]);
-        item.onPointerPanZoomStart   = actionOf(json["onPointerPanZoomStart"]);
-        item.onPointerPanZoomUpdate  = actionOf(json["onPointerPanZoomUpdate"]);
-        item.onPointerPanZoomEnd     = actionOf(json["onPointerPanZoomEnd"]);
-        item.children = parseSingleChild(json, ctx, depth, "GestureListener.child");
+        listener->onPointerDown           = actionOf(json["onPointerDown"]);
+        listener->onPointerMove           = actionOf(json["onPointerMove"]);
+        listener->onPointerUp             = actionOf(json["onPointerUp"]);
+        listener->onPointerCancel         = actionOf(json["onPointerCancel"]);
+        listener->onPointerHover          = actionOf(json["onPointerHover"]);
+        listener->onPointerSignal         = actionOf(json["onPointerSignal"]);
+        listener->onPointerPanZoomStart   = actionOf(json["onPointerPanZoomStart"]);
+        listener->onPointerPanZoomUpdate  = actionOf(json["onPointerPanZoomUpdate"]);
+        listener->onPointerPanZoomEnd     = actionOf(json["onPointerPanZoomEnd"]);
+        listener->children = parseSingleChild(json, ctx, depth, "GestureListener.child");
         return item;
     }
-    if (canonical == "MouseRegion") {
-        item.cursor  = fieldEnum(json, "cursor", PLUGINXX_UI_ENUM(gen::kEnumMouseCursor), "defer");
-        item.opaque  = fieldBool(json, "opaque", true);
-        item.onEnter = actionOf(json["onEnter"]);
-        item.onExit  = actionOf(json["onExit"]);
-        item.onHover = actionOf(json["onHover"]);
-        item.children = parseSingleChild(json, ctx, depth, "MouseRegion.child");
+    if (auto* region = as<MouseRegionItem>(*item)) {
+        region->cursor  = fieldEnum(json, "cursor", PLUGINXX_UI_ENUM(gen::kEnumMouseCursor), "defer");
+        region->opaque  = fieldBool(json, "opaque", true);
+        region->onEnter = actionOf(json["onEnter"]);
+        region->onExit  = actionOf(json["onExit"]);
+        region->onHover = actionOf(json["onHover"]);
+        region->children = parseSingleChild(json, ctx, depth, "MouseRegion.child");
         return item;
     }
-    if (canonical == "KV") {
-        item.pairs    = pairsOf(json["pairs"], ctx, "KV.pairs");
-        item.sep      = fieldHas(json, "sep") ? fieldString(json, "sep") : std::string(" : ");
-        item.keyWidth = fieldHas(json, "keyWidth")
-                            ? sizeValueOf(json["keyWidth"], ctx.report, "KV.keyWidth")
-                            : SizeValue::autoValue();
+    if (auto* kv = as<KVItem>(*item)) {
+        kv->pairs    = pairsOf(json["pairs"], ctx, "KV.pairs");
+        kv->sep      = fieldHas(json, "sep") ? fieldString(json, "sep") : std::string(" : ");
+        kv->keyWidth = fieldHas(json, "keyWidth")
+                           ? sizeValueOf(json["keyWidth"], ctx.report, "KV.keyWidth")
+                           : SizeValue::autoValue();
         return item;
     }
-    if (canonical == "Table") {
-        item.header  = fieldBool(json, "header", true);
-        item.columns = columnsOf(json["columns"], ctx, "Table.columns");
-        item.rows    = rowsOf(json["rows"], ctx, "Table.rows");
+    if (auto* table = as<TableItem>(*item)) {
+        table->header  = fieldBool(json, "header", true);
+        table->columns = columnsOf(json["columns"], ctx, "Table.columns");
+        table->rows    = rowsOf(json["rows"], ctx, "Table.rows");
         return item;
     }
-    if (canonical == "Tree") {
-        item.connector = fieldBool(json, "connector", true);
-        item.nodes     = nodesOf(json["nodes"], ctx, "Tree.nodes");
+    if (auto* tree = as<TreeItem>(*item)) {
+        tree->connector = fieldBool(json, "connector", true);
+        tree->nodes     = nodesOf(json["nodes"], ctx, "Tree.nodes");
         return item;
     }
-    if (canonical == "Progress") {
-        item.value     = fieldNumber(json, "value", 0.0);
-        item.total     = fieldNumber(json, "total", 100.0);
-        item.label     = textValueOf(json["label"]);
-        item.unit      = fieldHas(json, "unit") ? fieldString(json, "unit") : std::string("%");
-        item.showValue = fieldBool(json, "showValue", true);
-        item.color      = fieldColor(json, "color", "accent");
-        item.thresholds = thresholdsOf(json["thresholds"], ctx, "Progress.thresholds");
+    if (auto* progress = as<ProgressItem>(*item)) {
+        progress->value     = fieldNumber(json, "value", 0.0);
+        progress->total     = fieldNumber(json, "total", 100.0);
+        progress->label     = textValueOf(json["label"]);
+        progress->unit      = fieldHas(json, "unit") ? fieldString(json, "unit") : std::string("%");
+        progress->showValue = fieldBool(json, "showValue", true);
+        progress->color     = fieldColor(json, "color", "accent");
+        progress->thresholds = thresholdsOf(json["thresholds"], ctx, "Progress.thresholds");
         if (fieldHas(json, "width")) {
-            item.width = sizeValueOf(json["width"], ctx.report, "Progress.width");
+            progress->width = sizeValueOf(json["width"], ctx.report, "Progress.width");
         }
         return item;
     }
-    if (canonical == "Badge") {
-        item.color = fieldColor(json, "color", "accent");
+    if (auto* badge = as<BadgeItem>(*item)) {
+        parseText(badge->text);
+        badge->color = fieldColor(json, "color", "accent");
         return item;
     }
-    if (canonical == "Control") {
-        item.control   = fieldEnum(json, "control", PLUGINXX_UI_ENUM(gen::kEnumControlKind), "");
-        item.label     = textValueOf(json["label"]);
-        item.help      = textValueOf(json["help"]);
-        item.options   = optionsOf(json["options"], ctx, "Control.options");
-        item.valueJson = fieldHas(json, "value") ? jsonText(json["value"]) : std::string();
-        item.disabled  = fieldBool(json, "disabled", false);
-        item.integer   = fieldBool(json, "integer", false);
-        item.multiline = fieldBool(json, "multiline", false);
+    if (auto* control = as<ControlItem>(*item)) {
+        control->control = fieldEnum(json, "control", PLUGINXX_UI_ENUM(gen::kEnumControlKind), "");
+        control->label   = textValueOf(json["label"]);
+        control->help    = textValueOf(json["help"]);
+        control->options = optionsOf(json["options"], ctx, "Control.options");
+        control->value   = fieldHas(json, "value") ? jsonText(json["value"]) : std::string();
+        control->disabled  = fieldBool(json, "disabled", false);
+        control->integer   = fieldBool(json, "integer", false);
+        control->multiline = fieldBool(json, "multiline", false);
         if (fieldHas(json, "min")) {
-            item.hasMin   = true;
-            item.minValue = fieldNumber(json, "min", 0.0);
+            control->hasMin = true;
+            control->min    = fieldNumber(json, "min", 0.0);
         }
         if (fieldHas(json, "max")) {
-            item.hasMax   = true;
-            item.maxValue = fieldNumber(json, "max", 0.0);
+            control->hasMax = true;
+            control->max    = fieldNumber(json, "max", 0.0);
         }
         if (fieldHas(json, "step")) {
-            item.hasStep = true;
-            item.step    = fieldNumber(json, "step", 0.0);
+            control->hasStep = true;
+            control->step    = fieldNumber(json, "step", 0.0);
         }
         return item;
     }
-    if (canonical == "Markdown") {
+    if (auto* markdown = as<MarkdownItem>(*item)) {
         const std::string_view source =
             json["text"].is_string() ? json["text"].get_string_view() : std::string_view{};
-        item.markdown = clampTextBytes(source, ctx.limits->maxTextBytes);
-        if (item.markdown.size() < source.size()) {
+        markdown->text = clampTextBytes(source, ctx.limits->maxTextBytes);
+        if (markdown->text.size() < source.size()) {
             ctx.truncate("Markdown 文本超过长度上限，已截断");
         }
         return item;
     }
-    if (canonical == "Icon") {
-        item.icon  = fieldString(json, "name");
-        item.glyph = fieldString(json, "glyph");
-        item.color  = fieldColor(json, "color");
-        item.alt   = textValueOf(json["alt"]);
+    if (auto* icon = as<IconItem>(*item)) {
+        icon->name  = fieldString(json, "name");
+        icon->glyph = fieldString(json, "glyph");
+        icon->color = fieldColor(json, "color");
+        icon->alt   = textValueOf(json["alt"]);
         if (fieldHas(json, "size")) {
-            item.size = sizeValueOf(json["size"], ctx.report, "Icon.size");
+            icon->size = sizeValueOf(json["size"], ctx.report, "Icon.size");
         }
         return item;
     }
-    if (canonical == "Stack") {
-        item.align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
-        item.vertical = fieldEnum(json, "vertical", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
-        item.children = parseChildren(json["children"], ctx, depth, "Stack.children");
+    if (auto* stack = as<StackItem>(*item)) {
+        stack->align    = fieldEnum(json, "align", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
+        stack->vertical = fieldEnum(json, "vertical", PLUGINXX_UI_ENUM(gen::kEnumAlignHV), "start");
+        stack->children = parseChildren(json["children"], ctx, depth, "Stack.children");
         return item;
     }
-    if (canonical == "Image") {
-        item.source   = fieldHas(json, "source") ? fieldString(json, "source") : std::string("file");
-        item.src      = fieldString(json, "src");
-        item.aspect   = fieldNumber(json, "aspect", 0.0);
-        item.radius   = fieldNumber(json, "radius", 0.0);
+    if (auto* image = as<ImageItem>(*item)) {
+        image->source = fieldHas(json, "source") ? fieldString(json, "source") : std::string("file");
+        image->src    = fieldString(json, "src");
+        image->aspect = fieldNumber(json, "aspect", 0.0);
+        image->radius = fieldNumber(json, "radius", 0.0);
         // 模糊与不透明度：写错值只退化成边界值（NaN 与负数按 0、超过上限按上限）
         const double blurValue = fieldNumber(json, "blur", 0.0);
-        item.blur    = (blurValue >= 0.0) ? ((blurValue <= 64.0) ? blurValue : 64.0) : 0.0;
+        image->blur    = (blurValue >= 0.0) ? ((blurValue <= 64.0) ? blurValue : 64.0) : 0.0;
         const double opacityValue = fieldNumber(json, "opacity", 1.0);
-        item.opacity = (opacityValue >= 0.0) ? ((opacityValue <= 1.0) ? opacityValue : 1.0) : 0.0;
-        item.fit      = fieldEnum(json, "fit", PLUGINXX_UI_ENUM(gen::kEnumImageFit), "contain");
-        item.alt      = textValueOf(json["alt"]);
+        image->opacity = (opacityValue >= 0.0) ? ((opacityValue <= 1.0) ? opacityValue : 1.0) : 0.0;
+        image->fit     = fieldEnum(json, "fit", PLUGINXX_UI_ENUM(gen::kEnumImageFit), "contain");
+        image->alt     = textValueOf(json["alt"]);
         if (fieldHas(json, "width")) {
-            item.width = sizeValueOf(json["width"], ctx.report, "Image.width");
+            image->width = sizeValueOf(json["width"], ctx.report, "Image.width");
         }
         if (fieldHas(json, "height")) {
-            item.height = sizeValueOf(json["height"], ctx.report, "Image.height");
+            image->height = sizeValueOf(json["height"], ctx.report, "Image.height");
         }
         return item;
     }
-    if (canonical == "Sparkline") {
-        item.data       = numbersOf(json["data"], ctx, "Sparkline.data");
-        item.glyphHeight = static_cast<int>(fieldNumber(json, "height", 1.0));
-        item.glyphStyle = fieldEnum(json, "glyphStyle", PLUGINXX_UI_ENUM(gen::kEnumSparkStyle),
-                                    "block");
-        item.color       = fieldColor(json, "color", "accent");
-        item.showLast   = fieldBool(json, "showLast", true);
-        item.colors     = colorsOf(json["colors"], ctx, "Sparkline.colors");
+    if (auto* sparkline = as<SparklineItem>(*item)) {
+        sparkline->data       = numbersOf(json["data"], ctx, "Sparkline.data");
+        sparkline->height     = static_cast<int>(fieldNumber(json, "height", 1.0));
+        sparkline->glyphStyle = fieldEnum(json, "glyphStyle", PLUGINXX_UI_ENUM(gen::kEnumSparkStyle),
+                                          "block");
+        sparkline->color      = fieldColor(json, "color", "accent");
+        sparkline->showLast   = fieldBool(json, "showLast", true);
+        sparkline->colors     = colorsOf(json["colors"], ctx, "Sparkline.colors");
         if (fieldHas(json, "min")) {
-            item.hasMin   = true;
-            item.minValue = fieldNumber(json, "min", 0.0);
+            sparkline->hasMin = true;
+            sparkline->min    = fieldNumber(json, "min", 0.0);
         }
         if (fieldHas(json, "max")) {
-            item.hasMax   = true;
-            item.maxValue = fieldNumber(json, "max", 0.0);
+            sparkline->hasMax = true;
+            sparkline->max    = fieldNumber(json, "max", 0.0);
         }
         return item;
     }
-    if (canonical == "ListViewBase" || canonical == "ListView") {
-        item.items     = listItemsOf(json["items"], ctx, item.kind + ".items");
-        item.layout    = fieldEnum(json, "layout", PLUGINXX_UI_ENUM(gen::kEnumListLayout), "auto");
-        item.variant   = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumListVariant), "card");
+    if (item->kind == BlockKind::ListViewBase || item->kind == BlockKind::ListView) {
+        // 两种列表的字段几乎相同：取指针后共用一段解析，ListView 自己的字段再单独取
+        std::vector<ListItem>* items = itemListItems(*item);
+        std::string* layout  = fieldString(*item, "layout");
+        std::string* variant = fieldString(*item, "variant");
+        SizeValue* height    = fieldSize(*item, "height");
+        Edges* padding       = fieldEdges(*item, "padding");
+        bool* hasPadding     = item->kind == BlockKind::ListViewBase
+                                   ? &as<ListViewBaseItem>(*item)->hasPadding
+                                   : &as<ListViewItem>(*item)->hasPadding;
+        std::vector<ItemPtr>* header = itemHeader(*item);
+        std::vector<ItemPtr>* footer = itemFooter(*item);
+        TextValue* emptyText = fieldText(*item, "emptyText");
+        Action* itemAction   = fieldAction(*item, "itemAction");
+        *items    = listItemsOf(json["items"], ctx, kindText + ".items");
+        *layout   = fieldEnum(json, "layout", PLUGINXX_UI_ENUM(gen::kEnumListLayout), "auto");
+        *variant  = fieldEnum(json, "variant", PLUGINXX_UI_ENUM(gen::kEnumListVariant), "card");
         if (fieldHas(json, "height")) {
-            item.height = sizeValueOf(json["height"], ctx.report, item.kind + ".height");
+            *height = sizeValueOf(json["height"], ctx.report, kindText + ".height");
         }
         if (fieldHas(json, "padding")) {
-            item.padding    = edgesOf(json["padding"], ctx.report, item.kind + ".padding");
-            item.hasPadding = true;
+            *padding    = edgesOf(json["padding"], ctx.report, kindText + ".padding");
+            *hasPadding = true;
         }
-        item.headerBlocks = parseChildren(json["header"], ctx, depth, item.kind + ".header");
-        item.footerBlocks = parseChildren(json["footer"], ctx, depth, item.kind + ".footer");
-        item.emptyText    = textValueOf(json["emptyText"]);
-        item.itemAction   = actionOf(json["itemAction"]);
-        if (canonical == "ListView") {
-            item.toolbar = parseChildren(json["toolbar"], ctx, depth, "ListView.toolbar");
-            item.menu     = menuItemsOf(json["menu"], ctx, "ListView.menu");
-            item.itemMenu = menuItemsOf(json["itemMenu"], ctx, "ListView.itemMenu");
-            item.editAction           = actionOf(json["editAction"]);
-            item.saveAction           = actionOf(json["saveAction"]);
-            item.addAction            = actionOf(json["addAction"]);
-            item.removeAction         = actionOf(json["removeAction"]);
-            item.removeCheckedAction  = actionOf(json["removeCheckedAction"]);
-            item.positionAction       = actionOf(json["positionAction"]);
-            item.refreshAction        = actionOf(json["refreshAction"]);
-            item.loadMoreAction       = actionOf(json["loadMoreAction"]);
-            item.removeTipTitle       = textValueOf(json["removeTipTitle"]);
-            item.enableCheck          = fieldBool(json, "enableCheck", true);
-            item.enableDrop           = fieldBool(json, "enableDrop", true);
-            item.showCount            = fieldBool(json, "showCount", false);
+        *header     = parseChildren(json["header"], ctx, depth, kindText + ".header");
+        *footer     = parseChildren(json["footer"], ctx, depth, kindText + ".footer");
+        *emptyText  = textValueOf(json["emptyText"]);
+        *itemAction = actionOf(json["itemAction"]);
+        if (auto* list = as<ListViewItem>(*item)) {
+            list->toolbar = parseChildren(json["toolbar"], ctx, depth, "ListView.toolbar");
+            list->menu     = menuItemsOf(json["menu"], ctx, "ListView.menu");
+            list->itemMenu = menuItemsOf(json["itemMenu"], ctx, "ListView.itemMenu");
+            list->editAction          = actionOf(json["editAction"]);
+            list->saveAction          = actionOf(json["saveAction"]);
+            list->addAction           = actionOf(json["addAction"]);
+            list->removeAction        = actionOf(json["removeAction"]);
+            list->removeCheckedAction = actionOf(json["removeCheckedAction"]);
+            list->positionAction      = actionOf(json["positionAction"]);
+            list->refreshAction       = actionOf(json["refreshAction"]);
+            list->loadMoreAction      = actionOf(json["loadMoreAction"]);
+            list->removeTipTitle      = textValueOf(json["removeTipTitle"]);
+            list->enableCheck         = fieldBool(json, "enableCheck", true);
+            list->enableDrop          = fieldBool(json, "enableDrop", true);
+            list->showCount           = fieldBool(json, "showCount", false);
         }
         return item;
     }
-    if (canonical == "UISlot") {
-        item.slot = fieldString(json, "slot");
-        if (item.slot.empty()) {
+    if (auto* slot = as<UISlotItem>(*item)) {
+        slot->slot = fieldString(json, "slot");
+        if (slot->slot.empty()) {
             ctx.warn("UISlot 缺少 slot（插槽 id），这一块不渲染");
         }
         if (fieldHas(json, "args")) {
-            item.slotArgsJson = jsonText(json["args"]);
+            slot->args = jsonText(json["args"]);
         }
         // `fallback` 是一块（不是文本）：没有内容时画它
-        item.slotFallback = parseSingleChildAt(json, ctx, depth, "fallback", "UISlot.fallback");
+        slot->slotFallback = parseSingleChildAt(json, ctx, depth, "fallback", "UISlot.fallback");
         return item;
     }
     return item;
@@ -1271,12 +1310,12 @@ std::string_view canonicalKind(const std::string_view kind) {
     return meta != nullptr ? meta->kind : std::string_view{};
 }
 
-Item parseBlock(const Json& json, const Limits& limits, ParseReport* report) {
+ItemPtr parseBlock(const Json& json, const Limits& limits, ParseReport* report) {
     const Ctx ctx{&limits, report};
     return parseBlockImpl(json, ctx, 0);
 }
 
-std::vector<Item> parseBlocks(const Json& json, const Limits& limits, ParseReport* report) {
+std::vector<ItemPtr> parseBlocks(const Json& json, const Limits& limits, ParseReport* report) {
     const Ctx ctx{&limits, report};
     const Json* array = &json;
     if (json.is_object() && json.contains("blocks")) {
@@ -1497,8 +1536,8 @@ Json dumpListItemImpl(const ListItem& listItem) {
     }
     if (!listItem.custom.empty()) {
         Json custom = Json::array();
-        for (const Item& child : listItem.custom) {
-            custom.push_back(dumpBlockImpl(child));
+        for (const ItemPtr& child : listItem.custom) {
+            custom.push_back(dumpBlockImpl(*child));
         }
         out["custom"] = std::move(custom);
     }
@@ -1545,23 +1584,23 @@ Json dumpTreeNodeImpl(const TreeNode& node) {
 }
 
 /// 单槽容器的子块（无子块时不输出）
-void putChildren(Json& out, const std::vector<Item>& children) {
+void putChildren(Json& out, const std::vector<ItemPtr>& children) {
     if (children.empty()) {
         return;
     }
     Json array = Json::array();
-    for (const Item& child : children) {
-        array.push_back(dumpBlockImpl(child));
+    for (const ItemPtr& child : children) {
+        array.push_back(dumpBlockImpl(*child));
     }
     out["children"] = array;
 }
 
 /// 单块容器：子块写在 `child`（模型里的 Item::children 最多一项）
-void putChild(Json& out, const std::vector<Item>& children) {
+void putChild(Json& out, const std::vector<ItemPtr>& children) {
     if (children.empty()) {
         return;
     }
-    out["child"] = dumpBlockImpl(children.front());
+    out["child"] = dumpBlockImpl(*children.front());
 }
 
 /// 手势块的动作字段（字段名 → 动作；空动作不写，与其它动作字段一致）
@@ -1578,10 +1617,10 @@ void putActionFields(Json& out,
 }
 
 Json dumpBlockImpl(const Item& item) {
-    Json out = Json::object();
-    out["kind"] = item.kind;
+    Json out    = Json::object();
+    out["kind"] = std::string(item.kindName());
 
-    if (!item.known && !item.fallback.empty()) {
+    if (!item.isKnown() && !item.fallback.empty()) {
         out["fallback"] = item.fallback;
         return out;
     }
@@ -1604,224 +1643,172 @@ Json dumpBlockImpl(const Item& item) {
         }
     };
 
+    // 手势块的字段：String 的缺省值（behavior / cursor）与 Bool 的缺省值 true 不写；
+    // 动作字段只写有值的（按字段表遍历，字段名就是 JSON 字段名）
+    const auto putGestureFields = [&out, &item]() {
+        const detail::KindFields& table =
+            detail::kKindFields[static_cast<std::size_t>(item.kind)];
+        for (std::size_t i = 0; i < table.count; ++i) {
+            const detail::FieldDef& def = table.fields[i];
+            if (def.type == detail::FieldType::Action) {
+                const auto& action = *static_cast<const Action*>(def.cptr(item));
+                if (!action.empty()) {
+                    out[std::string(def.name)] = actionToJson(action);
+                }
+            } else if (def.type == detail::FieldType::String) {
+                const auto& value = *static_cast<const std::string*>(def.cptr(item));
+                const std::string_view def0 = def.name == "cursor" ? "defer" : "opaque";
+                if (value != def0) {
+                    out[std::string(def.name)] = value;
+                }
+            } else if (def.type == detail::FieldType::Bool) {
+                const bool value = *static_cast<const bool*>(def.cptr(item));
+                if (!value) {
+                    out[std::string(def.name)] = false;
+                }
+            }
+        }
+    };
+
     // 客户端专属块：字段按定义里的字段表回写
-    if (const ClientBlockMeta* meta = clientDefinition().metaOf(item.kind); meta != nullptr) {
-        dumpClientFields(*meta, item, out);
-    } else if (item.kind == "Text") {
-        putText(item.text);
-        out["type"] = item.textType;
-        out["color"] = item.color;
-        if (item.bold) {
+    if (const auto* clientItem = as<ClientItem>(item)) {
+        if (const ClientBlockMeta* meta = clientDefinition().metaOf(clientItem->kindText);
+            meta != nullptr) {
+            dumpClientFields(*meta, *clientItem, out);
+        }
+    } else if (const auto* text = as<TextItem>(item)) {
+        putText(text->text);
+        out["type"]  = text->type;
+        out["color"] = text->color;
+        if (text->bold) {
             out["bold"] = true;
         }
-        if (item.dim) {
+        if (text->dim) {
             out["dim"] = true;
         }
-        if (item.mono) {
+        if (text->mono) {
             out["mono"] = true;
         }
-        out["wrap"] = item.wrap;
-        if (item.maxLines > 0) {
-            out["maxLines"] = item.maxLines;
+        out["wrap"] = text->wrap;
+        if (text->maxLines > 0) {
+            out["maxLines"] = text->maxLines;
         }
-        out["align"] = item.align;
-    } else if (item.kind == "Gap") {
-        out["size"] = sizeValueToJson(item.size);
-    } else if (item.kind == "Button") {
-        putLabel(item.label);
-        out["variant"] = item.variant;
-        if (!item.icon.empty()) {
-            out["icon"] = item.icon;
+        out["align"] = text->align;
+    } else if (const auto* gap = as<GapItem>(item)) {
+        out["size"] = sizeValueToJson(gap->size);
+    } else if (const auto* button = as<ButtonItem>(item)) {
+        putLabel(button->label);
+        out["variant"] = button->variant;
+        if (!button->icon.empty()) {
+            out["icon"] = button->icon;
         }
-        if (!item.glyph.empty()) {
-            out["glyph"] = item.glyph;
+        if (!button->glyph.empty()) {
+            out["glyph"] = button->glyph;
         }
-        if (!item.color.empty()) {
-            out["color"] = item.color;
+        if (!button->color.empty()) {
+            out["color"] = button->color;
         }
-        if (!item.size.isAuto()) {
-            out["size"] = sizeValueToJson(item.size);
+        if (!button->size.isAuto()) {
+            out["size"] = sizeValueToJson(button->size);
         }
-        if (item.highlight) {
+        if (button->highlight) {
             out["highlight"] = true;
         }
-        if (item.disabled) {
+        if (button->disabled) {
             out["disabled"] = true;
         }
-    } else if (item.kind == "Block") {
-        if (!item.title.empty()) {
-            out["title"] = textValueToJson(item.title);
+    } else if (const auto* block = as<BlockItem>(item)) {
+        if (!block->title.empty()) {
+            out["title"] = textValueToJson(block->title);
         }
-        out["variant"] = item.variant;
-        if (item.hasPadding) {
-            out["padding"] = edgesToJson(item.padding);
+        out["variant"] = block->variant;
+        if (block->hasPadding) {
+            out["padding"] = edgesToJson(block->padding);
         }
-        if (item.hasMargin) {
-            out["margin"] = edgesToJson(item.margin);
+        if (block->hasMargin) {
+            out["margin"] = edgesToJson(block->margin);
         }
-        putChild(out, item.children);
-    } else if (item.kind == "Row" || item.kind == "Column") {
-        if (item.hasGap) {
-            out["gap"] = sizeValueToJson(item.gap);
+        putChild(out, block->children);
+    } else if (item.kind == BlockKind::Row || item.kind == BlockKind::Column) {
+        const SizeValue* gap = fieldSize(item, "gap");
+        const bool hasGap = item.kind == BlockKind::Row ? as<RowItem>(item)->hasGap
+                                                        : as<ColumnItem>(item)->hasGap;
+        if (hasGap && gap != nullptr) {
+            out["gap"] = sizeValueToJson(*gap);
         }
-        out["main"]  = item.main;
-        out["cross"] = item.cross;
+        out["main"]  = *fieldString(item, "main");
+        out["cross"] = *fieldString(item, "cross");
         putChildren(out, item.children);
-    } else if (item.kind == "Expanded" || item.kind == "Spacer") {
-        out["flex"] = item.flex;
-        if (item.kind == "Expanded") {
-            putChild(out, item.children);
+    } else if (const auto* expanded = as<ExpandedItem>(item)) {
+        out["flex"] = expanded->flex;
+        putChild(out, expanded->children);
+    } else if (const auto* spacer = as<SpacerItem>(item)) {
+        out["flex"] = spacer->flex;
+    } else if (const auto* box = as<SizedBoxItem>(item)) {
+        if (!box->width.isAuto()) {
+            out["width"] = sizeValueToJson(box->width);
         }
-    } else if (item.kind == "SizedBox") {
-        if (!item.width.isAuto()) {
-            out["width"] = sizeValueToJson(item.width);
+        if (!box->height.isAuto()) {
+            out["height"] = sizeValueToJson(box->height);
         }
-        if (!item.height.isAuto()) {
-            out["height"] = sizeValueToJson(item.height);
+        if (box->aspect > 0.0) {
+            out["aspect"] = box->aspect;
         }
-        if (item.aspect > 0.0) {
-            out["aspect"] = item.aspect;
+        putChild(out, box->children);
+    } else if (const auto* pad = as<PaddingItem>(item)) {
+        out["padding"] = edgesToJson(pad->padding);
+        putChild(out, pad->children);
+    } else if (const auto* alignItem = as<AlignItem>(item)) {
+        out["align"]    = alignItem->align;
+        out["vertical"] = alignItem->vertical;
+        putChild(out, alignItem->children);
+    } else if (const auto* collapse = as<CollapseItem>(item)) {
+        if (!collapse->title.empty()) {
+            out["title"] = textValueToJson(collapse->title);
         }
-        putChild(out, item.children);
-    } else if (item.kind == "Padding") {
-        out["padding"] = edgesToJson(item.padding);
-        putChild(out, item.children);
-    } else if (item.kind == "Align") {
-        out["align"]    = item.align;
-        out["vertical"] = item.vertical;
-        putChild(out, item.children);
-    } else if (item.kind == "Collapse") {
-        if (!item.title.empty()) {
-            out["title"] = textValueToJson(item.title);
-        }
-        out["expanded"] = item.expanded;
-        if (item.loading) {
+        out["expanded"] = collapse->expanded;
+        if (collapse->loading) {
             out["loading"] = true;
         }
-        putChild(out, item.children);
-    } else if (item.kind == "Spinner") {
-        if (!item.active) {
+        putChild(out, collapse->children);
+    } else if (const auto* spinner = as<SpinnerItem>(item)) {
+        if (!spinner->active) {
             out["active"] = false;
         }
-        if (item.intervalMs > 0) {
-            out["intervalMs"] = item.intervalMs;
+        if (spinner->intervalMs > 0) {
+            out["intervalMs"] = spinner->intervalMs;
         }
-        if (item.color != "normal" && !item.color.empty()) {
-            out["color"] = item.color;
+        if (spinner->color != "normal" && !spinner->color.empty()) {
+            out["color"] = spinner->color;
         }
-    } else if (item.kind == "ThemeScope") {
-        if (!item.themeDataJson.empty()) {
+    } else if (const auto* scope = as<ThemeScopeItem>(item)) {
+        if (!scope->data.empty()) {
             try {
-                out["data"] = Json::parse(item.themeDataJson);
+                out["data"] = Json::parse(scope->data);
             } catch (...) {
             }
         }
-        putChild(out, item.children);
-    } else if (item.kind == "ValueScope") {
-        if (!item.valueScopeValuesJson.empty()) {
+        putChild(out, scope->children);
+    } else if (const auto* scope = as<ValueScopeItem>(item)) {
+        if (!scope->values.empty()) {
             try {
-                out["values"] = Json::parse(item.valueScopeValuesJson);
+                out["values"] = Json::parse(scope->values);
             } catch (...) {
             }
         }
-        putChild(out, item.children);
-    } else if (item.kind == "GestureDetector") {
-        if (item.behavior != "opaque") {
-            out["behavior"] = item.behavior;
-        }
-        putActionFields(out, {
-            {"onTapDown", &item.onTapDown},
-            {"onTapUp", &item.onTapUp},
-            {"onTapCancel", &item.onTapCancel},
-            {"onTap", &item.onTap},
-            {"onDoubleTapDown", &item.onDoubleTapDown},
-            {"onDoubleTapCancel", &item.onDoubleTapCancel},
-            {"onDoubleTap", &item.onDoubleTap},
-            {"onLongPressDown", &item.onLongPressDown},
-            {"onLongPressCancel", &item.onLongPressCancel},
-            {"onLongPressStart", &item.onLongPressStart},
-            {"onLongPressMoveUpdate", &item.onLongPressMoveUpdate},
-            {"onLongPressUp", &item.onLongPressUp},
-            {"onLongPressEnd", &item.onLongPressEnd},
-            {"onLongPress", &item.onLongPress},
-            {"onSecondaryTapDown", &item.onSecondaryTapDown},
-            {"onSecondaryTapUp", &item.onSecondaryTapUp},
-            {"onSecondaryTapCancel", &item.onSecondaryTapCancel},
-            {"onSecondaryTap", &item.onSecondaryTap},
-            {"onTapMove", &item.onTapMove},
-            {"onTertiaryTapDown", &item.onTertiaryTapDown},
-            {"onTertiaryTapUp", &item.onTertiaryTapUp},
-            {"onTertiaryTapCancel", &item.onTertiaryTapCancel},
-            {"onSecondaryLongPressDown", &item.onSecondaryLongPressDown},
-            {"onSecondaryLongPressCancel", &item.onSecondaryLongPressCancel},
-            {"onSecondaryLongPressStart", &item.onSecondaryLongPressStart},
-            {"onSecondaryLongPressMoveUpdate", &item.onSecondaryLongPressMoveUpdate},
-            {"onSecondaryLongPressUp", &item.onSecondaryLongPressUp},
-            {"onSecondaryLongPressEnd", &item.onSecondaryLongPressEnd},
-            {"onSecondaryLongPress", &item.onSecondaryLongPress},
-            {"onTertiaryLongPressDown", &item.onTertiaryLongPressDown},
-            {"onTertiaryLongPressCancel", &item.onTertiaryLongPressCancel},
-            {"onTertiaryLongPressStart", &item.onTertiaryLongPressStart},
-            {"onTertiaryLongPressMoveUpdate", &item.onTertiaryLongPressMoveUpdate},
-            {"onTertiaryLongPressUp", &item.onTertiaryLongPressUp},
-            {"onTertiaryLongPressEnd", &item.onTertiaryLongPressEnd},
-            {"onTertiaryLongPress", &item.onTertiaryLongPress},
-            {"onVerticalDragDown", &item.onVerticalDragDown},
-            {"onVerticalDragStart", &item.onVerticalDragStart},
-            {"onVerticalDragUpdate", &item.onVerticalDragUpdate},
-            {"onVerticalDragEnd", &item.onVerticalDragEnd},
-            {"onVerticalDragCancel", &item.onVerticalDragCancel},
-            {"onHorizontalDragDown", &item.onHorizontalDragDown},
-            {"onHorizontalDragStart", &item.onHorizontalDragStart},
-            {"onHorizontalDragUpdate", &item.onHorizontalDragUpdate},
-            {"onHorizontalDragEnd", &item.onHorizontalDragEnd},
-            {"onHorizontalDragCancel", &item.onHorizontalDragCancel},
-            {"onPanDown", &item.onPanDown},
-            {"onPanStart", &item.onPanStart},
-            {"onPanUpdate", &item.onPanUpdate},
-            {"onPanEnd", &item.onPanEnd},
-            {"onPanCancel", &item.onPanCancel},
-            {"onScaleStart", &item.onScaleStart},
-            {"onScaleUpdate", &item.onScaleUpdate},
-            {"onScaleEnd", &item.onScaleEnd},
-            {"onForcePressStart", &item.onForcePressStart},
-            {"onForcePressPeak", &item.onForcePressPeak},
-            {"onForcePressUpdate", &item.onForcePressUpdate},
-            {"onForcePressEnd", &item.onForcePressEnd},
-        });
-        putChild(out, item.children);
-    } else if (item.kind == "GestureListener") {
-        if (item.behavior != "opaque") {
-            out["behavior"] = item.behavior;
-        }
-        putActionFields(out, {
-            {"onPointerDown", &item.onPointerDown},
-            {"onPointerMove", &item.onPointerMove},
-            {"onPointerUp", &item.onPointerUp},
-            {"onPointerCancel", &item.onPointerCancel},
-            {"onPointerHover", &item.onPointerHover},
-            {"onPointerSignal", &item.onPointerSignal},
-            {"onPointerPanZoomStart", &item.onPointerPanZoomStart},
-            {"onPointerPanZoomUpdate", &item.onPointerPanZoomUpdate},
-            {"onPointerPanZoomEnd", &item.onPointerPanZoomEnd},
-        });
-        putChild(out, item.children);
-    } else if (item.kind == "MouseRegion") {
-        if (item.cursor != "defer") {
-            out["cursor"] = item.cursor;
-        }
-        if (!item.opaque) {
-            out["opaque"] = false;
-        }
-        putActionFields(out, {
-            {"onEnter", &item.onEnter},
-            {"onExit", &item.onExit},
-            {"onHover", &item.onHover},
-        });
-        putChild(out, item.children);
-    } else if (item.kind == "KV") {
+        putChild(out, scope->children);
+    } else if (const auto* gesture = as<GestureDetectorItem>(item)) {
+        putGestureFields();
+        putChild(out, gesture->children);
+    } else if (const auto* listener = as<GestureListenerItem>(item)) {
+        putGestureFields();
+        putChild(out, listener->children);
+    } else if (const auto* region = as<MouseRegionItem>(item)) {
+        putGestureFields();
+        putChild(out, region->children);
+    } else if (const auto* kv = as<KVItem>(item)) {
         Json pairs = Json::array();
-        for (const KeyValuePair& pair : item.pairs) {
+        for (const KeyValuePair& pair : kv->pairs) {
             Json node = Json::object();
             node["k"] = textValueToJson(pair.key);
             node["v"] = textValueToJson(pair.value);
@@ -1835,12 +1822,12 @@ Json dumpBlockImpl(const Item& item) {
             pairs.push_back(node);
         }
         out["pairs"]    = pairs;
-        out["keyWidth"] = sizeValueToJson(item.keyWidth);
-        out["sep"]      = item.sep;
-    } else if (item.kind == "Table") {
-        out["header"] = item.header;
+        out["keyWidth"] = sizeValueToJson(kv->keyWidth);
+        out["sep"]      = kv->sep;
+    } else if (const auto* table = as<TableItem>(item)) {
+        out["header"] = table->header;
         Json columns  = Json::array();
-        for (const TableColumn& column : item.columns) {
+        for (const TableColumn& column : table->columns) {
             Json node = Json::object();
             if (!column.title.empty()) {
                 node["title"] = textValueToJson(column.title);
@@ -1857,7 +1844,7 @@ Json dumpBlockImpl(const Item& item) {
         }
         out["columns"] = columns;
         Json rows      = Json::array();
-        for (const std::vector<TableCell>& row : item.rows) {
+        for (const std::vector<TableCell>& row : table->rows) {
             Json cells = Json::array();
             for (const TableCell& cell : row) {
                 if (cell.color.empty() && cell.action.empty() && cell.binds.empty()) {
@@ -1878,191 +1865,202 @@ Json dumpBlockImpl(const Item& item) {
             rows.push_back(cells);
         }
         out["rows"] = rows;
-    } else if (item.kind == "Tree") {
-        out["connector"] = item.connector;
+    } else if (const auto* tree = as<TreeItem>(item)) {
+        out["connector"] = tree->connector;
         Json nodes       = Json::array();
-        for (const TreeNode& treeNode : item.nodes) {
+        for (const TreeNode& treeNode : tree->nodes) {
             nodes.push_back(dumpTreeNodeImpl(treeNode));
         }
         out["nodes"] = nodes;
-    } else if (item.kind == "Progress") {
-        out["value"] = item.value;
-        out["total"] = item.total;
-        if (!item.label.empty()) {
-            out["label"] = textValueToJson(item.label);
+    } else if (const auto* progress = as<ProgressItem>(item)) {
+        out["value"] = progress->value;
+        out["total"] = progress->total;
+        if (!progress->label.empty()) {
+            out["label"] = textValueToJson(progress->label);
         }
-        out["unit"]      = item.unit;
-        out["showValue"] = item.showValue;
-        out["color"]      = item.color;
-        Json thresholds  = Json::array();
-        for (const Threshold& threshold : item.thresholds) {
-            thresholds.push_back(
-                Json::object({{"at", Json(threshold.at)}, {"color", Json(threshold.color)}})
-            );
-        }
-        if (!item.thresholds.empty()) {
+        out["unit"]      = progress->unit;
+        out["showValue"] = progress->showValue;
+        out["color"]     = progress->color;
+        if (!progress->thresholds.empty()) {
+            Json thresholds = Json::array();
+            for (const Threshold& threshold : progress->thresholds) {
+                thresholds.push_back(
+                    Json::object({{"at", Json(threshold.at)}, {"color", Json(threshold.color)}})
+                );
+            }
             out["thresholds"] = thresholds;
         }
-        if (!item.width.isAuto()) {
-            out["width"] = sizeValueToJson(item.width);
+        if (!progress->width.isAuto()) {
+            out["width"] = sizeValueToJson(progress->width);
         }
-    } else if (item.kind == "Badge") {
-        putText(item.text);
-        out["color"] = item.color;
-    } else if (item.kind == "Control") {
-        out["control"] = item.control;
-        if (!item.label.empty()) {
-            out["label"] = textValueToJson(item.label);
+    } else if (const auto* badge = as<BadgeItem>(item)) {
+        putText(badge->text);
+        out["color"] = badge->color;
+    } else if (const auto* control = as<ControlItem>(item)) {
+        out["control"] = control->control;
+        if (!control->label.empty()) {
+            out["label"] = textValueToJson(control->label);
         }
-        if (!item.help.empty()) {
-            out["help"] = textValueToJson(item.help);
+        if (!control->help.empty()) {
+            out["help"] = textValueToJson(control->help);
         }
-        Json options = Json::array();
-        for (const ControlOption& option : item.options) {
-            Json node = Json::object();
-            try {
-                node["value"] = Json::parse(option.valueJson);
-            } catch (...) {
-                node["value"] = option.valueJson;
+        if (!control->options.empty()) {
+            Json options = Json::array();
+            for (const ControlOption& option : control->options) {
+                Json node = Json::object();
+                try {
+                    node["value"] = Json::parse(option.valueJson);
+                } catch (...) {
+                    node["value"] = option.valueJson;
+                }
+                node["label"] = textValueToJson(option.label);
+                if (!option.color.empty()) {
+                    node["color"] = option.color;
+                }
+                options.push_back(node);
             }
-            node["label"] = textValueToJson(option.label);
-            if (!option.color.empty()) {
-                node["color"] = option.color;
-            }
-            options.push_back(node);
-        }
-        if (!item.options.empty()) {
             out["options"] = options;
         }
-        if (!item.valueJson.empty()) {
+        if (!control->value.empty()) {
             try {
-                out["value"] = Json::parse(item.valueJson);
+                out["value"] = Json::parse(control->value);
             } catch (...) {
             }
         }
-        if (item.disabled) {
+        if (control->disabled) {
             out["disabled"] = true;
         }
-        if (item.integer) {
+        if (control->integer) {
             out["integer"] = true;
         }
-        if (item.multiline) {
+        if (control->multiline) {
             out["multiline"] = true;
         }
-        if (item.hasMin) {
-            out["min"] = item.minValue;
+        if (control->hasMin) {
+            out["min"] = control->min;
         }
-        if (item.hasMax) {
-            out["max"] = item.maxValue;
+        if (control->hasMax) {
+            out["max"] = control->max;
         }
-        if (item.hasStep) {
-            out["step"] = item.step;
+        if (control->hasStep) {
+            out["step"] = control->step;
         }
-    } else if (item.kind == "Markdown") {
-        out["text"] = item.markdown;
-    } else if (item.kind == "Icon") {
-        if (!item.icon.empty()) {
-            out["name"] = item.icon;
+    } else if (const auto* markdown = as<MarkdownItem>(item)) {
+        out["text"] = markdown->text;
+    } else if (const auto* icon = as<IconItem>(item)) {
+        if (!icon->name.empty()) {
+            out["name"] = icon->name;
         }
-        if (!item.glyph.empty()) {
-            out["glyph"] = item.glyph;
+        if (!icon->glyph.empty()) {
+            out["glyph"] = icon->glyph;
         }
-        if (!item.size.isAuto()) {
-            out["size"] = sizeValueToJson(item.size);
+        if (!icon->size.isAuto()) {
+            out["size"] = sizeValueToJson(icon->size);
         }
-        out["color"] = item.color;
-    } else if (item.kind == "Stack") {
-        out["align"]    = item.align;
-        out["vertical"] = item.vertical;
-        putChildren(out, item.children);
-    } else if (item.kind == "Image") {
-        out["source"] = item.source;
-        out["src"]    = item.src;
-        if (!item.width.isAuto()) {
-            out["width"] = sizeValueToJson(item.width);
+        out["color"] = icon->color;
+    } else if (const auto* stack = as<StackItem>(item)) {
+        out["align"]    = stack->align;
+        out["vertical"] = stack->vertical;
+        putChildren(out, stack->children);
+    } else if (const auto* image = as<ImageItem>(item)) {
+        out["source"] = image->source;
+        out["src"]    = image->src;
+        if (!image->width.isAuto()) {
+            out["width"] = sizeValueToJson(image->width);
         }
-        if (!item.height.isAuto()) {
-            out["height"] = sizeValueToJson(item.height);
+        if (!image->height.isAuto()) {
+            out["height"] = sizeValueToJson(image->height);
         }
-        if (item.aspect > 0.0) {
-            out["aspect"] = item.aspect;
+        if (image->aspect > 0.0) {
+            out["aspect"] = image->aspect;
         }
-        if (item.radius > 0.0) {
-            out["radius"] = item.radius;
+        if (image->radius > 0.0) {
+            out["radius"] = image->radius;
         }
-        if (item.blur > 0.0) {
-            out["blur"] = item.blur;
+        if (image->blur > 0.0) {
+            out["blur"] = image->blur;
         }
-        if (item.opacity < 1.0) {
-            out["opacity"] = item.opacity;
+        if (image->opacity < 1.0) {
+            out["opacity"] = image->opacity;
         }
-        out["fit"] = item.fit;
-        if (!item.alt.empty()) {
-            out["alt"] = textValueToJson(item.alt);
+        out["fit"] = image->fit;
+        if (!image->alt.empty()) {
+            out["alt"] = textValueToJson(image->alt);
         }
-    } else if (item.kind == "Sparkline") {
+    } else if (const auto* sparkline = as<SparklineItem>(item)) {
         Json data = Json::array();
-        for (const double v : item.data) {
+        for (const double v : sparkline->data) {
             data.push_back(Json(v));
         }
         out["data"]       = data;
-        out["height"]     = item.glyphHeight;
-        out["glyphStyle"] = item.glyphStyle;
-        if (item.hasMin) {
-            out["min"] = item.minValue;
+        out["height"]     = sparkline->height;
+        out["glyphStyle"] = sparkline->glyphStyle;
+        if (sparkline->hasMin) {
+            out["min"] = sparkline->min;
         }
-        if (item.hasMax) {
-            out["max"] = item.maxValue;
+        if (sparkline->hasMax) {
+            out["max"] = sparkline->max;
         }
-        out["color"]     = item.color;
-        out["showLast"] = item.showLast;
-        if (!item.colors.empty()) {
+        out["color"]    = sparkline->color;
+        out["showLast"] = sparkline->showLast;
+        if (!sparkline->colors.empty()) {
             Json colors = Json::array();
-            for (const std::string& color : item.colors) {
+            for (const std::string& color : sparkline->colors) {
                 colors.push_back(Json(color));
             }
             out["colors"] = colors;
         }
-    } else if (item.kind == "ListViewBase" || item.kind == "ListView") {
-        Json items = Json::array();
-        for (const ListItem& listItem : item.items) {
-            items.push_back(dumpListItemImpl(listItem));
-        }
-        out["items"]   = items;
-        out["layout"]  = item.layout;
-        out["variant"] = item.variant;
-        if (!item.height.isAuto()) {
-            out["height"] = sizeValueToJson(item.height);
-        }
-        if (item.hasPadding) {
-            out["padding"] = edgesToJson(item.padding);
-        }
-        if (!item.headerBlocks.empty()) {
-            out["header"] = dumpBlocks(item.headerBlocks);
-        }
-        if (!item.footerBlocks.empty()) {
-            out["footer"] = dumpBlocks(item.footerBlocks);
-        }
-        if (!item.emptyText.empty()) {
-            out["emptyText"] = textValueToJson(item.emptyText);
-        }
-        if (!item.itemAction.empty()) {
-            out["itemAction"] = actionToJson(item.itemAction);
-        }
-        if (item.kind == "ListView") {
-            if (!item.toolbar.empty()) {
-                out["toolbar"] = dumpBlocks(item.toolbar);
+    } else if (item.kind == BlockKind::ListViewBase || item.kind == BlockKind::ListView) {
+        const std::vector<ListItem>* listItems = itemListItems(item);
+        if (listItems != nullptr) {
+            Json items = Json::array();
+            for (const ListItem& listItem : *listItems) {
+                items.push_back(dumpListItemImpl(listItem));
             }
-            if (!item.menu.empty()) {
+            out["items"] = items;
+        }
+        out["layout"]  = *fieldString(item, "layout");
+        out["variant"] = *fieldString(item, "variant");
+        if (const SizeValue* height = fieldSize(item, "height");
+            height != nullptr && !height->isAuto()) {
+            out["height"] = sizeValueToJson(*height);
+        }
+        const bool hasPadding = item.kind == BlockKind::ListViewBase
+                                    ? as<ListViewBaseItem>(item)->hasPadding
+                                    : as<ListViewItem>(item)->hasPadding;
+        if (hasPadding) {
+            if (const Edges* padding = fieldEdges(item, "padding")) {
+                out["padding"] = edgesToJson(*padding);
+            }
+        }
+        if (const std::vector<ItemPtr>* header = itemHeader(item); header != nullptr && !header->empty()) {
+            out["header"] = dumpBlocks(*header);
+        }
+        if (const std::vector<ItemPtr>* footer = itemFooter(item); footer != nullptr && !footer->empty()) {
+            out["footer"] = dumpBlocks(*footer);
+        }
+        if (const TextValue* emptyText = fieldText(item, "emptyText");
+            emptyText != nullptr && !emptyText->empty()) {
+            out["emptyText"] = textValueToJson(*emptyText);
+        }
+        if (const Action* itemAction = fieldAction(item, "itemAction");
+            itemAction != nullptr && !itemAction->empty()) {
+            out["itemAction"] = actionToJson(*itemAction);
+        }
+        if (const auto* list = as<ListViewItem>(item)) {
+            if (!list->toolbar.empty()) {
+                out["toolbar"] = dumpBlocks(list->toolbar);
+            }
+            if (!list->menu.empty()) {
                 Json menu = Json::array();
-                for (const MenuItem& menuItem : item.menu) {
+                for (const MenuItem& menuItem : list->menu) {
                     menu.push_back(dumpMenuItemImpl(menuItem));
                 }
                 out["menu"] = menu;
             }
-            if (!item.itemMenu.empty()) {
+            if (!list->itemMenu.empty()) {
                 Json itemMenu = Json::array();
-                for (const MenuItem& menuItem : item.itemMenu) {
+                for (const MenuItem& menuItem : list->itemMenu) {
                     itemMenu.push_back(dumpMenuItemImpl(menuItem));
                 }
                 out["itemMenu"] = itemMenu;
@@ -2072,31 +2070,31 @@ Json dumpBlockImpl(const Item& item) {
                     out[key] = actionToJson(action);
                 }
             };
-            putAction("editAction", item.editAction);
-            putAction("saveAction", item.saveAction);
-            putAction("addAction", item.addAction);
-            putAction("removeAction", item.removeAction);
-            putAction("removeCheckedAction", item.removeCheckedAction);
-            putAction("positionAction", item.positionAction);
-            putAction("refreshAction", item.refreshAction);
-            putAction("loadMoreAction", item.loadMoreAction);
-            if (!item.removeTipTitle.empty()) {
-                out["removeTipTitle"] = textValueToJson(item.removeTipTitle);
+            putAction("editAction", list->editAction);
+            putAction("saveAction", list->saveAction);
+            putAction("addAction", list->addAction);
+            putAction("removeAction", list->removeAction);
+            putAction("removeCheckedAction", list->removeCheckedAction);
+            putAction("positionAction", list->positionAction);
+            putAction("refreshAction", list->refreshAction);
+            putAction("loadMoreAction", list->loadMoreAction);
+            if (!list->removeTipTitle.empty()) {
+                out["removeTipTitle"] = textValueToJson(list->removeTipTitle);
             }
-            out["enableCheck"] = item.enableCheck;
-            out["enableDrop"]  = item.enableDrop;
-            out["showCount"]   = item.showCount;
+            out["enableCheck"] = list->enableCheck;
+            out["enableDrop"]  = list->enableDrop;
+            out["showCount"]   = list->showCount;
         }
-    } else if (item.kind == "UISlot") {
-        out["slot"] = item.slot;
-        if (!item.slotArgsJson.empty()) {
+    } else if (const auto* slot = as<UISlotItem>(item)) {
+        out["slot"] = slot->slot;
+        if (!slot->args.empty()) {
             try {
-                out["args"] = Json::parse(item.slotArgsJson);
+                out["args"] = Json::parse(slot->args);
             } catch (...) {
             }
         }
-        if (!item.slotFallback.empty()) {
-            out["fallback"] = dumpBlockImpl(item.slotFallback.front());
+        if (!slot->slotFallback.empty()) {
+            out["fallback"] = dumpBlockImpl(*slot->slotFallback.front());
         }
     }
 
@@ -2139,7 +2137,7 @@ std::string enumOfValues(const Json& json, const std::string_view key,
 
 } // namespace
 
-void parseClientFields(const ClientBlockMeta& meta, const Json& json, Item& item,
+void parseClientFields(const ClientBlockMeta& meta, const Json& json, ClientItem& item,
                        const Limits& limits, ParseReport* report, const int depth) {
     const Ctx ctx{&limits, report};
     const ClientDefinition& client = clientDefinition();
@@ -2211,17 +2209,17 @@ void parseClientFields(const ClientBlockMeta& meta, const Json& json, Item& item
                      "` 不认识，已忽略");
             continue;
         }
-        item.client[name] = std::move(out);
+        item.fields[name] = std::move(out);
     }
 }
 
-void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out) {
+void dumpClientFields(const ClientBlockMeta& meta, const ClientItem& item, Json& out) {
     for (std::size_t i = 0; i < meta.fieldCount; ++i) {
         const ClientFieldMeta& field = meta.fields[i];
         const std::string name(field.name);
         const std::string_view type = field.type;
-        const auto it = item.client.find(field.name);
-        if (it == item.client.end()) {
+        const auto it = item.fields.find(field.name);
+        if (it == item.fields.end()) {
             continue;
         }
         const ClientField& value = it->second;
@@ -2266,7 +2264,7 @@ void dumpClientFields(const ClientBlockMeta& meta, const Item& item, Json& out) 
             }
         } else if (type == "item") {
             if (!value.blocks.empty()) {
-                out[name] = dumpBlockImpl(value.blocks.front());
+                out[name] = dumpBlockImpl(*value.blocks.front());
             }
         } else if (type == "listItems") {
             if (!value.listItems.empty()) {
@@ -2292,10 +2290,10 @@ Json dumpItem(const Item& item) {
     return dumpBlockImpl(item);
 }
 
-Json dumpBlocks(const std::vector<Item>& items) {
+Json dumpBlocks(const std::vector<ItemPtr>& items) {
     Json out = Json::array();
-    for (const Item& item : items) {
-        out.push_back(dumpBlockImpl(item));
+    for (const ItemPtr& item : items) {
+        out.push_back(dumpBlockImpl(*item));
     }
     return out;
 }
