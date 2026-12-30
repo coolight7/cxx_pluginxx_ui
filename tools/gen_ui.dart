@@ -1911,6 +1911,9 @@ class Generator {
 
   /// Dart 成员默认值（空表一律 const，避免每个对象各建一张可增长空表）
   String _dartFieldInit(String kind, String name, String type, Object? def) {
+    if (kind == 'Control' && name == 'value') {
+      return ''; // 原始 JSON：没写就是 null
+    }
     if (kind == 'Progress' && name == 'value') {
       return ' = ValueField.none';
     }
@@ -2592,6 +2595,13 @@ class Generator {
     return out.toString();
   }
 
+  /// 手势 / 指针 / 鼠标块：它们的 Action 字段都是回调（模型上的 `gestureActions` 按这张表列）
+  static const Set<String> _gestureKinds = <String>{
+    'GestureDetector',
+    'GestureListener',
+    'MouseRegion',
+  };
+
   /// 按 kind 拆分的 Dart 模型：sealed 基类在 model.dart，子类在这里
   String _modelDart() {
     final StringBuffer out = StringBuffer()
@@ -2626,6 +2636,22 @@ class Generator {
         ..writeln()
         ..writeln("  @override")
         ..writeln("  String get kind => '$kind';")
+        ..writeln();
+      if (_gestureKinds.contains(kind)) {
+        // 回调动作表：键与 JSON 字段名一致（解析、回写与 `interactive` 都按它）
+        out
+          ..writeln('  @override')
+          ..writeln('  Map<String, UiAction?> get gestureActions => <String, UiAction?>{');
+        for (final Map<String, Object?> f in fields) {
+          if (f['type'] != 'action' || _isBaseField(f['name']! as String)) {
+            continue;
+          }
+          final String name = f['name']! as String;
+          out.writeln("    '$name': $name,");
+        }
+        out.writeln('  };');
+      }
+      out
         ..writeln()
         ..writeln('  @override')
         ..writeln('  ${kind}Item clone() {')
@@ -2657,7 +2683,7 @@ class Generator {
       ..writeln("  String kindText = '';")
       ..writeln()
       ..writeln('  /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定')
-      ..writeln('  Map<String, Object?> client = const <String, Object?>{};')
+      ..writeln('  Map<String, Object?> client = <String, Object?>{};')
       ..writeln()
       ..writeln('  @override')
       ..writeln('  String get kind => kindText;')

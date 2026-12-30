@@ -19,6 +19,7 @@ final class TextItem extends ItemData {
   @override
   String get kind => 'Text';
 
+
   @override
   TextItem clone() {
     final TextItem copy = TextItem();
@@ -42,6 +43,7 @@ final class DividerItem extends ItemData {
   @override
   String get kind => 'Divider';
 
+
   @override
   DividerItem clone() {
     final DividerItem copy = DividerItem();
@@ -56,6 +58,7 @@ final class GapItem extends ItemData {
 
   @override
   String get kind => 'Gap';
+
 
   @override
   GapItem clone() {
@@ -79,6 +82,7 @@ final class ButtonItem extends ItemData {
 
   @override
   String get kind => 'Button';
+
 
   @override
   ButtonItem clone() {
@@ -108,6 +112,7 @@ final class BlockItem extends ItemData {
   @override
   String get kind => 'Block';
 
+
   @override
   BlockItem clone() {
     final BlockItem copy = BlockItem();
@@ -132,6 +137,7 @@ final class RowItem extends ItemData {
   @override
   String get kind => 'Row';
 
+
   @override
   RowItem clone() {
     final RowItem copy = RowItem();
@@ -154,6 +160,7 @@ final class ColumnItem extends ItemData {
   @override
   String get kind => 'Column';
 
+
   @override
   ColumnItem clone() {
     final ColumnItem copy = ColumnItem();
@@ -173,6 +180,7 @@ final class ExpandedItem extends ItemData {
   @override
   String get kind => 'Expanded';
 
+
   @override
   ExpandedItem clone() {
     final ExpandedItem copy = ExpandedItem();
@@ -188,6 +196,7 @@ final class SpacerItem extends ItemData {
 
   @override
   String get kind => 'Spacer';
+
 
   @override
   SpacerItem clone() {
@@ -206,6 +215,7 @@ final class SizedBoxItem extends ItemData {
 
   @override
   String get kind => 'SizedBox';
+
 
   @override
   SizedBoxItem clone() {
@@ -226,6 +236,7 @@ final class PaddingItem extends ItemData {
   @override
   String get kind => 'Padding';
 
+
   @override
   PaddingItem clone() {
     final PaddingItem copy = PaddingItem();
@@ -243,6 +254,7 @@ final class AlignItem extends ItemData {
 
   @override
   String get kind => 'Align';
+
 
   @override
   AlignItem clone() {
@@ -262,6 +274,7 @@ final class CollapseItem extends ItemData {
 
   @override
   String get kind => 'Collapse';
+
 
   @override
   CollapseItem clone() {
@@ -283,6 +296,7 @@ final class SpinnerItem extends ItemData {
   @override
   String get kind => 'Spinner';
 
+
   @override
   SpinnerItem clone() {
     final SpinnerItem copy = SpinnerItem();
@@ -301,6 +315,7 @@ final class ThemeScopeItem extends ItemData {
   @override
   String get kind => 'ThemeScope';
 
+
   @override
   ThemeScopeItem clone() {
     final ThemeScopeItem copy = ThemeScopeItem();
@@ -316,6 +331,7 @@ final class ValueScopeItem extends ItemData {
 
   @override
   String get kind => 'ValueScope';
+
 
   @override
   ValueScopeItem clone() {
@@ -390,6 +406,68 @@ final class GestureDetectorItem extends ItemData {
 
   @override
   String get kind => 'GestureDetector';
+
+  @override
+  Map<String, UiAction?> get gestureActions => <String, UiAction?>{
+    'onTapDown': onTapDown,
+    'onTapUp': onTapUp,
+    'onTapCancel': onTapCancel,
+    'onTap': onTap,
+    'onDoubleTapDown': onDoubleTapDown,
+    'onDoubleTapCancel': onDoubleTapCancel,
+    'onDoubleTap': onDoubleTap,
+    'onLongPressDown': onLongPressDown,
+    'onLongPressCancel': onLongPressCancel,
+    'onLongPressStart': onLongPressStart,
+    'onLongPressMoveUpdate': onLongPressMoveUpdate,
+    'onLongPressUp': onLongPressUp,
+    'onLongPressEnd': onLongPressEnd,
+    'onLongPress': onLongPress,
+    'onSecondaryTapDown': onSecondaryTapDown,
+    'onSecondaryTapUp': onSecondaryTapUp,
+    'onSecondaryTapCancel': onSecondaryTapCancel,
+    'onSecondaryTap': onSecondaryTap,
+    'onTapMove': onTapMove,
+    'onTertiaryTapDown': onTertiaryTapDown,
+    'onTertiaryTapUp': onTertiaryTapUp,
+    'onTertiaryTapCancel': onTertiaryTapCancel,
+    'onSecondaryLongPressDown': onSecondaryLongPressDown,
+    'onSecondaryLongPressCancel': onSecondaryLongPressCancel,
+    'onSecondaryLongPressStart': onSecondaryLongPressStart,
+    'onSecondaryLongPressMoveUpdate': onSecondaryLongPressMoveUpdate,
+    'onSecondaryLongPressUp': onSecondaryLongPressUp,
+    'onSecondaryLongPressEnd': onSecondaryLongPressEnd,
+    'onSecondaryLongPress': onSecondaryLongPress,
+    'onTertiaryLongPressDown': onTertiaryLongPressDown,
+    'onTertiaryLongPressCancel': onTertiaryLongPressCancel,
+    'onTertiaryLongPressStart': onTertiaryLongPressStart,
+    'onTertiaryLongPressMoveUpdate': onTertiaryLongPressMoveUpdate,
+    'onTertiaryLongPressUp': onTertiaryLongPressUp,
+    'onTertiaryLongPressEnd': onTertiaryLongPressEnd,
+    'onTertiaryLongPress': onTertiaryLongPress,
+    'onVerticalDragDown': onVerticalDragDown,
+    'onVerticalDragStart': onVerticalDragStart,
+    'onVerticalDragUpdate': onVerticalDragUpdate,
+    'onVerticalDragEnd': onVerticalDragEnd,
+    'onVerticalDragCancel': onVerticalDragCancel,
+    'onHorizontalDragDown': onHorizontalDragDown,
+    'onHorizontalDragStart': onHorizontalDragStart,
+    'onHorizontalDragUpdate': onHorizontalDragUpdate,
+    'onHorizontalDragEnd': onHorizontalDragEnd,
+    'onHorizontalDragCancel': onHorizontalDragCancel,
+    'onPanDown': onPanDown,
+    'onPanStart': onPanStart,
+    'onPanUpdate': onPanUpdate,
+    'onPanEnd': onPanEnd,
+    'onPanCancel': onPanCancel,
+    'onScaleStart': onScaleStart,
+    'onScaleUpdate': onScaleUpdate,
+    'onScaleEnd': onScaleEnd,
+    'onForcePressStart': onForcePressStart,
+    'onForcePressPeak': onForcePressPeak,
+    'onForcePressUpdate': onForcePressUpdate,
+    'onForcePressEnd': onForcePressEnd,
+  };
 
   @override
   GestureDetectorItem clone() {
@@ -475,6 +553,19 @@ final class GestureListenerItem extends ItemData {
   String get kind => 'GestureListener';
 
   @override
+  Map<String, UiAction?> get gestureActions => <String, UiAction?>{
+    'onPointerDown': onPointerDown,
+    'onPointerMove': onPointerMove,
+    'onPointerUp': onPointerUp,
+    'onPointerCancel': onPointerCancel,
+    'onPointerHover': onPointerHover,
+    'onPointerSignal': onPointerSignal,
+    'onPointerPanZoomStart': onPointerPanZoomStart,
+    'onPointerPanZoomUpdate': onPointerPanZoomUpdate,
+    'onPointerPanZoomEnd': onPointerPanZoomEnd,
+  };
+
+  @override
   GestureListenerItem clone() {
     final GestureListenerItem copy = GestureListenerItem();
     copyBaseInto(copy);
@@ -504,6 +595,13 @@ final class MouseRegionItem extends ItemData {
   String get kind => 'MouseRegion';
 
   @override
+  Map<String, UiAction?> get gestureActions => <String, UiAction?>{
+    'onEnter': onEnter,
+    'onExit': onExit,
+    'onHover': onHover,
+  };
+
+  @override
   MouseRegionItem clone() {
     final MouseRegionItem copy = MouseRegionItem();
     copyBaseInto(copy);
@@ -525,6 +623,7 @@ final class KVItem extends ItemData {
   @override
   String get kind => 'KV';
 
+
   @override
   KVItem clone() {
     final KVItem copy = KVItem();
@@ -545,6 +644,7 @@ final class TableItem extends ItemData {
   @override
   String get kind => 'Table';
 
+
   @override
   TableItem clone() {
     final TableItem copy = TableItem();
@@ -563,6 +663,7 @@ final class TreeItem extends ItemData {
 
   @override
   String get kind => 'Tree';
+
 
   @override
   TreeItem clone() {
@@ -588,6 +689,7 @@ final class ProgressItem extends ItemData {
   @override
   String get kind => 'Progress';
 
+
   @override
   ProgressItem clone() {
     final ProgressItem copy = ProgressItem();
@@ -612,6 +714,7 @@ final class BadgeItem extends ItemData {
   @override
   String get kind => 'Badge';
 
+
   @override
   BadgeItem clone() {
     final BadgeItem copy = BadgeItem();
@@ -628,7 +731,7 @@ final class ControlItem extends ItemData {
   TextValue label = TextValue.empty;
   TextValue help = TextValue.empty;
   List<ControlOption> options = const <ControlOption>[];
-  Object? value = ValueField.none;
+  Object? value;
   bool disabled = false;
   bool integer = false;
   double min = 0;
@@ -641,6 +744,7 @@ final class ControlItem extends ItemData {
 
   @override
   String get kind => 'Control';
+
 
   @override
   ControlItem clone() {
@@ -671,6 +775,7 @@ final class MarkdownItem extends ItemData {
   @override
   String get kind => 'Markdown';
 
+
   @override
   MarkdownItem clone() {
     final MarkdownItem copy = MarkdownItem();
@@ -690,6 +795,7 @@ final class IconItem extends ItemData {
 
   @override
   String get kind => 'Icon';
+
 
   @override
   IconItem clone() {
@@ -711,6 +817,7 @@ final class StackItem extends ItemData {
 
   @override
   String get kind => 'Stack';
+
 
   @override
   StackItem clone() {
@@ -737,6 +844,7 @@ final class ImageItem extends ItemData {
 
   @override
   String get kind => 'Image';
+
 
   @override
   ImageItem clone() {
@@ -772,6 +880,7 @@ final class SparklineItem extends ItemData {
   @override
   String get kind => 'Sparkline';
 
+
   @override
   SparklineItem clone() {
     final SparklineItem copy = SparklineItem();
@@ -805,6 +914,7 @@ final class ListViewBaseItem extends ItemData {
 
   @override
   String get kind => 'ListViewBase';
+
 
   @override
   ListViewBaseItem clone() {
@@ -855,6 +965,7 @@ final class ListViewItem extends ItemData {
   @override
   String get kind => 'ListView';
 
+
   @override
   ListViewItem clone() {
     final ListViewItem copy = ListViewItem();
@@ -897,6 +1008,7 @@ final class UISlotItem extends ItemData {
   @override
   String get kind => 'UISlot';
 
+
   @override
   UISlotItem clone() {
     final UISlotItem copy = UISlotItem();
@@ -915,7 +1027,7 @@ final class ClientItem extends ItemData {
   String kindText = '';
 
   /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定
-  Map<String, Object?> client = const <String, Object?>{};
+  Map<String, Object?> client = <String, Object?>{};
 
   @override
   String get kind => kindText;

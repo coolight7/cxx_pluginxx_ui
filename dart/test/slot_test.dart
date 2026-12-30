@@ -64,17 +64,17 @@ void main() {
 
   group('UISlot 块', () {
     test('解析 slot / args / fallback，并往返', () {
-      final ItemData item = parseBlock(<String, Object?>{
+      final UISlotItem item = parseBlock(<String, Object?>{
         'kind': 'UISlot',
         'slot': 'playing.lyric.top',
         'args': <String, Object?>{'rowId': 'abc'},
         'fallback': <String, Object?>{'kind': 'Text', 'text': '（没有内容）'},
-      });
+      }) as UISlotItem;
       expect(item.kind, 'UISlot');
       expect(item.slot, 'playing.lyric.top');
-      expect(item.slotArgs, <String, Object?>{'rowId': 'abc'});
+      expect(item.args, <String, Object?>{'rowId': 'abc'});
       expect(item.slotFallback?.kind, 'Text');
-      expect(item.slotFallback?.text.fallback, '（没有内容）');
+      expect((item.slotFallback as TextItem).text.fallback, '（没有内容）');
 
       final Map<String, Object?> dumped = dumpItem(item);
       expect(dumped['slot'], 'playing.lyric.top');
@@ -87,10 +87,10 @@ void main() {
 
     test('没有 slot 时记一条提示但不抛异常', () {
       final ParseReport report = ParseReport();
-      final ItemData item = parseBlock(
+      final UISlotItem item = parseBlock(
         <String, Object?>{'kind': 'UISlot'},
         report: report,
-      );
+      ) as UISlotItem;
       expect(item.slot, isEmpty);
       expect(report.warnings.join(' '), contains('slot'));
     });
@@ -106,7 +106,7 @@ void main() {
         PluginCapabilities.minimal(),
       );
       expect(adapted.length, 1);
-      expect(adapted.first.text.fallback, '（没有内容）');
+      expect((adapted.first as TextItem).text.fallback, '（没有内容）');
     });
   });
 }

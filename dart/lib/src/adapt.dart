@@ -31,42 +31,80 @@ String _clampBytes(String text, int maxBytes) {
   return text.substring(0, cut);
 }
 
-ItemData _makeText(String text, {bool mono = false, String textType = 'body', String color = 'normal', UiAction? action}) {
-  final ItemData item = ItemData(kind: 'Text');
+TextItem _makeText(String text, {bool mono = false, String textType = 'body', String color = 'normal', UiAction? action}) {
+  final TextItem item = TextItem();
   item.text = TextValue.of(text);
   item.mono = mono;
-  item.textType = textType;
+  item.type = textType;
   item.color = color;
   item.action = action;
   return item;
 }
 
+/// 一个块的语义色（没有 color 字段的块按 `normal`）
+String _colorOf(ItemData item) => switch (item) {
+      TextItem t => t.color,
+      ButtonItem b => b.color,
+      SpinnerItem s => s.color,
+      ProgressItem p => p.color,
+      BadgeItem b => b.color,
+      IconItem i => i.color,
+      SparklineItem s => s.color,
+      _ => 'normal',
+    };
+
+/// 一个块的 `title`（没有这个字段的块是空文本）
+TextValue _titleOf(ItemData item) => switch (item) {
+      BlockItem b => b.title,
+      CollapseItem c => c.title,
+      _ => TextValue.empty,
+    };
+
 /// 能力相关的取值调整：percent 不支持 → 内容尺寸；aspect 不支持 → 忽略比例
 ItemData _applyCapabilityAdjust(ItemData item, PluginCapabilities caps) {
+  SizeValue fix(SizeValue value) => value.isPercent ? SizeValue.autoValue : value;
   if (!caps.percent) {
-    if (item.size.isPercent) {
-      item.size = SizeValue.autoValue;
-    }
-    if (item.width.isPercent) {
-      item.width = SizeValue.autoValue;
-    }
-    if (item.height.isPercent) {
-      item.height = SizeValue.autoValue;
-    }
-    if (item.keyWidth.isPercent) {
-      item.keyWidth = SizeValue.autoValue;
-    }
-    if (item.gap.isPercent) {
-      item.gap = SizeValue.autoValue;
+    switch (item) {
+      case GapItem g:
+        g.size = fix(g.size);
+      case ButtonItem b:
+        b.size = fix(b.size);
+      case IconItem i:
+        i.size = fix(i.size);
+      case RowItem r:
+        r.gap = fix(r.gap);
+      case ColumnItem c:
+        c.gap = fix(c.gap);
+      case SizedBoxItem s:
+        s.width = fix(s.width);
+        s.height = fix(s.height);
+      case KVItem k:
+        k.keyWidth = fix(k.keyWidth);
+      case ProgressItem p:
+        p.width = fix(p.width);
+      case ImageItem i:
+        i.width = fix(i.width);
+        i.height = fix(i.height);
+      case ListViewBaseItem l:
+        l.height = fix(l.height);
+      case ListViewItem l:
+        l.height = fix(l.height);
+      default:
+        break;
     }
   }
   if (!caps.aspect) {
-    item.aspect = 0;
+    switch (item) {
+      case SizedBoxItem s:
+        s.aspect = 0;
+      case ImageItem i:
+        i.aspect = 0;
+      default:
+        break;
+    }
   }
   return item;
 }
-
-
 
 ItemData _degradeToText(ItemData source, String text,
         {bool mono = false, String textType = 'body', String color = 'normal'}) =>
@@ -77,38 +115,22 @@ ItemData _degradeToText(ItemData source, String text,
 /// 容器的子块一般放在 [ItemData.children]；客户端块可以声明 `flattenFrom`（例如把两套内容放在
 /// 不同字段里的块，降级时展开其中一套）。
 List<ItemData> _flattenChildrenOf(ItemData item) {
-  final ClientBlockMeta? meta = installedClientDefinition?.metaOf(item.kind);
-  if (null != meta && meta.flattenFrom.isNotEmpty) {
-    return item.clientBlocks(meta.flattenFrom);
+  if (item is ClientItem) {
+    final ClientBlockMeta? meta = installedClientDefinition?.metaOf(item.kind);
+    if (null != meta && meta.flattenFrom.isNotEmpty) {
+      return item.clientBlocks(meta.flattenFrom);
+    }
   }
   return item.children;
 }
 
-/// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
-///
-/// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
-/// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
-void _adaptNestedBlocks(
-  ItemData node,
-  PluginCapabilities caps,
-  AdaptReport? report,
-  int depth,
-) {
-  List<ItemData> adaptAll(List<ItemData> blocks) =>
-      blocks.isEmpty ? blocks : _adaptList(blocks, caps, report, depth);
-
-  // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
-  if (node.client.isNotEmpty) {
-    for (final String key in node.client.keys.toList()) {
-      final Object? value = node.client[key];
-      if (value is List<ItemData> && value.isNotEmpty) {
-        node.client[key] = adaptAll(value);
-      }
-    }
-  }
-  if (node.items.isNotEmpty) {
-    node.items = <ListItem>[
-      for (final ListItem item in node.items)
+/// 列表项里的自定义块（过一遍适配，保持列表项其它字段不变）
+List<ListItem> _adaptListItems(
+  List<ListItem> items,
+  List<ItemData> Function(List<ItemData> blocks) adaptAll,
+) =>
+    <ListItem>[
+      for (final ListItem item in items)
         item.custom.isEmpty
             ? item
             : ListItem(
@@ -127,6 +149,33 @@ void _adaptNestedBlocks(
                 action: item.action,
               ),
     ];
+
+/// 除了 `children` 之外还装着块的地方：客户端块的字段容器与列表项的 `custom`
+///
+/// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
+/// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
+void _adaptNestedBlocks(
+  ItemData node,
+  PluginCapabilities caps,
+  AdaptReport? report,
+  int depth,
+) {
+  List<ItemData> adaptAll(List<ItemData> blocks) =>
+      blocks.isEmpty ? blocks : _adaptList(blocks, caps, report, depth);
+
+  // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
+  if (node is ClientItem && node.client.isNotEmpty) {
+    for (final String key in node.client.keys.toList()) {
+      final Object? value = node.client[key];
+      if (value is List<ItemData> && value.isNotEmpty) {
+        node.client[key] = adaptAll(value);
+      }
+    }
+  }
+  if (node is ListViewBaseItem && node.items.isNotEmpty) {
+    node.items = _adaptListItems(node.items, adaptAll);
+  } else if (node is ListViewItem && node.items.isNotEmpty) {
+    node.items = _adaptListItems(node.items, adaptAll);
   }
 }
 
@@ -175,7 +224,7 @@ List<ItemData> _adaptItem(
     final ItemData node = _applyCapabilityAdjust(item.clone(), caps);
 
     // 控件的这个形态不认识 → 退成只读展示（与纯文本形态一致）
-    if (node.kind == 'Control' && !caps.supportsControl(node.control)) {
+    if (node is ControlItem && !caps.supportsControl(node.control)) {
       report?.note('控件形态 `${node.control}` 不受支持，退成只读文本');
       final String text = plainTextItem(node);
       if (text.isNotEmpty) {
@@ -203,16 +252,31 @@ List<ItemData> _adaptItem(
     // 不支持的组件在那里同样要按规则降级，否则会在客户端里静默消失
     _adaptNestedBlocks(node, caps, report, depth + 1);
 
-    if (node.text.fallback.isNotEmpty) {
-      node.text = TextValue(
-        key: node.text.key,
-        fallback: _clampBytes(node.text.fallback, caps.limits.maxTextBytes),
-        args: node.text.args,
+    // 文本与数据点的长度上限（只动有这些字段的块）
+    TextValue clampText(TextValue value) {
+      if (value.fallback.isEmpty) {
+        return value;
+      }
+      return TextValue(
+        key: value.key,
+        fallback: _clampBytes(value.fallback, caps.limits.maxTextBytes),
+        args: value.args,
+        expr: value.expr,
       );
     }
-    if (caps.limits.maxDataPoints > 0 &&
-        node.data.length > caps.limits.maxDataPoints) {
-      node.data = node.data.sublist(0, caps.limits.maxDataPoints);
+
+    switch (node) {
+      case TextItem t:
+        t.text = clampText(t.text);
+      case BadgeItem b:
+        b.text = clampText(b.text);
+      case SparklineItem s:
+        if (caps.limits.maxDataPoints > 0 &&
+            s.data.length > caps.limits.maxDataPoints) {
+          s.data = s.data.sublist(0, caps.limits.maxDataPoints);
+        }
+      default:
+        break;
     }
     out.add(node);
     return out;
@@ -226,12 +290,18 @@ List<ItemData> _adaptItem(
       return out;
     case AdaptRule.flatten:
       report?.note('展开 ${item.kind}（客户端不支持该容器）');
-      if (item.title.isNotEmpty) {
-        out.add(_degradeToText(item, item.title.resolve(), textType: 'title'));
-      } else if (item.text.isNotEmpty && item.kind != 'Block') {
+      final TextValue title = _titleOf(item);
+      if (title.isNotEmpty) {
+        out.add(_degradeToText(item, title.resolve(), textType: 'title'));
+      } else if (item is TextItem && item.text.isNotEmpty) {
         final String text = item.text.resolve();
         if (text.isNotEmpty) {
           out.add(_degradeToText(item, text, mono: item.mono));
+        }
+      } else if (item is BadgeItem && item.text.isNotEmpty) {
+        final String text = item.text.resolve();
+        if (text.isNotEmpty) {
+          out.add(_degradeToText(item, text));
         }
       }
       for (final ItemData child in _flattenChildrenOf(item)) {
@@ -245,9 +315,19 @@ List<ItemData> _adaptItem(
       }
       return out;
     case AdaptRule.glyphText:
-      final String text = item.glyph.isNotEmpty ? item.glyph : item.icon;
+      final String glyph = switch (item) {
+        IconItem i => i.glyph,
+        ButtonItem b => b.glyph,
+        _ => '',
+      };
+      final String name = switch (item) {
+        IconItem i => i.name,
+        ButtonItem b => b.icon,
+        _ => '',
+      };
+      final String text = glyph.isNotEmpty ? glyph : name;
       if (text.isNotEmpty) {
-        out.add(_degradeToText(item, text, mono: true, color: item.color));
+        out.add(_degradeToText(item, text, mono: true, color: _colorOf(item)));
       } else if (item.fallback.isNotEmpty) {
         out.add(_degradeToText(item, item.fallback, textType: 'caption', color: 'hint'));
       } else {
@@ -255,9 +335,14 @@ List<ItemData> _adaptItem(
       }
       return out;
     case AdaptRule.altText:
-      final String text = item.alt.resolve();
+      final TextValue alt = switch (item) {
+        IconItem i => i.alt,
+        ImageItem i => i.alt,
+        _ => TextValue.empty,
+      };
+      final String text = alt.resolve();
       if (text.isNotEmpty) {
-        out.add(_degradeToText(item, text, color: item.color));
+        out.add(_degradeToText(item, text, color: _colorOf(item)));
       } else if (item.fallback.isNotEmpty) {
         out.add(_degradeToText(item, item.fallback, textType: 'caption', color: 'hint'));
       } else {
@@ -270,7 +355,7 @@ List<ItemData> _adaptItem(
       text = text.isEmpty ? plainTextItem(item) : text;
       if (text.isNotEmpty) {
         report?.note('${item.kind} 不支持，退成文本');
-        out.add(_degradeToText(item, text, mono: true, color: item.color));
+        out.add(_degradeToText(item, text, mono: true, color: _colorOf(item)));
       } else {
         report?.note('${item.kind} 不支持且没有可显示的文本，跳过');
       }

@@ -10,6 +10,8 @@
 //
 // 组件全集与字段见生成的 docs/ui-schema.md（源：schema/ui.def.json）。
 
+part 'gen/model.g.dart';
+
 /// 尺寸取值的四种形态
 enum SizeMode {
   /// 数值（u）
@@ -501,12 +503,15 @@ class BlockMeta {
   final AdaptRule rule;
 }
 
-/// 一个组件项（各组件只使用与自己相关的字段）
-class ItemData {
-  ItemData({this.kind = 'Text'});
-
+/// 一个组件项（基类）：公共字段 + 按 kind 拆分的子类（见 `gen/model.g.dart`）
+///
+/// - 公共字段（所有块都有）：`id` / `fallback` / `foreign` / `known` / `visible` / `action`；
+/// - `children` 是子块容器（单块容器的 child 也放这里，最多一项）；
+/// - 各 kind 自己的字段在它的子类里（成员名 = JSON 字段名），用 `switch (item)` 或
+///   `item is TextItem` 这样取。
+sealed class ItemData {
   /// 组件类型（规范名；解析时忽略大小写）
-  String kind;
+  String get kind;
 
   /// 组件标识（控件必填；其它组件可选）
   String id = '';
@@ -519,658 +524,46 @@ class ItemData {
   /// 这类内容是“不是给我的”，适配时整块丢弃（不走 fallback，也不展开子块）。
   bool foreign = false;
 
-  // ---- 文本与排版 ----
-  TextValue text = TextValue.empty;
-  String textType = 'body';
-  String color = 'normal';
-  bool bold = false;
-  bool dim = false;
-  bool mono = false;
-  bool wrap = true;
-  int maxLines = 0;
-  String align = 'start';
-  String vertical = 'center';
-  String main = 'start';
-  String cross = 'start';
-
-  // ---- 尺寸与留白 ----
-  SizeValue size = SizeValue.autoValue;
-  SizeValue width = SizeValue.autoValue;
-  SizeValue height = SizeValue.autoValue;
-  SizeValue keyWidth = SizeValue.autoValue;
-  double aspect = 0;
-  double radius = 0;
-
-  /// `Image.blur`：模糊强度（sigma，逻辑像素；0 = 不模糊）
-  double blur = 0;
-
-  /// `Image.opacity`：不透明度（0~1；1 = 完全不透明）
-  double opacity = 1;
-  String fit = 'contain';
-  int flex = 1;
-
-  bool hasGap = false;
-  SizeValue gap = SizeValue.autoValue;
-  bool hasPadding = false;
-  Edges padding = Edges.zero;
-  bool hasMargin = false;
-  Edges margin = Edges.zero;
-
+  /// 子块（单块容器的 `child` 也存在这里，最多一项）
   List<ItemData> children = <ItemData>[];
 
-  /// `ThemeScope.data`：子树样式的原始 JSON
-  ///
-  /// 单块容器的 `child` 也存在 [children] 里（最多一项）；这里是容器自己的附加数据。
-  /// **通用载体**：含义由客户端定义（例如客户端的配色规格在它自己的仓库里），
-  /// 解析与序列化都原样往返，库不解释内容。
-  Object? themeData;
-
-  /// `ValueScope.values`：条目数组的原始 JSON（每项 `{ id, value, final? }`）
-  ///
-  /// 含义由客户端解释（可写值的状态与写入动作都在客户端），解析与序列化都原样往返。
-  Object? valueScopeValues;
-
-  // ---- 按钮 / 图标 ----
-  TextValue label = TextValue.empty;
-  String variant = '';
-  String icon = '';
-  String glyph = '';
-  bool disabled = false;
-
-  /// `Button.highlight`：选中态（默认否）
-  bool highlight = false;
-
-  // ---- 内容块 / 折叠 / 加载动画 ----
-  TextValue title = TextValue.empty;
-  bool expanded = true;
-
-  /// `Collapse.loading`：真 = 前导位置画客户端自己的加载动画（仍可点击展开）
-  bool loading = false;
-
-  /// `Spinner.active`：假 = 不画（不占位）
-  bool active = true;
-
-  /// `Spinner.intervalMs`：插件要求的帧间隔（0 = 客户端默认）
-  int intervalMs = 0;
-
-  // ---- 键值 / 表格 / 树 ----
-  List<KeyValuePair> pairs = <KeyValuePair>[];
-  String sep = ' : ';
-  bool header = true;
-  List<TableColumn> columns = <TableColumn>[];
-  List<List<TableCell>> rows = <List<TableCell>>[];
-  bool connector = true;
-  List<TreeNode> nodes = <TreeNode>[];
-
-  // ---- 进度 / 趋势 ----
-  /// `Progress.value`：数字字面量或值表达式（见 [ValueField]）
-  ValueField value = ValueField.none;
-  double total = 100;
-  String unit = '';
-  bool showValue = true;
-  List<Threshold> thresholds = <Threshold>[];
-  List<double> data = <double>[];
-  int glyphHeight = 1;
-  String glyphStyle = 'block';
-  bool showLast = true;
-  List<String> colors = <String>[];
-
-  // ---- 控件 ----
-  String control = '';
-  TextValue help = TextValue.empty;
-  List<ControlOption> options = <ControlOption>[];
-  Object? controlValue;
-  bool integer = false;
-  bool multiline = false;
-  bool hasMin = false;
-  double minValue = 0;
-  bool hasMax = false;
-  double maxValue = 0;
-  bool hasStep = false;
-  double step = 0;
-
-  // ---- Markdown ----
-  String markdown = '';
-
-  // ---- 列表块（ListViewBase / ListView）----
-  /// 列表项（`items`）
-  List<ListItem> items = <ListItem>[];
-
-  /// 空列表提示
-  TextValue emptyText = TextValue.empty;
-
-  /// 列表头 / 尾（任意块；对应列表组件的 `headerBuilder` / `footerBuilder`）
-  ///
-  /// 字段名故意与 `Table.header`（布尔）区分：描述里两者都叫 `header`，模型里不能重名。
-  List<ItemData> headerBlocks = <ItemData>[];
-  List<ItemData> footerBlocks = <ItemData>[];
-
-  /// 顶部工具条中间的自定义内容（任意块，`ListView` 才有）
-  List<ItemData> toolbar = <ItemData>[];
-
-  /// 所有列表项共用的点击动作（项自己的 `action` 优先）
-  UiAction? itemAction;
-
-  /// 顶部“更多”菜单（完全由插件定义，组件内置项不显示）
-  List<MenuItem> menu = <MenuItem>[];
-
-  /// 每项的菜单（长按 / 右键）
-  List<MenuItem> itemMenu = <MenuItem>[];
-
-  /// 列表布局：`auto` / `list` / `grid` / `multiList`
-  String layout = 'auto';
-
-  // 列表工具条 / 编辑相关的动作（没写的就不出现对应按钮）
-  // refreshAction / loadMoreAction：给了就套下拉刷新 / 上拉加载更多。
-  UiAction? editAction;
-  UiAction? saveAction;
-  UiAction? addAction;
-  UiAction? removeAction;
-  UiAction? removeCheckedAction;
-  UiAction? positionAction;
-  UiAction? refreshAction;
-  UiAction? loadMoreAction;
-
-  /// 编辑态删除选中项时的确认弹窗标题
-  TextValue removeTipTitle = TextValue.empty;
-
-  bool enableCheck = true;
-  bool enableDrop = true;
-  bool showCount = false;
-
-  // ---- 图片 ----
-  String source = 'file';
-  String src = '';
-  TextValue alt = TextValue.empty;
-
-
-  // ---- 客户端专属块的字段容器 ----
-  ///
-  /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定：
-  /// - `text` → [TextValue]
-  /// - `string` / `color` / `enum:*` → `String`
-  /// - `bool` → `bool`，`int` / `float` → `num`
-  /// - `size` → [SizeValue]，`edges` → [Edges]，`action` → [UiAction]，`value` → [ValueField]
-  /// - `items` / `item` → `List<ItemData>`，`listItems` → `List<ListItem>`，
-  ///   `menuItems` → `List<MenuItem>`
-  /// - `json` → 原始 JSON
-  ///
-  /// 库只当通用容器携带：字段含义、渲染、回写都由客户端负责。取值用下面这组
-  /// `client*` 方法：类型不符时返回默认值（不抛错），与“未知不致命”的解析规则一致。
-  Map<String, Object?> client = <String, Object?>{};
-
-  /// 一组子块（`items` / `item` 类型）
-  List<ItemData> clientBlocks(String key) {
-    final Object? value = client[key];
-    return value is List<ItemData> ? value : const <ItemData>[];
-  }
-
-  /// 文本
-  TextValue clientText(String key) {
-    final Object? value = client[key];
-    return value is TextValue ? value : TextValue.empty;
-  }
-
-  /// 动作
-  UiAction? clientAction(String key) {
-    final Object? value = client[key];
-    return value is UiAction ? value : null;
-  }
-
-  /// 尺寸（没写或类型不符时为 null）
-  SizeValue? clientSize(String key) {
-    final Object? value = client[key];
-    return value is SizeValue ? value : null;
-  }
-
-  /// 四边数值（没写或类型不符时为 null）
-  Edges? clientEdges(String key) {
-    final Object? value = client[key];
-    return value is Edges ? value : null;
-  }
-
-  /// 值字段
-  ValueField clientValue(String key) {
-    final Object? value = client[key];
-    return value is ValueField ? value : ValueField.none;
-  }
-
-  /// 列表项
-  List<ListItem> clientListItems(String key) {
-    final Object? value = client[key];
-    return value is List<ListItem> ? value : const <ListItem>[];
-  }
-
-  /// 菜单项
-  List<MenuItem> clientMenuItems(String key) {
-    final Object? value = client[key];
-    return value is List<MenuItem> ? value : const <MenuItem>[];
-  }
-
-  /// 字符串
-  String clientString(String key, [String fallback = '']) {
-    final Object? value = client[key];
-    return value is String ? value : fallback;
-  }
-
-  /// 布尔
-  bool clientBool(String key, [bool fallback = false]) {
-    final Object? value = client[key];
-    return value is bool ? value : fallback;
-  }
-
-  /// 数值
-  double clientNumber(String key, [double fallback = 0]) {
-    final Object? value = client[key];
-    return value is num ? value.toDouble() : fallback;
-  }
-
-  /// 原始 JSON（`json` 类型的字段）
-  Object? clientJson(String key) => client[key];
-
-  // ---- 公共字段 ----
   /// `visible`：布尔字面量或值表达式；求值为假时客户端不画这一块
   ValueField visible = ValueField.none;
 
-  // ---- 动作与兜底 ----
+  /// 整块可点（schema 的 commonFields 里的 action）
   UiAction? action;
+
+  /// 客户端不认识这个块时显示的文本
   String fallback = '';
 
-  // ---- 通用块：UISlot（在界面里嵌一个槽位） ----
-  /// 要渲染的槽位 id（应用预留的 `<客户端>.ui.*` 或插件声明的 `plugin.<插件id>.ui.*`）
-  String slot = '';
+  /// 结构完全相同的副本（适配时不改动调用方给的原对象）
+  ItemData clone();
 
-  /// 传给这个嵌套槽位的上下文（作用域变量 `scope:<客户端>.slot.args`）
-  Object? slotArgs;
+  /// 复制公共字段（生成的子类 `clone()` 调用）
+  void copyBaseInto(ItemData copy) {
+    copy.id = id;
+    copy.known = known;
+    copy.foreign = foreign;
+    copy.children = children;
+    copy.visible = visible;
+    copy.action = action;
+    copy.fallback = fallback;
+  }
 
-  /// 没有内容时画的块（没写就不占位）
-  ItemData? slotFallback;
+  /// 是否列表块（两个列表块的交互在项上，不算整块可点）
+  bool get isListKind => this is ListViewBaseItem || this is ListViewItem;
 
-  // ---- 手势 / 指针 / 鼠标块（GestureDetector / GestureListener / MouseRegion）----
-  //
-  // 三个块各自只用自己的字段；没写任何回调动作时它们只是透明容器（不拦事件）。
-  // 回调动作派发时，客户端会把指针信息合并进动作参数（参数里的 `pointer` 对象）。
-
-  /// 命中行为：deferToChild / opaque / translucent（GestureDetector 与 GestureListener）
-  String behavior = 'opaque';
-
-  /// GestureDetector：单击
-  UiAction? onTapDown;
-  UiAction? onTapUp;
-  UiAction? onTapCancel;
-  UiAction? onTap;
-
-  /// GestureDetector：双击
-  UiAction? onDoubleTapDown;
-  UiAction? onDoubleTapCancel;
-  UiAction? onDoubleTap;
-
-  /// GestureDetector：长按
-  UiAction? onLongPressDown;
-  UiAction? onLongPressCancel;
-  UiAction? onLongPressStart;
-  UiAction? onLongPressMoveUpdate;
-  UiAction? onLongPressUp;
-  UiAction? onLongPressEnd;
-  UiAction? onLongPress;
-
-  /// GestureDetector：右键（secondary tap）
-  UiAction? onSecondaryTapDown;
-  UiAction? onSecondaryTapUp;
-  UiAction? onSecondaryTapCancel;
-  UiAction? onSecondaryTap;
-
-  /// GestureDetector：中键（tertiary tap）
+  /// 手势 / 指针 / 鼠标块的回调动作（字段名 → 动作；没写的是 null）
   ///
-  /// 与单击一样只有按下 / 抬起 / 取消三个过程回调（Flutter 没提供“中键单击完成”这个回调）。
-  UiAction? onTertiaryTapDown;
-  UiAction? onTertiaryTapUp;
-  UiAction? onTertiaryTapCancel;
-
-  /// GestureDetector：按下未抬起时的位置变化
-  UiAction? onTapMove;
-
-  /// GestureDetector：右键长按
-  UiAction? onSecondaryLongPressDown;
-  UiAction? onSecondaryLongPressCancel;
-  UiAction? onSecondaryLongPressStart;
-  UiAction? onSecondaryLongPressMoveUpdate;
-  UiAction? onSecondaryLongPressUp;
-  UiAction? onSecondaryLongPressEnd;
-  UiAction? onSecondaryLongPress;
-
-  /// GestureDetector：中键长按
-  UiAction? onTertiaryLongPressDown;
-  UiAction? onTertiaryLongPressCancel;
-  UiAction? onTertiaryLongPressStart;
-  UiAction? onTertiaryLongPressMoveUpdate;
-  UiAction? onTertiaryLongPressUp;
-  UiAction? onTertiaryLongPressEnd;
-  UiAction? onTertiaryLongPress;
-
-  /// GestureDetector：单向拖动
-  ///
-  /// 垂直与水平两组同时写时客户端只接一组（与 Flutter 的断言对应）。
-  UiAction? onVerticalDragDown;
-  UiAction? onVerticalDragStart;
-  UiAction? onVerticalDragUpdate;
-  UiAction? onVerticalDragEnd;
-  UiAction? onVerticalDragCancel;
-  UiAction? onHorizontalDragDown;
-  UiAction? onHorizontalDragStart;
-  UiAction? onHorizontalDragUpdate;
-  UiAction? onHorizontalDragEnd;
-  UiAction? onHorizontalDragCancel;
-
-  /// GestureDetector：平移
-  ///
-  /// 与缩放、单向拖动互斥；同时写时客户端按「缩放 > 平移 > 单向拖动」只接一组。
-  UiAction? onPanDown;
-  UiAction? onPanStart;
-  UiAction? onPanUpdate;
-  UiAction? onPanEnd;
-  UiAction? onPanCancel;
-
-  /// GestureDetector：缩放
-  UiAction? onScaleStart;
-  UiAction? onScaleUpdate;
-  UiAction? onScaleEnd;
-
-  /// GestureDetector：压感（只在支持压感的屏幕上有事件）
-  UiAction? onForcePressStart;
-  UiAction? onForcePressPeak;
-  UiAction? onForcePressUpdate;
-  UiAction? onForcePressEnd;
-
-  /// GestureListener：原始指针事件
-  UiAction? onPointerDown;
-  UiAction? onPointerMove;
-  UiAction? onPointerUp;
-  UiAction? onPointerCancel;
-  UiAction? onPointerHover;
-  UiAction? onPointerSignal;
-  UiAction? onPointerPanZoomStart;
-  UiAction? onPointerPanZoomUpdate;
-  UiAction? onPointerPanZoomEnd;
-
-  /// MouseRegion：鼠标指针形状（defer / basic / click / …，未知取 defer）
-  String cursor = 'defer';
-
-  /// MouseRegion.opaque：是否拦子块下方的悬停事件
-  bool opaque = true;
-
-  /// MouseRegion：进入 / 离开 / 悬停
-  UiAction? onEnter;
-  UiAction? onExit;
-  UiAction? onHover;
-
-  /// 手势块的回调动作（字段名 → 动作；没写的是 null）
-  ///
-  /// 键与 JSON 字段名一致：解析、序列化与 [interactive] 都按这张表，不另外手写一份名字。
-  Map<String, UiAction?> get gestureActions => <String, UiAction?>{
-    'onTapDown': onTapDown,
-    'onTapUp': onTapUp,
-    'onTapCancel': onTapCancel,
-    'onTap': onTap,
-    'onDoubleTapDown': onDoubleTapDown,
-    'onDoubleTapCancel': onDoubleTapCancel,
-    'onDoubleTap': onDoubleTap,
-    'onLongPressDown': onLongPressDown,
-    'onLongPressCancel': onLongPressCancel,
-    'onLongPressStart': onLongPressStart,
-    'onLongPressMoveUpdate': onLongPressMoveUpdate,
-    'onLongPressUp': onLongPressUp,
-    'onLongPressEnd': onLongPressEnd,
-    'onLongPress': onLongPress,
-    'onSecondaryTapDown': onSecondaryTapDown,
-    'onSecondaryTapUp': onSecondaryTapUp,
-    'onSecondaryTapCancel': onSecondaryTapCancel,
-    'onSecondaryTap': onSecondaryTap,
-    'onTertiaryTapDown': onTertiaryTapDown,
-    'onTertiaryTapUp': onTertiaryTapUp,
-    'onTertiaryTapCancel': onTertiaryTapCancel,
-    'onTapMove': onTapMove,
-    'onSecondaryLongPressDown': onSecondaryLongPressDown,
-    'onSecondaryLongPressCancel': onSecondaryLongPressCancel,
-    'onSecondaryLongPressStart': onSecondaryLongPressStart,
-    'onSecondaryLongPressMoveUpdate': onSecondaryLongPressMoveUpdate,
-    'onSecondaryLongPressUp': onSecondaryLongPressUp,
-    'onSecondaryLongPressEnd': onSecondaryLongPressEnd,
-    'onSecondaryLongPress': onSecondaryLongPress,
-    'onTertiaryLongPressDown': onTertiaryLongPressDown,
-    'onTertiaryLongPressCancel': onTertiaryLongPressCancel,
-    'onTertiaryLongPressStart': onTertiaryLongPressStart,
-    'onTertiaryLongPressMoveUpdate': onTertiaryLongPressMoveUpdate,
-    'onTertiaryLongPressUp': onTertiaryLongPressUp,
-    'onTertiaryLongPressEnd': onTertiaryLongPressEnd,
-    'onTertiaryLongPress': onTertiaryLongPress,
-    'onVerticalDragDown': onVerticalDragDown,
-    'onVerticalDragStart': onVerticalDragStart,
-    'onVerticalDragUpdate': onVerticalDragUpdate,
-    'onVerticalDragEnd': onVerticalDragEnd,
-    'onVerticalDragCancel': onVerticalDragCancel,
-    'onHorizontalDragDown': onHorizontalDragDown,
-    'onHorizontalDragStart': onHorizontalDragStart,
-    'onHorizontalDragUpdate': onHorizontalDragUpdate,
-    'onHorizontalDragEnd': onHorizontalDragEnd,
-    'onHorizontalDragCancel': onHorizontalDragCancel,
-    'onPanDown': onPanDown,
-    'onPanStart': onPanStart,
-    'onPanUpdate': onPanUpdate,
-    'onPanEnd': onPanEnd,
-    'onPanCancel': onPanCancel,
-    'onScaleStart': onScaleStart,
-    'onScaleUpdate': onScaleUpdate,
-    'onScaleEnd': onScaleEnd,
-    'onForcePressStart': onForcePressStart,
-    'onForcePressPeak': onForcePressPeak,
-    'onForcePressUpdate': onForcePressUpdate,
-    'onForcePressEnd': onForcePressEnd,
-    'onPointerDown': onPointerDown,
-    'onPointerMove': onPointerMove,
-    'onPointerUp': onPointerUp,
-    'onPointerCancel': onPointerCancel,
-    'onPointerHover': onPointerHover,
-    'onPointerSignal': onPointerSignal,
-    'onPointerPanZoomStart': onPointerPanZoomStart,
-    'onPointerPanZoomUpdate': onPointerPanZoomUpdate,
-    'onPointerPanZoomEnd': onPointerPanZoomEnd,
-    'onEnter': onEnter,
-    'onExit': onExit,
-    'onHover': onHover,
-  };
+  /// 只有三个手势块有回调；其它块是空表。生成子类里重写它。
+  Map<String, UiAction?> get gestureActions => const <String, UiAction?>{};
 
   /// 是否含可交互内容（控件 / 带动作的可点组件 / 写了回调的手势块）
   bool get interactive =>
-      kind == 'Control' ||
+      this is ControlItem ||
       isListKind ||
       (action?.isNotEmpty ?? false) ||
       gestureActions.values.any((UiAction? a) => a?.isNotEmpty ?? false);
-
-  /// 是否列表块（两个列表块的交互在项上，不算整块可点）
-  bool get isListKind => kind == 'ListViewBase' || kind == 'ListView';
-
-  /// 结构完全相同的副本（适配时不改动调用方给的原对象）
-  ItemData clone() => ItemData(kind: kind)
-    ..id = id
-    ..known = known
-    ..foreign = foreign
-    ..text = text
-    ..textType = textType
-    ..color = color
-    ..bold = bold
-    ..dim = dim
-    ..mono = mono
-    ..wrap = wrap
-    ..maxLines = maxLines
-    ..align = align
-    ..vertical = vertical
-    ..main = main
-    ..cross = cross
-    ..size = size
-    ..width = width
-    ..height = height
-    ..keyWidth = keyWidth
-    ..aspect = aspect
-    ..radius = radius
-    ..blur = blur
-    ..opacity = opacity
-    ..fit = fit
-    ..flex = flex
-    ..hasGap = hasGap
-    ..gap = gap
-    ..hasPadding = hasPadding
-    ..padding = padding
-    ..hasMargin = hasMargin
-    ..margin = margin
-    ..children = children
-    ..themeData = themeData
-    ..valueScopeValues = valueScopeValues
-    ..label = label
-    ..variant = variant
-    ..icon = icon
-    ..glyph = glyph
-    ..disabled = disabled
-    ..highlight = highlight
-    ..title = title
-    ..expanded = expanded
-    ..loading = loading
-    ..active = active
-    ..intervalMs = intervalMs
-    ..pairs = pairs
-    ..sep = sep
-    ..header = header
-    ..columns = columns
-    ..rows = rows
-    ..connector = connector
-    ..nodes = nodes
-    ..value = value
-    ..total = total
-    ..unit = unit
-    ..showValue = showValue
-    ..thresholds = thresholds
-    ..data = data
-    ..glyphHeight = glyphHeight
-    ..glyphStyle = glyphStyle
-    ..showLast = showLast
-    ..colors = colors
-    ..control = control
-    ..help = help
-    ..options = options
-    ..controlValue = controlValue
-    ..integer = integer
-    ..multiline = multiline
-    ..hasMin = hasMin
-    ..minValue = minValue
-    ..hasMax = hasMax
-    ..maxValue = maxValue
-    ..hasStep = hasStep
-    ..step = step
-    ..markdown = markdown
-    ..items = items
-    ..emptyText = emptyText
-    ..headerBlocks = headerBlocks
-    ..footerBlocks = footerBlocks
-    ..toolbar = toolbar
-    ..itemAction = itemAction
-    ..menu = menu
-    ..itemMenu = itemMenu
-    ..layout = layout
-    ..editAction = editAction
-    ..saveAction = saveAction
-    ..addAction = addAction
-    ..removeAction = removeAction
-    ..removeCheckedAction = removeCheckedAction
-    ..positionAction = positionAction
-    ..refreshAction = refreshAction
-    ..loadMoreAction = loadMoreAction
-    ..removeTipTitle = removeTipTitle
-    ..enableCheck = enableCheck
-    ..enableDrop = enableDrop
-    ..showCount = showCount
-    ..source = source
-    ..src = src
-    ..alt = alt
-    ..client = Map<String, Object?>.of(client)
-    ..visible = visible
-    ..action = action
-    ..behavior = behavior
-    ..onTapDown = onTapDown
-    ..onTapUp = onTapUp
-    ..onTapCancel = onTapCancel
-    ..onTap = onTap
-    ..onDoubleTapDown = onDoubleTapDown
-    ..onDoubleTapCancel = onDoubleTapCancel
-    ..onDoubleTap = onDoubleTap
-    ..onLongPressDown = onLongPressDown
-    ..onLongPressCancel = onLongPressCancel
-    ..onLongPressStart = onLongPressStart
-    ..onLongPressMoveUpdate = onLongPressMoveUpdate
-    ..onLongPressUp = onLongPressUp
-    ..onLongPressEnd = onLongPressEnd
-    ..onLongPress = onLongPress
-    ..onSecondaryTapDown = onSecondaryTapDown
-    ..onSecondaryTapUp = onSecondaryTapUp
-    ..onSecondaryTapCancel = onSecondaryTapCancel
-    ..onSecondaryTap = onSecondaryTap
-    ..onTertiaryTapDown = onTertiaryTapDown
-    ..onTertiaryTapUp = onTertiaryTapUp
-    ..onTertiaryTapCancel = onTertiaryTapCancel
-    ..onTapMove = onTapMove
-    ..onSecondaryLongPressDown = onSecondaryLongPressDown
-    ..onSecondaryLongPressCancel = onSecondaryLongPressCancel
-    ..onSecondaryLongPressStart = onSecondaryLongPressStart
-    ..onSecondaryLongPressMoveUpdate = onSecondaryLongPressMoveUpdate
-    ..onSecondaryLongPressUp = onSecondaryLongPressUp
-    ..onSecondaryLongPressEnd = onSecondaryLongPressEnd
-    ..onSecondaryLongPress = onSecondaryLongPress
-    ..onTertiaryLongPressDown = onTertiaryLongPressDown
-    ..onTertiaryLongPressCancel = onTertiaryLongPressCancel
-    ..onTertiaryLongPressStart = onTertiaryLongPressStart
-    ..onTertiaryLongPressMoveUpdate = onTertiaryLongPressMoveUpdate
-    ..onTertiaryLongPressUp = onTertiaryLongPressUp
-    ..onTertiaryLongPressEnd = onTertiaryLongPressEnd
-    ..onTertiaryLongPress = onTertiaryLongPress
-    ..onVerticalDragDown = onVerticalDragDown
-    ..onVerticalDragStart = onVerticalDragStart
-    ..onVerticalDragUpdate = onVerticalDragUpdate
-    ..onVerticalDragEnd = onVerticalDragEnd
-    ..onVerticalDragCancel = onVerticalDragCancel
-    ..onHorizontalDragDown = onHorizontalDragDown
-    ..onHorizontalDragStart = onHorizontalDragStart
-    ..onHorizontalDragUpdate = onHorizontalDragUpdate
-    ..onHorizontalDragEnd = onHorizontalDragEnd
-    ..onHorizontalDragCancel = onHorizontalDragCancel
-    ..onPanDown = onPanDown
-    ..onPanStart = onPanStart
-    ..onPanUpdate = onPanUpdate
-    ..onPanEnd = onPanEnd
-    ..onPanCancel = onPanCancel
-    ..onScaleStart = onScaleStart
-    ..onScaleUpdate = onScaleUpdate
-    ..onScaleEnd = onScaleEnd
-    ..onForcePressStart = onForcePressStart
-    ..onForcePressPeak = onForcePressPeak
-    ..onForcePressUpdate = onForcePressUpdate
-    ..onForcePressEnd = onForcePressEnd
-    ..onPointerDown = onPointerDown
-    ..onPointerMove = onPointerMove
-    ..onPointerUp = onPointerUp
-    ..onPointerCancel = onPointerCancel
-    ..onPointerHover = onPointerHover
-    ..onPointerSignal = onPointerSignal
-    ..onPointerPanZoomStart = onPointerPanZoomStart
-    ..onPointerPanZoomUpdate = onPointerPanZoomUpdate
-    ..onPointerPanZoomEnd = onPointerPanZoomEnd
-    ..cursor = cursor
-    ..opaque = opaque
-    ..onEnter = onEnter
-    ..onExit = onExit
-    ..onHover = onHover
-    ..fallback = fallback
-    ..slot = slot
-    ..slotArgs = slotArgs
-    ..slotFallback = slotFallback;
 }
 
 /// 一份界面内容：可选包装 + 块数组
