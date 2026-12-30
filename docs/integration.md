@@ -434,12 +434,18 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 #include <pluginxx/ui/kit.h>      // 基础 kit（生成的组件组合）
 
 using namespace pluginxx::ui;
-std::vector<Item> items;
+std::vector<ItemPtr> items;
 items.push_back(build::title("系统"));
 items.push_back(kit::progressRow({{"label", "CPU"}, {"value", 42}, {"total", 100}}, env));
 items.push_back(build::button("刷新", Action::dispatch("refresh")));
 ```
 
+- 模型按 kind 拆成子类：公共字段在 `Item`（`item.h`），每个 kind 自己的字段在它的子类里
+  （`gen/model.g.h`，成员名 = JSON 字段名）；`build::` 与 kit 都返回 `ItemPtr`
+  （`std::unique_ptr<Item>`），`Document::blocks` 与列表项的 `custom` 是 `std::vector<ItemPtr>`。
+  子类用 `as<TextItem>(item)` 取（免费函数，不靠 RTTI）；按名字读写字段用生成的字段表
+  （`fieldText` / `fieldString` / `fieldBool` …）。
+- `Item` 不再是值类型：不能建 `std::vector<Item>`，也不要把子类对象拷贝进基类（会丢掉 kind 自己的字段）。
 - 构建器（`pluginxx::ui::build`）：`title` / `text` / `button` / `card` / `row` / `column` / `kv` /
   `progress` / `table` / `tree` / `control` …（见 `docs/kit.md` 与头文件）；
 - 客户端扩展 kit：`<client>::ui::kit`（命名空间由客户端自己定），提供本客户端常用组合与更贴合的默认留白；扩展 kit 是**自包含**的

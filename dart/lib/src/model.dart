@@ -525,7 +525,10 @@ sealed class ItemData {
   bool foreign = false;
 
   /// 子块（单块容器的 `child` 也存在这里，最多一项）
-  List<ItemData> children = <ItemData>[];
+  ///
+  /// 默认是 `const` 空表：绝大多数块没有子块，每个对象建一张空表白占 32 字节。
+  /// 解析与适配都改成整体赋值，不要往这张默认表里加东西（往 `const` 表写会抛错）。
+  List<ItemData> children = const <ItemData>[];
 
   /// `visible`：布尔字面量或值表达式；求值为假时客户端不画这一块
   ValueField visible = ValueField.none;
