@@ -664,7 +664,8 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
         // 加载动画的一帧：帧由客户端推进，本端只带“在不在转”与转速
         active: _bool(json, 'active', true),
         intervalMs: _num(json, 'intervalMs', 0).toInt(),
-        color: _color(json, 'color'),
+        // 缺省颜色是 hint（与 schema 默认、C++ 侧一致）
+        color: _color(json, 'color', 'hint'),
       );
     case 'ThemeScope':
       final _BaseFields b = _parseBase(json);

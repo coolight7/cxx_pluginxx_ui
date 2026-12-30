@@ -495,10 +495,11 @@ void main() {
     expect(dumped['intervalMs'], 120);
     expect(dumped['color'], 'hint');
 
-    // 缺省：在转、用客户端默认帧间隔
+    // 缺省：在转、用客户端默认帧间隔、颜色取 schema 默认的 hint
     final SpinnerItem plain = parseBlock(<String, Object?>{'kind': 'Spinner'}) as SpinnerItem;
     expect(plain.active, isTrue);
     expect(plain.intervalMs, 0);
+    expect(plain.color, 'hint');
 
     // Collapse.loading：真才回写
     final CollapseItem collapse = parseBlock(<String, Object?>{
