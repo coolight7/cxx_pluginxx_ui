@@ -31,15 +31,14 @@ String _clampBytes(String text, int maxBytes) {
   return text.substring(0, cut);
 }
 
-TextItem _makeText(String text, {bool mono = false, String textType = 'body', String color = 'normal', UiAction? action}) {
-  final TextItem item = TextItem();
-  item.text = TextValue.of(text);
-  item.mono = mono;
-  item.type = textType;
-  item.color = color;
-  item.action = action;
-  return item;
-}
+TextItem _makeText(String text, {bool mono = false, String textType = 'body', String color = 'normal', UiAction? action}) =>
+    TextItem(
+      text: TextValue.of(text),
+      mono: mono,
+      type: textType,
+      color: color,
+      action: action,
+    );
 
 /// 一个块的语义色（没有 color 字段的块按 `normal`）
 String _colorOf(ItemData item) => switch (item) {
@@ -61,49 +60,37 @@ TextValue _titleOf(ItemData item) => switch (item) {
     };
 
 /// 能力相关的取值调整：percent 不支持 → 内容尺寸；aspect 不支持 → 忽略比例
+///
+/// 字段是 `final`：每改一次换一份副本（两项要依次生效：先 percent 再 aspect）。
 ItemData _applyCapabilityAdjust(ItemData item, PluginCapabilities caps) {
   SizeValue fix(SizeValue value) => value.isPercent ? SizeValue.autoValue : value;
+  ItemData out = item;
   if (!caps.percent) {
-    switch (item) {
-      case GapItem g:
-        g.size = fix(g.size);
-      case ButtonItem b:
-        b.size = fix(b.size);
-      case IconItem i:
-        i.size = fix(i.size);
-      case RowItem r:
-        r.gap = fix(r.gap);
-      case ColumnItem c:
-        c.gap = fix(c.gap);
-      case SizedBoxItem s:
-        s.width = fix(s.width);
-        s.height = fix(s.height);
-      case KVItem k:
-        k.keyWidth = fix(k.keyWidth);
-      case ProgressItem p:
-        p.width = fix(p.width);
-      case ImageItem i:
-        i.width = fix(i.width);
-        i.height = fix(i.height);
-      case ListViewBaseItem l:
-        l.height = fix(l.height);
-      case ListViewItem l:
-        l.height = fix(l.height);
-      default:
-        break;
-    }
+    final ItemData src = out;
+    out = switch (src) {
+      GapItem g => g.copyWith(size: fix(g.size)),
+      ButtonItem b => b.copyWith(size: fix(b.size)),
+      IconItem i => i.copyWith(size: fix(i.size)),
+      RowItem r => r.copyWith(gap: fix(r.gap)),
+      ColumnItem c => c.copyWith(gap: fix(c.gap)),
+      SizedBoxItem s => s.copyWith(width: fix(s.width), height: fix(s.height)),
+      KVItem k => k.copyWith(keyWidth: fix(k.keyWidth)),
+      ProgressItem p => p.copyWith(width: fix(p.width)),
+      ImageItem i => i.copyWith(width: fix(i.width), height: fix(i.height)),
+      ListViewBaseItem l => l.copyWith(height: fix(l.height)),
+      ListViewItem l => l.copyWith(height: fix(l.height)),
+      _ => src,
+    };
   }
   if (!caps.aspect) {
-    switch (item) {
-      case SizedBoxItem s:
-        s.aspect = 0;
-      case ImageItem i:
-        i.aspect = 0;
-      default:
-        break;
-    }
+    final ItemData src = out;
+    out = switch (src) {
+      SizedBoxItem s => s.copyWith(aspect: 0),
+      ImageItem i => i.copyWith(aspect: 0),
+      _ => src,
+    };
   }
-  return item;
+  return out;
 }
 
 ItemData _degradeToText(ItemData source, String text,
@@ -154,7 +141,8 @@ List<ListItem> _adaptListItems(
 ///
 /// 它们是**块**（不是列表数据），所以同样要过适配：不支持的组件在那里也要按规则降级
 /// （否则只会在客户端里静默消失，也不会出现在 `AdaptReport` 里）。
-void _adaptNestedBlocks(
+/// 改了哪些字段就返回一份换过字段的副本（字段是 `final`，不原地改）。
+ItemData _adaptNestedBlocks(
   ItemData node,
   PluginCapabilities caps,
   AdaptReport? report,
@@ -165,18 +153,24 @@ void _adaptNestedBlocks(
 
   // 客户端块：容器里的子块（字段名由客户端定义，这里不按名字白名单）
   if (node is ClientItem && node.client.isNotEmpty) {
+    Map<String, Object?>? updated;
     for (final String key in node.client.keys.toList()) {
       final Object? value = node.client[key];
       if (value is List<ItemData> && value.isNotEmpty) {
-        node.client[key] = adaptAll(value);
+        updated ??= Map<String, Object?>.of(node.client);
+        updated[key] = adaptAll(value);
       }
+    }
+    if (null != updated) {
+      node = node.copyWith(client: updated);
     }
   }
   if (node is ListViewBaseItem && node.items.isNotEmpty) {
-    node.items = _adaptListItems(node.items, adaptAll);
+    node = node.copyWith(items: _adaptListItems(node.items, adaptAll));
   } else if (node is ListViewItem && node.items.isNotEmpty) {
-    node.items = _adaptListItems(node.items, adaptAll);
+    node = node.copyWith(items: _adaptListItems(node.items, adaptAll));
   }
+  return node;
 }
 
 List<ItemData> _adaptList(
@@ -221,7 +215,7 @@ List<ItemData> _adaptItem(
   }
 
   if (caps.supportsBlock(item.kind)) {
-    final ItemData node = _applyCapabilityAdjust(item.clone(), caps);
+    ItemData node = _applyCapabilityAdjust(item, caps);
 
     // 控件的这个形态不认识 → 退成只读展示（与纯文本形态一致）
     if (node is ControlItem && !caps.supportsControl(node.control)) {
@@ -235,22 +229,23 @@ List<ItemData> _adaptItem(
 
     // 子块：不再按层级/数量上限截断（限制已移除；`caps.limits` 的值 0 表示不限制）
     if (node.children.isNotEmpty) {
+      List<ItemData> children = node.children;
       if (caps.limits.maxDepth > 0 && depth >= caps.limits.maxDepth) {
         report?.note('${node.kind} 的层级超过上限 ${caps.limits.maxDepth}，子块被丢弃');
-        node.children = <ItemData>[];
+        children = const <ItemData>[];
       } else {
-        if (caps.limits.maxItems > 0 &&
-            node.children.length > caps.limits.maxItems) {
+        if (caps.limits.maxItems > 0 && children.length > caps.limits.maxItems) {
           report?.note('${node.kind} 的子块超过上限 ${caps.limits.maxItems}，已截断');
-          node.children = node.children.sublist(0, caps.limits.maxItems);
+          children = children.sublist(0, caps.limits.maxItems);
         }
-        node.children = _adaptList(node.children, caps, report, depth + 1);
+        children = _adaptList(children, caps, report, depth + 1);
       }
+      node = node.copyWith(children: children);
     }
 
     // 除了 `children` 之外还装着块的地方（客户端块的字段容器、列表项的 `custom`）：
     // 不支持的组件在那里同样要按规则降级，否则会在客户端里静默消失
-    _adaptNestedBlocks(node, caps, report, depth + 1);
+    node = _adaptNestedBlocks(node, caps, report, depth + 1);
 
     // 文本与数据点的长度上限（只动有这些字段的块）
     TextValue clampText(TextValue value) {
@@ -265,19 +260,16 @@ List<ItemData> _adaptItem(
       );
     }
 
-    switch (node) {
-      case TextItem t:
-        t.text = clampText(t.text);
-      case BadgeItem b:
-        b.text = clampText(b.text);
-      case SparklineItem s:
-        if (caps.limits.maxDataPoints > 0 &&
-            s.data.length > caps.limits.maxDataPoints) {
-          s.data = s.data.sublist(0, caps.limits.maxDataPoints);
-        }
-      default:
-        break;
-    }
+    final ItemData src = node;
+    node = switch (src) {
+      TextItem t => t.copyWith(text: clampText(t.text)),
+      BadgeItem b => b.copyWith(text: clampText(b.text)),
+      SparklineItem s => (caps.limits.maxDataPoints > 0 &&
+              s.data.length > caps.limits.maxDataPoints)
+          ? s.copyWith(data: s.data.sublist(0, caps.limits.maxDataPoints))
+          : s,
+      _ => src,
+    };
     out.add(node);
     return out;
   }

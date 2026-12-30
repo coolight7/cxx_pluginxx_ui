@@ -505,53 +505,67 @@ class BlockMeta {
 
 /// 一个组件项（基类）：公共字段 + 按 kind 拆分的子类（见 `gen/model.g.dart`）
 ///
-/// - 公共字段（所有块都有）：`id` / `fallback` / `foreign` / `known` / `visible` / `action`；
+/// - 公共字段（所有块都有）：`id` / `fallback` / `foreign` / `known` / `visible` / `action` / `children`；
 /// - `children` 是子块容器（单块容器的 child 也放这里，最多一项）；
 /// - 各 kind 自己的字段在它的子类里（成员名 = JSON 字段名），用 `switch (item)` 或
-///   `item is TextItem` 这样取。
+///   `item is TextItem` 这样取；
+/// - **字段全部 `final`**：解析时直接交给构造函数赋值（默认值都是 const 对象），构造后不再改；
+///   要改某个字段就造一份新的（子类的 `copyWith`）。这样共享同一份模型的地方不会互相影响。
 sealed class ItemData {
+  const ItemData({
+    this.id = '',
+    this.known = true,
+    this.foreign = false,
+    this.children = const <ItemData>[],
+    this.visible = ValueField.none,
+    this.action,
+    this.fallback = '',
+  });
+
   /// 组件类型（规范名；解析时忽略大小写）
   String get kind;
 
   /// 组件标识（控件必填；其它组件可选）
-  String id = '';
+  final String id;
 
   /// 解析结果是否被识别（false = 未知组件 → 走 fallback）
-  bool known = true;
+  final bool known;
 
   /// 是不是别的客户端的块（`<其它客户端>.<名字>`）
   ///
   /// 这类内容是“不是给我的”，适配时整块丢弃（不走 fallback，也不展开子块）。
-  bool foreign = false;
+  final bool foreign;
 
   /// 子块（单块容器的 `child` 也存在这里，最多一项）
   ///
   /// 默认是 `const` 空表：绝大多数块没有子块，每个对象建一张空表白占 32 字节。
-  /// 解析与适配都改成整体赋值，不要往这张默认表里加东西（往 `const` 表写会抛错）。
-  List<ItemData> children = const <ItemData>[];
+  /// 解析与适配都是算好一份新表再交给构造 / `copyWith`，不要往这张默认表里加东西。
+  final List<ItemData> children;
 
   /// `visible`：布尔字面量或值表达式；求值为假时客户端不画这一块
-  ValueField visible = ValueField.none;
+  final ValueField visible;
 
   /// 整块可点（schema 的 commonFields 里的 action）
-  UiAction? action;
+  final UiAction? action;
 
   /// 客户端不认识这个块时显示的文本
-  String fallback = '';
+  final String fallback;
 
-  /// 结构完全相同的副本（适配时不改动调用方给的原对象）
+  /// 结构完全相同的副本
   ItemData clone();
 
-  /// 复制公共字段（生成的子类 `clone()` 调用）
-  void copyBaseInto(ItemData copy) {
-    copy.id = id;
-    copy.known = known;
-    copy.foreign = foreign;
-    copy.children = children;
-    copy.visible = visible;
-    copy.action = action;
-    copy.fallback = fallback;
-  }
+  /// 改几个字段的副本（公共字段部分；子类生成的 `copyWith` 多出本 kind 自己的字段）
+  ///
+  /// 可空字段传 `null` 表示不改（要清空就直接构造新的对象）。
+  ItemData copyWith({
+    String? id,
+    bool? known,
+    bool? foreign,
+    List<ItemData>? children,
+    ValueField? visible,
+    UiAction? action,
+    String? fallback,
+  });
 
   /// 是否列表块（两个列表块的交互在项上，不算整块可点）
   bool get isListKind => this is ListViewBaseItem || this is ListViewItem;

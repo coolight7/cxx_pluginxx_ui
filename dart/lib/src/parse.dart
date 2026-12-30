@@ -247,26 +247,26 @@ class _Ctx {
 /// 客户端块的字段 → 通用容器（按定义里的字段表，库不认字段含义）
 ///
 /// [children] / [singleChild] 是块解析里的子块工具（带层级与数量上限）。
-void _parseClientFields(
+Map<String, Object?> _parseClientFields(
   ClientBlockMeta meta,
   Map<String, Object?> json,
-  ClientItem item,
   _Ctx ctx,
   List<ItemData> Function(String key, String what) children,
   List<ItemData> Function(String key, String what) singleChild,
 ) {
   final ClientDefinition? client = installedClientDefinition;
+  final Map<String, Object?> out = <String, Object?>{};
   for (final ClientFieldMeta field in meta.fields) {
     final String name = field.name;
     final String type = field.type;
     final String what = '${meta.kind}.$name';
     if (type == 'text') {
-      item.client[name] = _textValue(json[name]);
+      out[name] = _textValue(json[name]);
     } else if (type == 'string') {
-      item.client[name] = _str(json, name);
+      out[name] = _str(json, name);
     } else if (type == 'color') {
       final List<String> values = client?.enumValues('color', kEnumColor) ?? kEnumColor;
-      item.client[name] = _enum(
+      out[name] = _enum(
         json,
         name,
         values,
@@ -276,39 +276,40 @@ void _parseClientFields(
       final List<String> base = kEnums[field.enumName] ?? const <String>[];
       final List<String> values =
           client?.enumValues(field.enumName, base) ?? base;
-      item.client[name] = _enum(json, name, values, field.def);
+      out[name] = _enum(json, name, values, field.def);
     } else if (type == 'bool') {
-      item.client[name] = _bool(json, name, field.def == 'true');
+      out[name] = _bool(json, name, field.def == 'true');
     } else if (type == 'int' || type == 'float') {
-      item.client[name] = _num(json, name, double.tryParse(field.def) ?? 0);
+      out[name] = _num(json, name, double.tryParse(field.def) ?? 0);
     } else if (type == 'size') {
       if (_has(json, name)) {
-        item.client[name] = _sizeValue(json[name], ctx.report, what);
+        out[name] = _sizeValue(json[name], ctx.report, what);
       }
     } else if (type == 'edges') {
       if (_has(json, name)) {
-        item.client[name] = _edges(json[name], ctx.report, what);
+        out[name] = _edges(json[name], ctx.report, what);
       }
     } else if (type == 'action') {
-      item.client[name] = _action(json[name]);
+      out[name] = _action(json[name]);
     } else if (type == 'value') {
       if (_has(json, name)) {
-        item.client[name] = ValueField(json[name]);
+        out[name] = ValueField(json[name]);
       }
     } else if (type == 'json') {
-      item.client[name] = json[name];
+      out[name] = json[name];
     } else if (type == 'items') {
-      item.client[name] = children(name, what);
+      out[name] = children(name, what);
     } else if (type == 'item') {
-      item.client[name] = singleChild(name, what);
+      out[name] = singleChild(name, what);
     } else if (type == 'listItems') {
-      item.client[name] = _listItems(json[name], ctx, what);
+      out[name] = _listItems(json[name], ctx, what);
     } else if (type == 'menuItems') {
-      item.client[name] = _menuItems(json[name], ctx, what);
+      out[name] = _menuItems(json[name], ctx, what);
     } else {
       ctx.warn('客户端块 $what 的字段类型 `$type` 不认识，已忽略');
     }
   }
+  return out;
 }
 
 /// 客户端块的通用容器 → JSON（按定义里的字段表，缺省值不输出）
@@ -396,10 +397,7 @@ void _dumpClientFields(
 ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
   final Map<String, Object?>? json = _asMap(value);
   if (null == json) {
-    final UnknownItem item = UnknownItem();
-    item.kindText = 'Text';
-    item.known = false;
-    return item;
+    return const UnknownItem(kindText: 'Text', known: false);
   }
 
   final String rawKind = _str(json, 'kind');
@@ -408,13 +406,13 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
   final String? canonical =
       null != clientMeta ? clientMeta.kind : canonicalKind(rawKind);
   if (null == canonical) {
-    final UnknownItem item = UnknownItem();
-    item.kindText = rawKind.isEmpty ? 'Text' : rawKind;
-    item.known = false;
     // 别的客户端的块：整块忽略（不是“本客户端不支持”），不参与降级
-    item.foreign = null != client && client.isForeign(rawKind);
-    item.fallback = _str(json, 'fallback');
-    return item;
+    return UnknownItem(
+      kindText: rawKind.isEmpty ? 'Text' : rawKind,
+      known: false,
+      foreign: null != client && client.isForeign(rawKind),
+      fallback: _str(json, 'fallback'),
+    );
   }
 
   List<ItemData> children(String key, String what) {
@@ -471,424 +469,622 @@ ItemData _parseBlockImpl(Object? value, _Ctx ctx, int depth) {
 
   // 客户端专属块：字段按定义里的字段表解析
   if (null != clientMeta) {
-    final ClientItem item = _parseBase(ClientItem(), json, canonical);
-    item.kindText = canonical;
-    _parseClientFields(clientMeta, json, item, ctx, children, singleChild);
-    return item;
+    final _BaseFields b = _parseBase(json);
+    return ClientItem(
+      id: b.id,
+      fallback: b.fallback,
+      action: b.action,
+      visible: b.visible,
+      kindText: canonical,
+      client: _parseClientFields(clientMeta, json, ctx, children, singleChild),
+    );
   }
 
   switch (canonical) {
     case 'Text':
-      final TextItem item = _parseBase(TextItem(), json, canonical);
-      item.text = textField();
-      item.type = _enum(json, 'type', kEnumTextType, 'body');
-      item.color = _color(json, 'color');
-      item.bold = _bool(json, 'bold', false);
-      item.dim = _bool(json, 'dim', false);
-      item.mono = _bool(json, 'mono', false);
-      item.wrap = _bool(json, 'wrap', true);
-      item.maxLines = _num(json, 'maxLines', 0).toInt();
-      item.align = _enum(json, 'align', kEnumAlignH, 'start');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return TextItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        text: textField(),
+        type: _enum(json, 'type', kEnumTextType, 'body'),
+        color: _color(json, 'color'),
+        bold: _bool(json, 'bold', false),
+        dim: _bool(json, 'dim', false),
+        mono: _bool(json, 'mono', false),
+        wrap: _bool(json, 'wrap', true),
+        maxLines: _num(json, 'maxLines', 0).toInt(),
+        align: _enum(json, 'align', kEnumAlignH, 'start'),
+      );
     case 'Divider':
-      return _parseBase(DividerItem(), json, canonical);
+      final _BaseFields b = _parseBase(json);
+      return DividerItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+      );
     case 'Gap':
-      final GapItem item = _parseBase(GapItem(), json, canonical);
-      item.size = _has(json, 'size')
+      final _BaseFields b = _parseBase(json);
+      return GapItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        size: _has(json, 'size')
           ? _sizeValue(json['size'], ctx.report, 'Gap.size')
-          : SizeValue.autoValue;
-      return item;
+          : SizeValue.autoValue,
+      );
     case 'Button':
-      final ButtonItem item = _parseBase(ButtonItem(), json, canonical);
-      item.label = _textValue(json['label']);
-      item.variant = _enum(json, 'variant', kEnumButtonVariant, 'normal');
-      item.highlight = _bool(json, 'highlight', false);
-      item.icon = _str(json, 'icon');
-      item.glyph = _str(json, 'glyph');
-      // 不写 color 就是空串（按主题取色）；写了就用它当内容色
-      item.color = _color(json, 'color', '');
-      item.size = _has(json, 'size')
+      final _BaseFields b = _parseBase(json);
+      return ButtonItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        label: _textValue(json['label']),
+        variant: _enum(json, 'variant', kEnumButtonVariant, 'normal'),
+        highlight: _bool(json, 'highlight', false),
+        icon: _str(json, 'icon'),
+        glyph: _str(json, 'glyph'),
+        // 不写 color 就是空串（按主题取色）；写了就用它当内容色
+        color: _color(json, 'color', ''),
+        size: _has(json, 'size')
           ? _sizeValue(json['size'], ctx.report, 'Button.size')
-          : SizeValue.autoValue;
-      item.disabled = _bool(json, 'disabled', false);
-      return item;
+          : SizeValue.autoValue,
+        disabled: _bool(json, 'disabled', false),
+      );
     case 'Block':
-      final BlockItem item = _parseBase(BlockItem(), json, canonical);
-      item.title = _textValue(json['title']);
-      item.variant = _enum(json, 'variant', kEnumBlockVariant, 'card');
-      if (_has(json, 'padding')) {
-        item.padding = _edges(json['padding'], ctx.report, 'Block.padding');
-        item.hasPadding = true;
-      }
-      if (_has(json, 'margin')) {
-        item.margin = _edges(json['margin'], ctx.report, 'Block.margin');
-        item.hasMargin = true;
-      }
-      item.children = singleChild('child', 'Block.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final bool hasPadding = _has(json, 'padding');
+      final bool hasMargin = _has(json, 'margin');
+      return BlockItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        title: _textValue(json['title']),
+        variant: _enum(json, 'variant', kEnumBlockVariant, 'card'),
+        padding: hasPadding
+            ? _edges(json['padding'], ctx.report, 'Block.padding')
+            : Edges.zero,
+        hasPadding: hasPadding,
+        margin: hasMargin
+            ? _edges(json['margin'], ctx.report, 'Block.margin')
+            : Edges.zero,
+        hasMargin: hasMargin,
+        children: singleChild('child', 'Block.child'),
+      );
     case 'Row':
-      final RowItem item = _parseBase(RowItem(), json, canonical);
-      _parseAxis(json, ctx, item);
-      item.children = children('children', 'Row.children');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final _AxisFields a = _parseAxis(json, ctx, canonical);
+      return RowItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        gap: a.gap,
+        hasGap: a.hasGap,
+        main: a.main,
+        cross: a.cross,
+        children: children('children', 'Row.children'),
+      );
     case 'Column':
-      final ColumnItem item = _parseBase(ColumnItem(), json, canonical);
-      _parseAxis(json, ctx, item);
-      item.children = children('children', 'Column.children');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final _AxisFields a = _parseAxis(json, ctx, canonical);
+      return ColumnItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        gap: a.gap,
+        hasGap: a.hasGap,
+        main: a.main,
+        cross: a.cross,
+        children: children('children', 'Column.children'),
+      );
     case 'Expanded':
-      final ExpandedItem item = _parseBase(ExpandedItem(), json, canonical);
-      item.flex = _parseFlex(json, ctx, canonical);
-      item.children = singleChild('child', 'Expanded.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return ExpandedItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        flex: _parseFlex(json, ctx, canonical),
+        children: singleChild('child', 'Expanded.child'),
+      );
     case 'Spacer':
-      final SpacerItem item = _parseBase(SpacerItem(), json, canonical);
-      item.flex = _parseFlex(json, ctx, canonical);
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return SpacerItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        flex: _parseFlex(json, ctx, canonical),
+      );
     case 'SizedBox':
-      final SizedBoxItem item = _parseBase(SizedBoxItem(), json, canonical);
-      if (_has(json, 'width')) {
-        item.width = _sizeValue(json['width'], ctx.report, 'SizedBox.width');
-      }
-      if (_has(json, 'height')) {
-        item.height = _sizeValue(json['height'], ctx.report, 'SizedBox.height');
-      }
-      item.aspect = _num(json, 'aspect', 0);
-      item.children = singleChild('child', 'SizedBox.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return SizedBoxItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        width: _has(json, 'width')
+            ? _sizeValue(json['width'], ctx.report, 'SizedBox.width')
+            : SizeValue.autoValue,
+        height: _has(json, 'height')
+            ? _sizeValue(json['height'], ctx.report, 'SizedBox.height')
+            : SizeValue.autoValue,
+        aspect: _num(json, 'aspect', 0),
+        children: singleChild('child', 'SizedBox.child'),
+      );
     case 'Padding':
-      final PaddingItem item = _parseBase(PaddingItem(), json, canonical);
-      item.padding = _edges(json['padding'], ctx.report, 'Padding.padding');
-      item.hasPadding = true;
-      item.children = singleChild('child', 'Padding.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return PaddingItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        padding: _edges(json['padding'], ctx.report, 'Padding.padding'),
+        hasPadding: true,
+        children: singleChild('child', 'Padding.child'),
+      );
     case 'Align':
-      final AlignItem item = _parseBase(AlignItem(), json, canonical);
-      item.align = _enum(json, 'align', kEnumAlignHV, 'center');
-      item.vertical = _enum(json, 'vertical', kEnumAlignHV, 'center');
-      item.children = singleChild('child', 'Align.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return AlignItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        align: _enum(json, 'align', kEnumAlignHV, 'center'),
+        vertical: _enum(json, 'vertical', kEnumAlignHV, 'center'),
+        children: singleChild('child', 'Align.child'),
+      );
     case 'Collapse':
-      final CollapseItem item = _parseBase(CollapseItem(), json, canonical);
-      item.title = _textValue(json['title']);
-      item.expanded = _bool(json, 'expanded', true);
-      item.loading = _bool(json, 'loading', false);
-      item.children = singleChild('child', 'Collapse.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return CollapseItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        title: _textValue(json['title']),
+        expanded: _bool(json, 'expanded', true),
+        loading: _bool(json, 'loading', false),
+        children: singleChild('child', 'Collapse.child'),
+      );
     case 'Spinner':
-      // 加载动画的一帧：帧由客户端推进，本端只带“在不在转”与转速
-      final SpinnerItem item = _parseBase(SpinnerItem(), json, canonical);
-      item.active = _bool(json, 'active', true);
-      item.intervalMs = _num(json, 'intervalMs', 0).toInt();
-      item.color = _color(json, 'color');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return SpinnerItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        // 加载动画的一帧：帧由客户端推进，本端只带“在不在转”与转速
+        active: _bool(json, 'active', true),
+        intervalMs: _num(json, 'intervalMs', 0).toInt(),
+        color: _color(json, 'color'),
+      );
     case 'ThemeScope':
-      // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
-      final ThemeScopeItem item = _parseBase(ThemeScopeItem(), json, canonical);
-      item.data = json['data'];
-      item.children = singleChild('child', 'ThemeScope.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return ThemeScopeItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        // data 的意思由客户端定义（客户端的配色规格在它自己的仓库里）
+        data: json['data'],
+        children: singleChild('child', 'ThemeScope.child'),
+      );
     case 'ValueScope':
-      // 值的意思由客户端解释（可写值的状态与写入动作都在客户端）
-      final ValueScopeItem item = _parseBase(ValueScopeItem(), json, canonical);
-      item.values = json['values'];
-      item.children = singleChild('child', 'ValueScope.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return ValueScopeItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        // 值的意思由客户端解释（可写值的状态与写入动作都在客户端）
+        values: json['values'],
+        children: singleChild('child', 'ValueScope.child'),
+      );
     case 'GestureDetector':
-      final GestureDetectorItem item =
-          _parseBase(GestureDetectorItem(), json, canonical);
-      item.behavior = _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque');
-      item.onTapDown = _action(json['onTapDown']);
-      item.onTapUp = _action(json['onTapUp']);
-      item.onTapCancel = _action(json['onTapCancel']);
-      item.onTap = _action(json['onTap']);
-      item.onDoubleTapDown = _action(json['onDoubleTapDown']);
-      item.onDoubleTapCancel = _action(json['onDoubleTapCancel']);
-      item.onDoubleTap = _action(json['onDoubleTap']);
-      item.onLongPressDown = _action(json['onLongPressDown']);
-      item.onLongPressCancel = _action(json['onLongPressCancel']);
-      item.onLongPressStart = _action(json['onLongPressStart']);
-      item.onLongPressMoveUpdate = _action(json['onLongPressMoveUpdate']);
-      item.onLongPressUp = _action(json['onLongPressUp']);
-      item.onLongPressEnd = _action(json['onLongPressEnd']);
-      item.onLongPress = _action(json['onLongPress']);
-      item.onSecondaryTapDown = _action(json['onSecondaryTapDown']);
-      item.onSecondaryTapUp = _action(json['onSecondaryTapUp']);
-      item.onSecondaryTapCancel = _action(json['onSecondaryTapCancel']);
-      item.onSecondaryTap = _action(json['onSecondaryTap']);
-      item.onTapMove = _action(json['onTapMove']);
-      item.onTertiaryTapDown = _action(json['onTertiaryTapDown']);
-      item.onTertiaryTapUp = _action(json['onTertiaryTapUp']);
-      item.onTertiaryTapCancel = _action(json['onTertiaryTapCancel']);
-      item.onSecondaryLongPressDown = _action(json['onSecondaryLongPressDown']);
-      item.onSecondaryLongPressCancel =
-          _action(json['onSecondaryLongPressCancel']);
-      item.onSecondaryLongPressStart = _action(json['onSecondaryLongPressStart']);
-      item.onSecondaryLongPressMoveUpdate =
-          _action(json['onSecondaryLongPressMoveUpdate']);
-      item.onSecondaryLongPressUp = _action(json['onSecondaryLongPressUp']);
-      item.onSecondaryLongPressEnd = _action(json['onSecondaryLongPressEnd']);
-      item.onSecondaryLongPress = _action(json['onSecondaryLongPress']);
-      item.onTertiaryLongPressDown = _action(json['onTertiaryLongPressDown']);
-      item.onTertiaryLongPressCancel = _action(json['onTertiaryLongPressCancel']);
-      item.onTertiaryLongPressStart = _action(json['onTertiaryLongPressStart']);
-      item.onTertiaryLongPressMoveUpdate =
-          _action(json['onTertiaryLongPressMoveUpdate']);
-      item.onTertiaryLongPressUp = _action(json['onTertiaryLongPressUp']);
-      item.onTertiaryLongPressEnd = _action(json['onTertiaryLongPressEnd']);
-      item.onTertiaryLongPress = _action(json['onTertiaryLongPress']);
-      item.onVerticalDragDown = _action(json['onVerticalDragDown']);
-      item.onVerticalDragStart = _action(json['onVerticalDragStart']);
-      item.onVerticalDragUpdate = _action(json['onVerticalDragUpdate']);
-      item.onVerticalDragEnd = _action(json['onVerticalDragEnd']);
-      item.onVerticalDragCancel = _action(json['onVerticalDragCancel']);
-      item.onHorizontalDragDown = _action(json['onHorizontalDragDown']);
-      item.onHorizontalDragStart = _action(json['onHorizontalDragStart']);
-      item.onHorizontalDragUpdate = _action(json['onHorizontalDragUpdate']);
-      item.onHorizontalDragEnd = _action(json['onHorizontalDragEnd']);
-      item.onHorizontalDragCancel = _action(json['onHorizontalDragCancel']);
-      item.onPanDown = _action(json['onPanDown']);
-      item.onPanStart = _action(json['onPanStart']);
-      item.onPanUpdate = _action(json['onPanUpdate']);
-      item.onPanEnd = _action(json['onPanEnd']);
-      item.onPanCancel = _action(json['onPanCancel']);
-      item.onScaleStart = _action(json['onScaleStart']);
-      item.onScaleUpdate = _action(json['onScaleUpdate']);
-      item.onScaleEnd = _action(json['onScaleEnd']);
-      item.onForcePressStart = _action(json['onForcePressStart']);
-      item.onForcePressPeak = _action(json['onForcePressPeak']);
-      item.onForcePressUpdate = _action(json['onForcePressUpdate']);
-      item.onForcePressEnd = _action(json['onForcePressEnd']);
-      item.children = singleChild('child', 'GestureDetector.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return GestureDetectorItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        behavior: _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque'),
+        onTapDown: _action(json['onTapDown']),
+        onTapUp: _action(json['onTapUp']),
+        onTapCancel: _action(json['onTapCancel']),
+        onTap: _action(json['onTap']),
+        onDoubleTapDown: _action(json['onDoubleTapDown']),
+        onDoubleTapCancel: _action(json['onDoubleTapCancel']),
+        onDoubleTap: _action(json['onDoubleTap']),
+        onLongPressDown: _action(json['onLongPressDown']),
+        onLongPressCancel: _action(json['onLongPressCancel']),
+        onLongPressStart: _action(json['onLongPressStart']),
+        onLongPressMoveUpdate: _action(json['onLongPressMoveUpdate']),
+        onLongPressUp: _action(json['onLongPressUp']),
+        onLongPressEnd: _action(json['onLongPressEnd']),
+        onLongPress: _action(json['onLongPress']),
+        onSecondaryTapDown: _action(json['onSecondaryTapDown']),
+        onSecondaryTapUp: _action(json['onSecondaryTapUp']),
+        onSecondaryTapCancel: _action(json['onSecondaryTapCancel']),
+        onSecondaryTap: _action(json['onSecondaryTap']),
+        onTapMove: _action(json['onTapMove']),
+        onTertiaryTapDown: _action(json['onTertiaryTapDown']),
+        onTertiaryTapUp: _action(json['onTertiaryTapUp']),
+        onTertiaryTapCancel: _action(json['onTertiaryTapCancel']),
+        onSecondaryLongPressDown: _action(json['onSecondaryLongPressDown']),
+        onSecondaryLongPressCancel: _action(json['onSecondaryLongPressCancel']),
+        onSecondaryLongPressStart: _action(json['onSecondaryLongPressStart']),
+        onSecondaryLongPressMoveUpdate: _action(json['onSecondaryLongPressMoveUpdate']),
+        onSecondaryLongPressUp: _action(json['onSecondaryLongPressUp']),
+        onSecondaryLongPressEnd: _action(json['onSecondaryLongPressEnd']),
+        onSecondaryLongPress: _action(json['onSecondaryLongPress']),
+        onTertiaryLongPressDown: _action(json['onTertiaryLongPressDown']),
+        onTertiaryLongPressCancel: _action(json['onTertiaryLongPressCancel']),
+        onTertiaryLongPressStart: _action(json['onTertiaryLongPressStart']),
+        onTertiaryLongPressMoveUpdate: _action(json['onTertiaryLongPressMoveUpdate']),
+        onTertiaryLongPressUp: _action(json['onTertiaryLongPressUp']),
+        onTertiaryLongPressEnd: _action(json['onTertiaryLongPressEnd']),
+        onTertiaryLongPress: _action(json['onTertiaryLongPress']),
+        onVerticalDragDown: _action(json['onVerticalDragDown']),
+        onVerticalDragStart: _action(json['onVerticalDragStart']),
+        onVerticalDragUpdate: _action(json['onVerticalDragUpdate']),
+        onVerticalDragEnd: _action(json['onVerticalDragEnd']),
+        onVerticalDragCancel: _action(json['onVerticalDragCancel']),
+        onHorizontalDragDown: _action(json['onHorizontalDragDown']),
+        onHorizontalDragStart: _action(json['onHorizontalDragStart']),
+        onHorizontalDragUpdate: _action(json['onHorizontalDragUpdate']),
+        onHorizontalDragEnd: _action(json['onHorizontalDragEnd']),
+        onHorizontalDragCancel: _action(json['onHorizontalDragCancel']),
+        onPanDown: _action(json['onPanDown']),
+        onPanStart: _action(json['onPanStart']),
+        onPanUpdate: _action(json['onPanUpdate']),
+        onPanEnd: _action(json['onPanEnd']),
+        onPanCancel: _action(json['onPanCancel']),
+        onScaleStart: _action(json['onScaleStart']),
+        onScaleUpdate: _action(json['onScaleUpdate']),
+        onScaleEnd: _action(json['onScaleEnd']),
+        onForcePressStart: _action(json['onForcePressStart']),
+        onForcePressPeak: _action(json['onForcePressPeak']),
+        onForcePressUpdate: _action(json['onForcePressUpdate']),
+        onForcePressEnd: _action(json['onForcePressEnd']),
+        children: singleChild('child', 'GestureDetector.child'),
+      );
     case 'GestureListener':
-      final GestureListenerItem item =
-          _parseBase(GestureListenerItem(), json, canonical);
-      item.behavior = _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque');
-      item.onPointerDown = _action(json['onPointerDown']);
-      item.onPointerMove = _action(json['onPointerMove']);
-      item.onPointerUp = _action(json['onPointerUp']);
-      item.onPointerCancel = _action(json['onPointerCancel']);
-      item.onPointerHover = _action(json['onPointerHover']);
-      item.onPointerSignal = _action(json['onPointerSignal']);
-      item.onPointerPanZoomStart = _action(json['onPointerPanZoomStart']);
-      item.onPointerPanZoomUpdate = _action(json['onPointerPanZoomUpdate']);
-      item.onPointerPanZoomEnd = _action(json['onPointerPanZoomEnd']);
-      item.children = singleChild('child', 'GestureListener.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return GestureListenerItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        behavior: _enum(json, 'behavior', kEnumHitTestBehavior, 'opaque'),
+        onPointerDown: _action(json['onPointerDown']),
+        onPointerMove: _action(json['onPointerMove']),
+        onPointerUp: _action(json['onPointerUp']),
+        onPointerCancel: _action(json['onPointerCancel']),
+        onPointerHover: _action(json['onPointerHover']),
+        onPointerSignal: _action(json['onPointerSignal']),
+        onPointerPanZoomStart: _action(json['onPointerPanZoomStart']),
+        onPointerPanZoomUpdate: _action(json['onPointerPanZoomUpdate']),
+        onPointerPanZoomEnd: _action(json['onPointerPanZoomEnd']),
+        children: singleChild('child', 'GestureListener.child'),
+      );
     case 'MouseRegion':
-      final MouseRegionItem item = _parseBase(MouseRegionItem(), json, canonical);
-      item.cursor = _enum(json, 'cursor', kEnumMouseCursor, 'defer');
-      item.opaque = _bool(json, 'opaque', true);
-      item.onEnter = _action(json['onEnter']);
-      item.onExit = _action(json['onExit']);
-      item.onHover = _action(json['onHover']);
-      item.children = singleChild('child', 'MouseRegion.child');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return MouseRegionItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        cursor: _enum(json, 'cursor', kEnumMouseCursor, 'defer'),
+        opaque: _bool(json, 'opaque', true),
+        onEnter: _action(json['onEnter']),
+        onExit: _action(json['onExit']),
+        onHover: _action(json['onHover']),
+        children: singleChild('child', 'MouseRegion.child'),
+      );
     case 'KV':
-      final KVItem item = _parseBase(KVItem(), json, canonical);
-      item.pairs = _pairs(json['pairs'], ctx, 'KV.pairs');
-      item.sep = _has(json, 'sep') ? _str(json, 'sep') : ' : ';
-      item.keyWidth = _has(json, 'keyWidth')
+      final _BaseFields b = _parseBase(json);
+      return KVItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        pairs: _pairs(json['pairs'], ctx, 'KV.pairs'),
+        sep: _has(json, 'sep') ? _str(json, 'sep') : ' : ',
+        keyWidth: _has(json, 'keyWidth')
           ? _sizeValue(json['keyWidth'], ctx.report, 'KV.keyWidth')
-          : SizeValue.autoValue;
-      return item;
+          : SizeValue.autoValue,
+      );
     case 'Table':
-      final TableItem item = _parseBase(TableItem(), json, canonical);
-      item.header = _bool(json, 'header', true);
-      item.columns = _columns(json['columns'], ctx, 'Table.columns');
-      item.rows = _rows(json['rows'], ctx, 'Table.rows');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return TableItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        header: _bool(json, 'header', true),
+        columns: _columns(json['columns'], ctx, 'Table.columns'),
+        rows: _rows(json['rows'], ctx, 'Table.rows'),
+      );
     case 'Tree':
-      final TreeItem item = _parseBase(TreeItem(), json, canonical);
-      item.connector = _bool(json, 'connector', true);
-      item.nodes = _nodes(json['nodes'], ctx, 'Tree.nodes');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return TreeItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        connector: _bool(json, 'connector', true),
+        nodes: _nodes(json['nodes'], ctx, 'Tree.nodes'),
+      );
     case 'Progress':
-      final ProgressItem item = _parseBase(ProgressItem(), json, canonical);
-      item.value = ValueField(null == json['value'] ? 0 : json['value']);
-      item.total = _num(json, 'total', 100);
-      item.label = _textValue(json['label']);
-      item.unit = _has(json, 'unit') ? _str(json, 'unit') : '%';
-      item.showValue = _bool(json, 'showValue', true);
-      item.color = _color(json, 'color', 'accent');
-      item.thresholds = _thresholds(json['thresholds'], ctx);
-      if (_has(json, 'width')) {
-        item.width = _sizeValue(json['width'], ctx.report, 'Progress.width');
-      }
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return ProgressItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        value: ValueField(null == json['value'] ? 0 : json['value']),
+        total: _num(json, 'total', 100),
+        label: _textValue(json['label']),
+        unit: _has(json, 'unit') ? _str(json, 'unit') : '%',
+        showValue: _bool(json, 'showValue', true),
+        color: _color(json, 'color', 'accent'),
+        thresholds: _thresholds(json['thresholds'], ctx),
+        width: _has(json, 'width')
+            ? _sizeValue(json['width'], ctx.report, 'Progress.width')
+            : SizeValue.autoValue,
+      );
     case 'Badge':
-      final BadgeItem item = _parseBase(BadgeItem(), json, canonical);
-      item.text = textField();
-      item.color = _color(json, 'color', 'accent');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return BadgeItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        text: textField(),
+        color: _color(json, 'color', 'accent'),
+      );
     case 'Control':
-      final ControlItem item = _parseBase(ControlItem(), json, canonical);
-      item.control = _enum(json, 'control', kEnumControlKind, '');
-      item.label = _textValue(json['label']);
-      item.help = _textValue(json['help']);
-      item.options = _options(json['options'], ctx, 'Control.options');
-      // 控件值：初始值原样带上（没写是 null）
-      item.value = json['value'];
-      item.disabled = _bool(json, 'disabled', false);
-      item.integer = _bool(json, 'integer', false);
-      item.multiline = _bool(json, 'multiline', false);
-      if (_has(json, 'min')) {
-        item.hasMin = true;
-        item.min = _num(json, 'min', 0);
-      }
-      if (_has(json, 'max')) {
-        item.hasMax = true;
-        item.max = _num(json, 'max', 0);
-      }
-      if (_has(json, 'step')) {
-        item.hasStep = true;
-        item.step = _num(json, 'step', 0);
-      }
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final bool hasMin = _has(json, 'min');
+      final bool hasMax = _has(json, 'max');
+      final bool hasStep = _has(json, 'step');
+      return ControlItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        control: _enum(json, 'control', kEnumControlKind, ''),
+        label: _textValue(json['label']),
+        help: _textValue(json['help']),
+        options: _options(json['options'], ctx, 'Control.options'),
+        // 控件值：初始值原样带上（没写是 null）
+        value: json['value'],
+        disabled: _bool(json, 'disabled', false),
+        integer: _bool(json, 'integer', false),
+        multiline: _bool(json, 'multiline', false),
+        min: hasMin ? _num(json, 'min', 0) : 0,
+        hasMin: hasMin,
+        max: hasMax ? _num(json, 'max', 0) : 0,
+        hasMax: hasMax,
+        step: hasStep ? _num(json, 'step', 0) : 0,
+        hasStep: hasStep,
+      );
     case 'Markdown':
-      final MarkdownItem item = _parseBase(MarkdownItem(), json, canonical);
+      final _BaseFields b = _parseBase(json);
       final String source = _str(json, 'text');
-      item.text = _clampBytes(source, ctx.limits.maxTextBytes);
-      if (item.text.length < source.length) {
+      final String text = _clampBytes(source, ctx.limits.maxTextBytes);
+      if (text.length < source.length) {
         ctx.truncate('Markdown 文本超过长度上限，已截断');
       }
-      return item;
+      return MarkdownItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        text: text,
+      );
     case 'Icon':
-      final IconItem item = _parseBase(IconItem(), json, canonical);
-      item.name = _str(json, 'name');
-      item.glyph = _str(json, 'glyph');
-      item.color = _color(json, 'color');
-      item.alt = _textValue(json['alt']);
-      if (_has(json, 'size')) {
-        item.size = _sizeValue(json['size'], ctx.report, 'Icon.size');
-      }
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return IconItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        name: _str(json, 'name'),
+        glyph: _str(json, 'glyph'),
+        color: _color(json, 'color'),
+        alt: _textValue(json['alt']),
+        size: _has(json, 'size')
+            ? _sizeValue(json['size'], ctx.report, 'Icon.size')
+            : SizeValue.autoValue,
+      );
     case 'Stack':
-      final StackItem item = _parseBase(StackItem(), json, canonical);
-      item.align = _enum(json, 'align', kEnumAlignHV, 'start');
-      item.vertical = _enum(json, 'vertical', kEnumAlignHV, 'start');
-      item.children = children('children', 'Stack.children');
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return StackItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        align: _enum(json, 'align', kEnumAlignHV, 'start'),
+        vertical: _enum(json, 'vertical', kEnumAlignHV, 'start'),
+        children: children('children', 'Stack.children'),
+      );
     case 'Image':
-      final ImageItem item = _parseBase(ImageItem(), json, canonical);
-      item.source = _has(json, 'source') ? _str(json, 'source') : 'file';
-      item.src = _str(json, 'src');
-      item.aspect = _num(json, 'aspect', 0);
-      item.radius = _num(json, 'radius', 0);
-      // 模糊与不透明度：写错值只退化成边界值（负数按 0、超过上限按上限）
-      item.blur = _clampRange(_num(json, 'blur', 0), 0, 64);
-      item.opacity = _clampRange(_num(json, 'opacity', 1), 0, 1);
-      item.fit = _enum(json, 'fit', kEnumImageFit, 'contain');
-      item.alt = _textValue(json['alt']);
-      if (_has(json, 'width')) {
-        item.width = _sizeValue(json['width'], ctx.report, 'Image.width');
-      }
-      if (_has(json, 'height')) {
-        item.height = _sizeValue(json['height'], ctx.report, 'Image.height');
-      }
-      return item;
+      final _BaseFields b = _parseBase(json);
+      return ImageItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        source: _has(json, 'source') ? _str(json, 'source') : 'file',
+        src: _str(json, 'src'),
+        aspect: _num(json, 'aspect', 0),
+        radius: _num(json, 'radius', 0),
+        // 模糊与不透明度：写错值只退化成边界值（负数按 0、超过上限按上限）
+        blur: _clampRange(_num(json, 'blur', 0), 0, 64),
+        opacity: _clampRange(_num(json, 'opacity', 1), 0, 1),
+        fit: _enum(json, 'fit', kEnumImageFit, 'contain'),
+        alt: _textValue(json['alt']),
+        width: _has(json, 'width')
+            ? _sizeValue(json['width'], ctx.report, 'Image.width')
+            : SizeValue.autoValue,
+        height: _has(json, 'height')
+            ? _sizeValue(json['height'], ctx.report, 'Image.height')
+            : SizeValue.autoValue,
+      );
     case 'Sparkline':
-      final SparklineItem item = _parseBase(SparklineItem(), json, canonical);
-      item.data = _numbers(json['data'], ctx, 'Sparkline.data');
-      item.height = _num(json, 'height', 1).toInt();
-      item.glyphStyle = _enum(json, 'glyphStyle', kEnumSparkStyle, 'block');
-      item.color = _color(json, 'color', 'accent');
-      item.showLast = _bool(json, 'showLast', true);
-      item.colors = _colors(json['colors'], ctx);
-      if (_has(json, 'min')) {
-        item.hasMin = true;
-        item.min = _num(json, 'min', 0);
-      }
-      if (_has(json, 'max')) {
-        item.hasMax = true;
-        item.max = _num(json, 'max', 0);
-      }
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final bool hasMin = _has(json, 'min');
+      final bool hasMax = _has(json, 'max');
+      return SparklineItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        data: _numbers(json['data'], ctx, 'Sparkline.data'),
+        height: _num(json, 'height', 1).toInt(),
+        glyphStyle: _enum(json, 'glyphStyle', kEnumSparkStyle, 'block'),
+        color: _color(json, 'color', 'accent'),
+        showLast: _bool(json, 'showLast', true),
+        colors: _colors(json['colors'], ctx),
+        min: hasMin ? _num(json, 'min', 0) : 0,
+        hasMin: hasMin,
+        max: hasMax ? _num(json, 'max', 0) : 0,
+        hasMax: hasMax,
+      );
     case 'ListViewBase':
-      final ListViewBaseItem item =
-          _parseBase(ListViewBaseItem(), json, canonical);
-      _parseListBase(item, json, ctx, children, canonical);
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final _ListBaseFields l = _parseListBase(json, ctx, children, canonical);
+      return ListViewBaseItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        items: l.items,
+        layout: l.layout,
+        variant: l.variant,
+        height: l.height,
+        padding: l.padding,
+        hasPadding: l.hasPadding,
+        header: l.header,
+        footer: l.footer,
+        emptyText: l.emptyText,
+        itemAction: l.itemAction,
+      );
     case 'ListView':
-      final ListViewItem item = _parseBase(ListViewItem(), json, canonical);
-      _parseListBase(item, json, ctx, children, canonical);
-      item.toolbar = children('toolbar', 'ListView.toolbar');
-      item.menu = _menuItems(json['menu'], ctx, 'ListView.menu');
-      item.itemMenu = _menuItems(json['itemMenu'], ctx, 'ListView.itemMenu');
-      item.editAction = _action(json['editAction']);
-      item.saveAction = _action(json['saveAction']);
-      item.addAction = _action(json['addAction']);
-      item.removeAction = _action(json['removeAction']);
-      item.removeCheckedAction = _action(json['removeCheckedAction']);
-      item.positionAction = _action(json['positionAction']);
-      item.refreshAction = _action(json['refreshAction']);
-      item.loadMoreAction = _action(json['loadMoreAction']);
-      item.removeTipTitle = _textValue(json['removeTipTitle']);
-      item.enableCheck = _bool(json, 'enableCheck', true);
-      item.enableDrop = _bool(json, 'enableDrop', true);
-      item.showCount = _bool(json, 'showCount', false);
-      return item;
+      final _BaseFields b = _parseBase(json);
+      final _ListBaseFields l = _parseListBase(json, ctx, children, canonical);
+      return ListViewItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        items: l.items,
+        layout: l.layout,
+        variant: l.variant,
+        height: l.height,
+        padding: l.padding,
+        hasPadding: l.hasPadding,
+        header: l.header,
+        footer: l.footer,
+        emptyText: l.emptyText,
+        itemAction: l.itemAction,
+        toolbar: children('toolbar', 'ListView.toolbar'),
+        menu: _menuItems(json['menu'], ctx, 'ListView.menu'),
+        itemMenu: _menuItems(json['itemMenu'], ctx, 'ListView.itemMenu'),
+        editAction: _action(json['editAction']),
+        saveAction: _action(json['saveAction']),
+        addAction: _action(json['addAction']),
+        removeAction: _action(json['removeAction']),
+        removeCheckedAction: _action(json['removeCheckedAction']),
+        positionAction: _action(json['positionAction']),
+        refreshAction: _action(json['refreshAction']),
+        loadMoreAction: _action(json['loadMoreAction']),
+        removeTipTitle: _textValue(json['removeTipTitle']),
+        enableCheck: _bool(json, 'enableCheck', true),
+        enableDrop: _bool(json, 'enableDrop', true),
+        showCount: _bool(json, 'showCount', false),
+      );
     case 'UISlot':
-      final UISlotItem item = _parseBase(UISlotItem(), json, canonical);
+      final _BaseFields b = _parseBase(json);
       // 槽位 id 接受简称（`playing.lyric.top`）与全名（`<客户端>.ui.…` / `plugin.<插件>.ui.…`）；
       // 这里只补全主程序的简称，插件槽位的合法性由客户端的槽位表判定
-      item.slot = _str(json, 'slot');
-      if (item.slot.isEmpty) {
+      final String slot = _str(json, 'slot');
+      if (slot.isEmpty) {
         ctx.warn('UISlot 缺少 slot（槽位 id），这一块不渲染');
       }
-      item.args = json['args'];
       // `fallback` 是一块（不是文本）：没有内容时画它
       final List<ItemData> fallbackBlocks = singleChild('fallback', 'UISlot.fallback');
-      item.slotFallback = fallbackBlocks.isEmpty ? null : fallbackBlocks.first;
-      return item;
+      return UISlotItem(
+        id: b.id,
+        fallback: b.fallback,
+        action: b.action,
+        visible: b.visible,
+        slot: slot,
+        args: json['args'],
+        slotFallback: fallbackBlocks.isEmpty ? null : fallbackBlocks.first,
+      );
     default:
       // canonical 只会是定义里的块名；走到这里说明定义与代码不一致，按未识别处理
-      final UnknownItem item = UnknownItem();
-      item.kindText = canonical;
-      item.known = false;
-      item.fallback = _str(json, 'fallback');
-      return item;
+      return UnknownItem(
+        kindText: canonical,
+        known: false,
+        fallback: _str(json, 'fallback'),
+      );
   }
 }
 
-/// 写所有块都有的字段（id / fallback / action / visible）
-T _parseBase<T extends ItemData>(T item, Map<String, Object?> json, String canonical) {
-  item.id = _str(json, 'id');
-  item.fallback = _str(json, 'fallback');
-  item.action = _action(json['action']);
-  // 公共字段：`visible`（布尔字面量或值表达式；求值为假时客户端不画这一块）
-  if (_has(json, 'visible')) {
-    item.visible = ValueField(json['visible']);
-  }
-  return item;
-}
+/// 公共字段的解析结果（`id` / `fallback` / `action` / `visible`）
+///
+/// 先算好这一份，构造子类时和其它字段一起交给构造函数（字段是 `final`，不再建空对象后赋值）。
+typedef _BaseFields = ({
+  String id,
+  String fallback,
+  UiAction? action,
+  ValueField visible,
+});
+
+_BaseFields _parseBase(Map<String, Object?> json) => (
+      id: _str(json, 'id'),
+      fallback: _str(json, 'fallback'),
+      action: _action(json['action']),
+      // 公共字段：`visible`（布尔字面量或值表达式；求值为假时客户端不画这一块）
+      visible: _has(json, 'visible') ? ValueField(json['visible']) : ValueField.none,
+    );
 
 /// Row / Column 共有的字段（gap / main / cross）
-void _parseAxis(
+typedef _AxisFields = ({
+  SizeValue gap,
+  bool hasGap,
+  String main,
+  String cross,
+});
+
+_AxisFields _parseAxis(
   Map<String, Object?> json,
   _Ctx ctx,
-  ItemData item,
+  String canonical,
 ) {
+  SizeValue gap = SizeValue.autoValue;
+  bool hasGap = false;
   if (_has(json, 'gap')) {
-    final SizeValue gap = _sizeValue(json['gap'], ctx.report, '${item.kind}.gap');
-    if (item is RowItem) {
-      item.gap = gap;
-      item.hasGap = true;
-    } else if (item is ColumnItem) {
-      item.gap = gap;
-      item.hasGap = true;
-    }
+    gap = _sizeValue(json['gap'], ctx.report, '$canonical.gap');
+    hasGap = true;
   }
-  final String main = _enum(json, 'main', kEnumMainAxis, 'start');
-  final String cross = _enum(json, 'cross', kEnumAlignHV, 'start');
-  if (item is RowItem) {
-    item.main = main;
-    item.cross = cross;
-  } else if (item is ColumnItem) {
-    item.main = main;
-    item.cross = cross;
-  }
+  return (
+    gap: gap,
+    hasGap: hasGap,
+    main: _enum(json, 'main', kEnumMainAxis, 'start'),
+    cross: _enum(json, 'cross', kEnumAlignHV, 'start'),
+  );
 }
 
 /// Expanded / Spacer 的 `flex`
@@ -902,8 +1098,20 @@ int _parseFlex(Map<String, Object?> json, _Ctx ctx, String canonical) {
 }
 
 /// 两个列表块共有的字段
-void _parseListBase(
-  ItemData item,
+typedef _ListBaseFields = ({
+  List<ListItem> items,
+  String layout,
+  String variant,
+  SizeValue height,
+  Edges padding,
+  bool hasPadding,
+  List<ItemData> header,
+  List<ItemData> footer,
+  TextValue emptyText,
+  UiAction? itemAction,
+});
+
+_ListBaseFields _parseListBase(
   Map<String, Object?> json,
   _Ctx ctx,
   List<ItemData> Function(String key, String what) children,
@@ -912,7 +1120,7 @@ void _parseListBase(
   final List<ListItem> items = _listItems(json['items'], ctx, '$canonical.items');
   final String layout = _enum(json, 'layout', kEnumListLayout, 'auto');
   final String variant = _enum(json, 'variant', kEnumListVariant, 'card');
-  SizeValue? height;
+  SizeValue height = SizeValue.autoValue;
   if (_has(json, 'height')) {
     height = _sizeValue(json['height'], ctx.report, '$canonical.height');
   }
@@ -922,37 +1130,18 @@ void _parseListBase(
     padding = _edges(json['padding'], ctx.report, '$canonical.padding');
     hasPadding = true;
   }
-  final List<ItemData> header = children('header', '$canonical.header');
-  final List<ItemData> footer = children('footer', '$canonical.footer');
-  final TextValue emptyText = _textValue(json['emptyText']);
-  final UiAction? itemAction = _action(json['itemAction']);
-  if (item is ListViewBaseItem) {
-    item.items = items;
-    item.layout = layout;
-    item.variant = variant;
-    if (null != height) {
-      item.height = height;
-    }
-    item.padding = padding;
-    item.hasPadding = hasPadding;
-    item.header = header;
-    item.footer = footer;
-    item.emptyText = emptyText;
-    item.itemAction = itemAction;
-  } else if (item is ListViewItem) {
-    item.items = items;
-    item.layout = layout;
-    item.variant = variant;
-    if (null != height) {
-      item.height = height;
-    }
-    item.padding = padding;
-    item.hasPadding = hasPadding;
-    item.header = header;
-    item.footer = footer;
-    item.emptyText = emptyText;
-    item.itemAction = itemAction;
-  }
+  return (
+    items: items,
+    layout: layout,
+    variant: variant,
+    height: height,
+    padding: padding,
+    hasPadding: hasPadding,
+    header: children('header', '$canonical.header'),
+    footer: children('footer', '$canonical.footer'),
+    emptyText: _textValue(json['emptyText']),
+    itemAction: _action(json['itemAction']),
+  );
 }
 
 List<KeyValuePair> _pairs(Object? value, _Ctx ctx, String what) {

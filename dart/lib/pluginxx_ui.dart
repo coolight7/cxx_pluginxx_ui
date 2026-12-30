@@ -2,7 +2,8 @@
 ///
 /// 与 C++ 绑定（`cxx_pluginxx_ui`）一一对应，两端共享 `schema/` 定义与 `fixtures/`：
 /// - [ItemData] / [UiDocument]：规范模型（按 kind 拆成子类：`TextItem` / `RowItem` / …，
-///   公共字段在 [ItemData]，各 kind 自己的字段在它的子类里，见 `src/gen/model.g.dart`）
+///   公共字段在 [ItemData]，各 kind 自己的字段在它的子类里，见 `src/gen/model.g.dart`；
+///   字段都是 `final`，构造函数写全字段，构造后改字段用 `copyWith` 换新对象）
 /// - [PluginCapabilities] / [Limits]：客户端能力与上限
 /// - [parseDocument] / [parseBlocks] / [parseBlock]：JSON → 模型（校验 + 上限 + 提示）
 /// - [normalizeContentPayload] / [unwrapContentPayload] / [isContentDocument]：

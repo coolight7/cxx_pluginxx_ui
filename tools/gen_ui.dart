@@ -2603,6 +2603,8 @@ class Generator {
   };
 
   /// 按 kind 拆分的 Dart 模型：sealed 基类在 model.dart，子类在这里
+  ///
+  /// 字段全部 `final`：构造时一次赋值（默认值都是 const 对象），要改字段用生成的 `copyWith`。
   String _modelDart() {
     final StringBuffer out = StringBuffer()
       ..writeln('// 本文件由 tools/gen_ui.dart 生成，请勿手工修改。')
@@ -2610,14 +2612,55 @@ class Generator {
       ..writeln()
       ..writeln("part of '../model.dart';")
       ..writeln();
+
+    // 基类（ItemData）的公开字段：子类构造函数用 super.x 接，copyWith 的签名也要带
+    const List<String> baseNames = <String>[
+      'id',
+      'known',
+      'foreign',
+      'children',
+      'visible',
+      'action',
+      'fallback',
+    ];
+    const List<String> baseParams = <String>[
+      'String? id',
+      'bool? known',
+      'bool? foreign',
+      'List<ItemData>? children',
+      'ValueField? visible',
+      'UiAction? action',
+      'String? fallback',
+    ];
+
+    /// 生成 copyWith 的参数表（基类字段写在前面）
+    void writeCopyWith(List<String> names, List<String> types) {
+      for (final String p in baseParams) {
+        out.writeln('    $p,');
+      }
+      for (int i = 0; i < names.length; i++) {
+        final String t = types[i];
+        out.writeln('    ${t.endsWith('?') ? t : '$t?'} ${names[i]},');
+      }
+    }
+
+    void writeCopyWithArgs(List<String> names) {
+      for (final String b in baseNames) {
+        out.writeln('    $b: $b ?? this.$b,');
+      }
+      for (final String n in names) {
+        out.writeln('    $n: $n ?? this.$n,');
+      }
+    }
+
     for (final Map<String, Object?> block in ui.blocks) {
       final String kind = block['kind']! as String;
       final String doc = _escapeDollar((block['doc'] as String?) ?? '');
       final List<Map<String, Object?>> fields = _blockFields(kind);
-      out
-        ..writeln()
-        ..writeln('/// $kind：$doc')
-        ..writeln('final class ${kind}Item extends ItemData {');
+      // 本 kind 自己的字段（基类字段不重复），顺序与定义文件一致；`hasXxx` 标记紧跟在它那个字段后面
+      final List<String> names = <String>[];
+      final List<String> types = <String>[];
+      final List<String> inits = <String>[];
       for (final Map<String, Object?> f in fields) {
         final String name = f['name']! as String;
         if (_isBaseField(name)) {
@@ -2625,21 +2668,43 @@ class Generator {
         }
         final String type = f['type']! as String;
         final String member = _modelMemberOf(kind, name);
-        out.writeln('  ${_dartStorageOf(kind, name, type)} $member'
-            '${_dartFieldInit(kind, name, type, f['default'])};');
+        names.add(member);
+        types.add(_dartStorageOf(kind, name, type));
+        inits.add(_dartFieldInit(kind, name, type, f['default']));
         final String? flag = _hasFlagFields['$kind.$name'];
         if (null != flag) {
-          out.writeln('  bool $flag = false;');
+          names.add(flag);
+          types.add('bool');
+          inits.add(' = false');
+        }
+      }
+
+      out
+        ..writeln()
+        ..writeln('/// $kind：$doc')
+        ..writeln('final class ${kind}Item extends ItemData {')
+        ..writeln('  const ${kind}Item({');
+      for (final String b in baseNames) {
+        out.writeln('    super.$b,');
+      }
+      for (int i = 0; i < names.length; i++) {
+        out.writeln('    this.${names[i]}${inits[i]},');
+      }
+      out.writeln('  });');
+      if (names.isNotEmpty) {
+        out.writeln();
+        for (int i = 0; i < names.length; i++) {
+          out.writeln('  final ${types[i]} ${names[i]};');
         }
       }
       out
         ..writeln()
-        ..writeln("  @override")
-        ..writeln("  String get kind => '$kind';")
-        ..writeln();
+        ..writeln('  @override')
+        ..writeln("  String get kind => '$kind';");
       if (_gestureKinds.contains(kind)) {
         // 回调动作表：键与 JSON 字段名一致（解析、回写与 `interactive` 都按它）
         out
+          ..writeln()
           ..writeln('  @override')
           ..writeln('  Map<String, UiAction?> get gestureActions => <String, UiAction?>{');
         for (final Map<String, Object?> f in fields) {
@@ -2654,48 +2719,54 @@ class Generator {
       out
         ..writeln()
         ..writeln('  @override')
-        ..writeln('  ${kind}Item clone() {')
-        ..writeln('    final ${kind}Item copy = ${kind}Item();')
-        ..writeln('    copyBaseInto(copy);');
-      for (final Map<String, Object?> f in fields) {
-        final String name = f['name']! as String;
-        if (_isBaseField(name)) {
-          continue;
-        }
-        final String member = _modelMemberOf(kind, name);
-        out.writeln('    copy.$member = $member;');
-        final String? flag = _hasFlagFields['$kind.$name'];
-        if (null != flag) {
-          out.writeln('    copy.$flag = $flag;');
-        }
-      }
+        ..writeln('  ${kind}Item copyWith({');
+      writeCopyWith(names, types);
       out
-        ..writeln('    return copy;')
-        ..writeln('  }')
+        ..writeln('  }) => ${kind}Item(');
+      writeCopyWithArgs(names);
+      out
+        ..writeln('  );')
+        ..writeln()
+        ..writeln('  @override')
+        ..writeln('  ${kind}Item clone() => copyWith();')
         ..writeln('}');
     }
+
     out
       ..writeln()
       ..writeln('/// 客户端定义里的块（`musicxx.*` 等）：字段按客户端定义的字段表放进通用容器')
       ..writeln('final class ClientItem extends ItemData {')
+      ..writeln('  /// [client] 不给时新建一张空表（解析要往里写字段）')
+      ..writeln('  ClientItem({');
+    for (final String b in baseNames) {
+      out.writeln('    super.$b,');
+    }
+    out
+      ..writeln("    this.kindText = '',")
+      ..writeln('    Map<String, Object?>? client,')
+      ..writeln('  }) : client = client ?? <String, Object?>{};')
       ..writeln()
       ..writeln('  /// 规范名（`musicxx.Xxx` 这种全名）')
-      ..writeln("  String kindText = '';")
+      ..writeln('  final String kindText;')
       ..writeln()
       ..writeln('  /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定')
-      ..writeln('  Map<String, Object?> client = <String, Object?>{};')
+      ..writeln('  final Map<String, Object?> client;')
       ..writeln()
       ..writeln('  @override')
       ..writeln('  String get kind => kindText;')
       ..writeln()
       ..writeln('  @override')
-      ..writeln('  ClientItem clone() {')
-      ..writeln('    final ClientItem copy = ClientItem();')
-      ..writeln('    copyBaseInto(copy);')
-      ..writeln('    copy.kindText = kindText;')
-      ..writeln('    copy.client = Map<String, Object?>.of(client);')
-      ..writeln('    return copy;')
-      ..writeln('  }')
+      ..writeln('  ClientItem copyWith({');
+    writeCopyWith(<String>['kindText', 'client'], <String>['String', 'Map<String, Object?>']);
+    out
+      ..writeln('  }) => ClientItem(');
+    writeCopyWithArgs(<String>['kindText', 'client']);
+    out
+      ..writeln('  );')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  ClientItem clone() =>')
+      ..writeln('      copyWith(client: Map<String, Object?>.of(client));')
       ..writeln()
       ..writeln('  /// 一组子块（`items` / `item` 类型）')
       ..writeln('  List<ItemData> clientBlocks(String key) {')
@@ -2769,20 +2840,31 @@ class Generator {
       ..writeln()
       ..writeln('/// 认不出的 kind（走 fallback）')
       ..writeln('final class UnknownItem extends ItemData {')
+      ..writeln('  const UnknownItem({');
+    for (final String b in baseNames) {
+      out.writeln('    super.$b,');
+    }
+    out
+      ..writeln("    this.kindText = '',")
+      ..writeln('  });')
       ..writeln()
       ..writeln('  /// 记下来的 kind 原文')
-      ..writeln("  String kindText = '';")
+      ..writeln('  final String kindText;')
       ..writeln()
       ..writeln('  @override')
       ..writeln('  String get kind => kindText;')
       ..writeln()
       ..writeln('  @override')
-      ..writeln('  UnknownItem clone() {')
-      ..writeln('    final UnknownItem copy = UnknownItem();')
-      ..writeln('    copyBaseInto(copy);')
-      ..writeln('    copy.kindText = kindText;')
-      ..writeln('    return copy;')
-      ..writeln('  }')
+      ..writeln('  UnknownItem copyWith({');
+    writeCopyWith(<String>['kindText'], <String>['String']);
+    out
+      ..writeln('  }) => UnknownItem(');
+    writeCopyWithArgs(<String>['kindText']);
+    out
+      ..writeln('  );')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  UnknownItem clone() => copyWith();')
       ..writeln('}');
     return out.toString();
   }
