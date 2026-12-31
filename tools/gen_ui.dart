@@ -63,7 +63,7 @@ const Set<String> _fieldTypes = <String>{
 
 /// 允许的适配规则（只允许"降级到更简单的块或文本"，不做样式级微调）
 const Map<String, String> _adaptRuleDoc = <String, String>{
-  'terminal': '收敛终点（Text）：任何客户端都必须支持',
+  'terminal': '降级终点（Text）：任何客户端都必须支持',
   'plainTextMono': '该节点的纯文本，包成 Text(mono=true)',
   'flatten': '展开子节点（容器不再成立，子节点各自降级）',
   'skip': '跳过（无降级形态）',
@@ -3044,7 +3044,7 @@ class Generator {
     }
     out
       ..writeln()
-      ..writeln('适配保证收敛：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。')
+      ..writeln('适配保证：降级结果只包含客户端声明支持的块，最多降到 `Text`（`terminal` 规则）。')
       ..writeln()
       ..writeln('## 能力段（客户端如实上报）')
       ..writeln()

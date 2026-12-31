@@ -420,7 +420,7 @@ struct ClientField {
 ///
 /// - 公共字段（所有块都有）：`id` / `fallback` / `foreign` / `visible` / `action`；
 /// - `children` 是子块容器（单块容器的 child 也放这里，最多一项）；
-/// - `binds` / `valueNodes` 是绑定机制的载体；
+/// - `binds` / `valueNodes` 记录属性绑定与每帧值（见 AttrBind / AttrNode）；
 /// - 各 kind 自己的字段在子类里（成员名 = JSON 字段名）。
 ///
 /// 子类只由 parse / builder / kit 构造，`kind` 与动态类型始终一致（`as<T>(item)`
