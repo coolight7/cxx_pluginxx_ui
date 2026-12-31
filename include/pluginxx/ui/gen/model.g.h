@@ -578,7 +578,7 @@ struct ListViewBaseItem final : Item {
     Action itemAction;
 
     ListViewBaseItem() { kind = BlockKind::ListViewBase; }
-    ListViewBaseItem(const ListViewBaseItem& other) : Item(other), items(other.items), layout(other.layout), variant(other.variant), height(other.height), padding(other.padding), header(cloneItems(other.header)), footer(cloneItems(other.footer)), emptyText(other.emptyText), itemAction(other.itemAction) {}
+    ListViewBaseItem(const ListViewBaseItem& other) : Item(other), items(other.items), layout(other.layout), variant(other.variant), height(other.height), padding(other.padding), hasPadding(other.hasPadding), header(cloneItems(other.header)), footer(cloneItems(other.footer)), emptyText(other.emptyText), itemAction(other.itemAction) {}
     ListViewBaseItem& operator=(const ListViewBaseItem& other) {
         if (this != &other) {
             Item::operator=(other);
@@ -587,6 +587,7 @@ struct ListViewBaseItem final : Item {
             variant = other.variant;
             height = other.height;
             padding = other.padding;
+            hasPadding = other.hasPadding;
             header = cloneItems(other.header);
             footer = cloneItems(other.footer);
             emptyText = other.emptyText;
@@ -633,7 +634,7 @@ struct ListViewItem final : Item {
     bool showCount = false;
 
     ListViewItem() { kind = BlockKind::ListView; }
-    ListViewItem(const ListViewItem& other) : Item(other), items(other.items), layout(other.layout), variant(other.variant), height(other.height), padding(other.padding), header(cloneItems(other.header)), footer(cloneItems(other.footer)), emptyText(other.emptyText), itemAction(other.itemAction), toolbar(cloneItems(other.toolbar)), menu(other.menu), itemMenu(other.itemMenu), editAction(other.editAction), saveAction(other.saveAction), addAction(other.addAction), removeAction(other.removeAction), removeCheckedAction(other.removeCheckedAction), removeTipTitle(other.removeTipTitle), positionAction(other.positionAction), refreshAction(other.refreshAction), loadMoreAction(other.loadMoreAction), enableCheck(other.enableCheck), enableDrop(other.enableDrop), showCount(other.showCount) {}
+    ListViewItem(const ListViewItem& other) : Item(other), items(other.items), layout(other.layout), variant(other.variant), height(other.height), padding(other.padding), hasPadding(other.hasPadding), header(cloneItems(other.header)), footer(cloneItems(other.footer)), emptyText(other.emptyText), itemAction(other.itemAction), toolbar(cloneItems(other.toolbar)), menu(other.menu), itemMenu(other.itemMenu), editAction(other.editAction), saveAction(other.saveAction), addAction(other.addAction), removeAction(other.removeAction), removeCheckedAction(other.removeCheckedAction), removeTipTitle(other.removeTipTitle), positionAction(other.positionAction), refreshAction(other.refreshAction), loadMoreAction(other.loadMoreAction), enableCheck(other.enableCheck), enableDrop(other.enableDrop), showCount(other.showCount) {}
     ListViewItem& operator=(const ListViewItem& other) {
         if (this != &other) {
             Item::operator=(other);
@@ -642,6 +643,7 @@ struct ListViewItem final : Item {
             variant = other.variant;
             height = other.height;
             padding = other.padding;
+            hasPadding = other.hasPadding;
             header = cloneItems(other.header);
             footer = cloneItems(other.footer);
             emptyText = other.emptyText;

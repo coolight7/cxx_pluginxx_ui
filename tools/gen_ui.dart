@@ -2090,6 +2090,8 @@ class Generator {
         final String? flag = _hasFlagFields['$kind.$name'];
         if (null != flag) {
           out.writeln('    bool $flag = false; ///< $name 有没有给');
+          // 「有没有给」标记也是成员：带子块数组的 kind 要逐项抄进拷贝构造与赋值
+          members.add(flag);
         }
       }
       out
