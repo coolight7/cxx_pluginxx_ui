@@ -16,7 +16,7 @@ namespace gen {
 /// 定义文件结构版本（字段/组件结构变化时递增）
 inline constexpr int kSchemaVersion = 2;
 /// 组件词汇版本（新增 kind / 字段 / 枚举值时递增，只增不改）
-inline constexpr int kUiApiVersion = 6;
+inline constexpr int kUiApiVersion = 7;
 
 /// 默认留白（u）：Gap.size 的缺省值与基础 kit 的默认行距
 inline constexpr double kDefaultGap = 12;
@@ -72,6 +72,9 @@ inline constexpr BlockMeta kBlockTable[] = {
     {"ThemeScope", BlockLevel::Optional,
      "", AdaptRule::Flatten,
      "子树样式作用域：包住一块内容，子树按 data 里声明的配色取色；data 的含义由客户端定义（客户端不支持时展开 child，样式不生效，内容照常显示）"},
+    {"ValueScope", BlockLevel::Optional,
+     "", AdaptRule::Flatten,
+     "值作用域：在子树里声明一组具名值。块 id 是可写值的保存键（有可写条目时必填，由客户端保留）；values 每项 { id, value, final? }：id 是作用域里的名字，value 是字面量或同步计算表达式，final 缺省 false 是可写值（第一次出现时用 value 当初值，之后由客户端的写入动作修改），final 为 true 是只读值（用当前上下文求值，不能写、不存状态）。子树里的同步计算表达式用 source 读这些名字。客户端不实现时展开 child"},
     {"GestureDetector", BlockLevel::Optional,
      "", AdaptRule::Flatten,
      "手势容器（对应 GestureDetector）：单击、双击、长按、右键、中键、拖动（垂直 / 水平 / 平移）、缩放、压感各自可接动作，另带按下、抬起、移动、取消这些过程回调；没写任何回调时只是个透明容器。行为默认 opaque（整块接收，与 Flutter 的 deferToChild 不同：透明子块也能点到）；同时写单击与双击时，单击要等双击判定超时（约 300 毫秒）。缩放、平移、单向拖动三组不能同时生效（与 Flutter 相同），同时写了按「缩放 > 平移 > 单向拖动」只接一组，其余忽略并记一条警告。回调动作会带上指针位置（参数里的 pointer 对象）"},

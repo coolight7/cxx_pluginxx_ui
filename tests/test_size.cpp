@@ -2,6 +2,7 @@
 #include "pluginxx/ui/capabilities.h"
 
 #include "pluginxx/ui/gen/blocks.g.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/lint.h"
 #include "pluginxx/ui/parse.h"
 #include "test_framework.h"
@@ -66,7 +67,7 @@ PLUGINXX_UI_TEST(开发期检查提示非整数倍与混用) {
     Capabilities caps = Capabilities::full();
     caps.kind         = "tui";
     caps.cell         = pluginxx::ui::CellSize{8.0, 20.0};
-    const std::vector<Item> items = pluginxx::ui::parseBlocks(Json::parse(R"([
+    const auto items = pluginxx::ui::parseBlocks(Json::parse(R"([
         {"kind":"Gap","size":11},
         {"kind":"Row","children":[
             {"kind":"SizedBox","width":40},
@@ -95,16 +96,19 @@ PLUGINXX_UI_TEST(开发期检查提示非整数倍与混用) {
 }
 
 PLUGINXX_UI_TEST(尺寸字段在模型里的三种形态) {
-    const Item percent =
+    const pluginxx::ui::ItemPtr percent =
         pluginxx::ui::parseBlock(Json::parse(R"({"kind":"SizedBox","width":{"percent":50}})"));
-    PLUGINXX_UI_CHECK(percent.width.isPercent(), "percent");
-    PLUGINXX_UI_CHECK_EQ(percent.width.value, 50.0, "比例值");
-    PLUGINXX_UI_CHECK(percent.height.isAuto(), "没给的高度是 auto");
+    const pluginxx::ui::SizeValue* width = pluginxx::ui::fieldSize(*percent, "width");
+    PLUGINXX_UI_CHECK(width != nullptr && width->isPercent(), "percent");
+    PLUGINXX_UI_CHECK_EQ(width->value, 50.0, "比例值");
+    const pluginxx::ui::SizeValue* height = pluginxx::ui::fieldSize(*percent, "height");
+    PLUGINXX_UI_CHECK(height != nullptr && height->isAuto(), "没给的高度是 auto");
 
-    const Item edges = pluginxx::ui::parseBlock(Json::parse(
+    const pluginxx::ui::ItemPtr edges = pluginxx::ui::parseBlock(Json::parse(
         R"({"kind":"Padding","padding":{"horizontal":20,"top":8},"child":null})"
     ));
-    PLUGINXX_UI_CHECK_EQ(edges.padding.left, 20.0, "左右取 horizontal");
-    PLUGINXX_UI_CHECK_EQ(edges.padding.top, 8.0, "单边优先");
-    PLUGINXX_UI_CHECK_EQ(edges.padding.bottom, 0.0, "没给的边是 0");
+    const pluginxx::ui::Edges* padding = pluginxx::ui::fieldEdges(*edges, "padding");
+    PLUGINXX_UI_CHECK_EQ(padding->left, 20.0, "左右取 horizontal");
+    PLUGINXX_UI_CHECK_EQ(padding->top, 8.0, "单边优先");
+    PLUGINXX_UI_CHECK_EQ(padding->bottom, 0.0, "没给的边是 0");
 }

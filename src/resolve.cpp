@@ -1,5 +1,7 @@
 #include "pluginxx/ui/resolve.h"
 
+#include "pluginxx/ui/gen/model.g.h"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -40,39 +42,23 @@ bool boolOf(const ExprValue& value) {
     return value.truthy();
 }
 
-/// 数字属性：写在表里，认不出的返回 false
+/// 数字属性：按字段表的类型写回（这个 kind 没有这个字段返回 false）
 bool applyNumber(Item& item, const std::string_view attr, const double number) {
-    if (attr == "maxLines") {
-        item.maxLines = static_cast<int>(number);
-        return true;
+    // 整数字段：行数 / 拉伸比例 / 刷新间隔
+    if (attr == "maxLines" || attr == "flex" || attr == "intervalMs") {
+        if (int* value = fieldInt(item, attr)) {
+            *value = static_cast<int>(number);
+            return true;
+        }
+        return false;
     }
-    if (attr == "flex") {
-        item.flex = static_cast<int>(number);
-        return true;
-    }
-    if (attr == "intervalMs") {
-        item.intervalMs = static_cast<int>(number);
-        return true;
-    }
-    if (attr == "value") {
-        item.value = number;
-        return true;
-    }
-    if (attr == "total") {
-        item.total = number;
-        return true;
-    }
-    if (attr == "opacity") {
-        item.opacity = number;
-        return true;
-    }
-    if (attr == "aspect") {
-        item.aspect = number;
-        return true;
-    }
-    if (attr == "radius") {
-        item.radius = number;
-        return true;
+    // 数值字段：进度值 / 分母 / 不透明度 / 比例 / 圆角
+    if (attr == "value" || attr == "total" || attr == "opacity" || attr == "aspect" ||
+        attr == "radius") {
+        if (double* value = fieldFloat(item, attr)) {
+            *value = number;
+            return true;
+        }
     }
     return false;
 }
@@ -83,114 +69,53 @@ bool applyBool(Item& item, const std::string_view attr, const bool value) {
         item.visible = value;
         return true;
     }
-    if (attr == "loading") {
-        item.loading = value;
-        return true;
-    }
-    if (attr == "expanded") {
-        item.expanded = value;
-        return true;
-    }
-    if (attr == "active") {
-        item.active = value;
-        return true;
-    }
-    if (attr == "bold") {
-        item.bold = value;
-        return true;
-    }
-    if (attr == "dim") {
-        item.dim = value;
-        return true;
-    }
-    if (attr == "mono") {
-        item.mono = value;
-        return true;
-    }
-    if (attr == "wrap") {
-        item.wrap = value;
-        return true;
-    }
-    if (attr == "disabled") {
-        item.disabled = value;
-        return true;
-    }
-    if (attr == "highlight") {
-        item.highlight = value;
-        return true;
-    }
-    if (attr == "header") {
-        item.header = value;
-        return true;
-    }
-    if (attr == "showValue") {
-        item.showValue = value;
-        return true;
-    }
-    if (attr == "showLast") {
-        item.showLast = value;
-        return true;
-    }
-    if (attr == "connector") {
-        item.connector = value;
-        return true;
+    if (attr == "loading" || attr == "expanded" || attr == "active" || attr == "bold" ||
+        attr == "dim" || attr == "mono" || attr == "wrap" || attr == "disabled" ||
+        attr == "highlight" || attr == "header" || attr == "showValue" ||
+        attr == "showLast" || attr == "connector") {
+        if (bool* field = fieldBool(item, attr)) {
+            *field = value;
+            return true;
+        }
     }
     return false;
 }
 
-/// 文本 / 枚举 / 颜色属性（都存成字符串）
+/// 文本 / 枚举 / 颜色属性（文本字段写 TextValue，其余写字符串）
 bool applyText(Item& item, const std::string_view attr, std::string text) {
-    if (attr == "text") {
-        item.text = TextValue::of(text);
-        return true;
-    }
-    if (attr == "title") {
-        item.title = TextValue::of(text);
-        return true;
-    }
-    if (attr == "label") {
-        item.label = TextValue::of(text);
-        return true;
-    }
-    if (attr == "alt") {
-        item.alt = TextValue::of(text);
-        return true;
-    }
-    if (attr == "help") {
-        item.help = TextValue::of(text);
-        return true;
-    }
-    if (attr == "color") {
-        item.color = std::move(text);
-        return true;
-    }
-    if (attr == "variant") {
-        item.variant = std::move(text);
-        return true;
-    }
-    if (attr == "align") {
-        item.align = std::move(text);
-        return true;
-    }
-    if (attr == "vertical") {
-        item.vertical = std::move(text);
-        return true;
-    }
-    if (attr == "glyph") {
-        item.glyph = std::move(text);
-        return true;
+    if (attr == "text" || attr == "title" || attr == "label" || attr == "alt" ||
+        attr == "help") {
+        if (TextValue* value = fieldText(item, attr)) {
+            *value = TextValue::of(text);
+            return true;
+        }
+        return false;
     }
     if (attr == "icon") {
-        item.icon = std::move(text);
-        return true;
-    }
-    if (attr == "unit") {
-        item.unit = std::move(text);
-        return true;
+        if (std::string* value = fieldString(item, "icon")) {
+            *value = std::move(text);
+            return true;
+        }
+        // Icon 的图标名在模型里叫 name（JSON 字段名）
+        if (IconItem* icon = as<IconItem>(item)) {
+            icon->name = std::move(text);
+            return true;
+        }
+        return false;
     }
     if (attr == "textType" || attr == "type") {
-        item.textType = std::move(text);
-        return true;
+        if (std::string* value = fieldString(item, "type")) {
+            *value = std::move(text);
+            return true;
+        }
+        return false;
+    }
+    if (attr == "color" || attr == "variant" || attr == "align" || attr == "vertical" ||
+        attr == "glyph" || attr == "unit") {
+        if (std::string* value = fieldString(item, attr)) {
+            *value = std::move(text);
+            return true;
+        }
     }
     return false;
 }
@@ -431,89 +356,96 @@ bool applyItemAttr(Item& item, const std::string_view attr, const ExprValue& val
     return false;
 }
 
-Item resolveItem(const Item& item, const BindEnv& env, ResolveReport* report) {
-    Item out = item;
+ItemPtr resolveItem(const Item& item, const BindEnv& env, ResolveReport* report) {
+    // 副本：先克隆一份（子类一起克隆），再在副本上求值写回
+    ItemPtr out = item.clone();
     resolveStructBinds(
-        out.binds,
+        out->binds,
         env,
         report,
         [&out](const std::string_view attr, const ExprValue& value) {
-            return applyItemAttr(out, attr, value);
+            return applyItemAttr(*out, attr, value);
         }
     );
 
     // 子块：覆盖式赋值。out 已经带着原文的 children，必须先清空，否则求值后子块会多一份。
-    out.children.clear();
-    out.children.reserve(item.children.size());
-    for (const auto& child : item.children) {
-        out.children.push_back(resolveItem(child, env, report));
+    out->children.clear();
+    out->children.reserve(item.children.size());
+    for (const ItemPtr& child : item.children) {
+        out->children.push_back(resolveItem(*child, env, report));
     }
 
-    // 列表项：值位置的绑定 + 自定义内容里的块
-    for (ListItem& listItem : out.items) {
-        resolveStructBinds(
-            listItem.binds,
-            env,
-            report,
-            [&listItem](const std::string_view attr, const ExprValue& value) {
-                return applyListItemAttr(listItem, attr, value);
-            }
-        );
-        listItem.custom = resolveItems(listItem.custom, env, report);
-    }
-    for (MenuItem& menuItem : out.menu) {
-        resolveStructBinds(
-            menuItem.binds,
-            env,
-            report,
-            [&menuItem](const std::string_view attr, const ExprValue& value) {
-                return applyMenuItemAttr(menuItem, attr, value);
-            }
-        );
-    }
-    for (MenuItem& menuItem : out.itemMenu) {
-        resolveStructBinds(
-            menuItem.binds,
-            env,
-            report,
-            [&menuItem](const std::string_view attr, const ExprValue& value) {
-                return applyMenuItemAttr(menuItem, attr, value);
-            }
-        );
-    }
-
-    // 表格：列与单元格
-    for (TableColumn& column : out.columns) {
-        resolveStructBinds(
-            column.binds,
-            env,
-            report,
-            [&column](const std::string_view attr, const ExprValue& value) {
-                return applyTableColumnAttr(column, attr, value);
-            }
-        );
-    }
-    for (auto& row : out.rows) {
-        for (TableCell& cell : row) {
+    const auto resolveMenu = [&](std::vector<MenuItem>* menuItems) {
+        if (menuItems == nullptr) {
+            return;
+        }
+        for (MenuItem& menuItem : *menuItems) {
             resolveStructBinds(
-                cell.binds,
+                menuItem.binds,
                 env,
                 report,
-                [&cell](const std::string_view attr, const ExprValue& value) {
-                    return applyTableCellAttr(cell, attr, value);
+                [&menuItem](const std::string_view attr, const ExprValue& value) {
+                    return applyMenuItemAttr(menuItem, attr, value);
+                }
+            );
+        }
+    };
+
+    // 列表项：值位置的绑定 + 自定义内容里的块
+    if (std::vector<ListItem>* listItems = itemListItems(*out)) {
+        for (ListItem& listItem : *listItems) {
+            resolveStructBinds(
+                listItem.binds,
+                env,
+                report,
+                [&listItem](const std::string_view attr, const ExprValue& value) {
+                    return applyListItemAttr(listItem, attr, value);
+                }
+            );
+            listItem.custom = resolveItems(listItem.custom, env, report);
+        }
+    }
+    resolveMenu(itemMenu(*out));
+    resolveMenu(itemItemMenu(*out));
+
+    // 表格：列与单元格
+    if (std::vector<TableColumn>* columns = itemColumns(*out)) {
+        for (TableColumn& column : *columns) {
+            resolveStructBinds(
+                column.binds,
+                env,
+                report,
+                [&column](const std::string_view attr, const ExprValue& value) {
+                    return applyTableColumnAttr(column, attr, value);
                 }
             );
         }
     }
-    for (KeyValuePair& pair : out.pairs) {
-        resolveStructBinds(
-            pair.binds,
-            env,
-            report,
-            [&pair](const std::string_view attr, const ExprValue& value) {
-                return applyKeyValueAttr(pair, attr, value);
+    if (std::vector<std::vector<TableCell>>* rows = itemRows(*out)) {
+        for (auto& row : *rows) {
+            for (TableCell& cell : row) {
+                resolveStructBinds(
+                    cell.binds,
+                    env,
+                    report,
+                    [&cell](const std::string_view attr, const ExprValue& value) {
+                        return applyTableCellAttr(cell, attr, value);
+                    }
+                );
             }
-        );
+        }
+    }
+    if (std::vector<KeyValuePair>* pairs = itemPairs(*out)) {
+        for (KeyValuePair& pair : *pairs) {
+            resolveStructBinds(
+                pair.binds,
+                env,
+                report,
+                [&pair](const std::string_view attr, const ExprValue& value) {
+                    return applyKeyValueAttr(pair, attr, value);
+                }
+            );
+        }
     }
     // 树节点递归（子节点同样可以写绑定）
     std::function<void(std::vector<TreeNode>&)> resolveNodes = [&](std::vector<TreeNode>& nodes) {
@@ -529,40 +461,62 @@ Item resolveItem(const Item& item, const BindEnv& env, ResolveReport* report) {
             resolveNodes(node.children);
         }
     };
-    resolveNodes(out.nodes);
+    if (std::vector<TreeNode>* nodes = itemNodes(*out)) {
+        resolveNodes(*nodes);
+    }
 
-    // 其它容器：列表头尾 / 工具条 / 插槽回退块 / 客户端专属块的块字段
-    out.headerBlocks = resolveItems(item.headerBlocks, env, report);
-    out.footerBlocks = resolveItems(item.footerBlocks, env, report);
-    out.toolbar      = resolveItems(item.toolbar, env, report);
-    out.slotFallback = resolveItems(item.slotFallback, env, report);
-    for (auto& [key, field] : out.client) {
-        (void)key;
-        if (field.type == ClientFieldType::Blocks) {
-            field.blocks = resolveItems(field.blocks, env, report);
+    // 其它容器：列表头尾 / 工具条 / 插槽回退块 / 客户端专属块的块字段与列表项
+    const auto resolveBlocks = [&](std::vector<ItemPtr>* blocks) {
+        if (blocks != nullptr) {
+            *blocks = resolveItems(*blocks, env, report);
+        }
+    };
+    resolveBlocks(itemHeader(*out));
+    resolveBlocks(itemFooter(*out));
+    resolveBlocks(itemToolbar(*out));
+    resolveBlocks(itemSlotFallback(*out));
+    if (std::map<std::string, ClientField, std::less<>>* fields = itemClientFields(*out)) {
+        for (auto& entry : *fields) {
+            ClientField& field = entry.second;
+            if (field.type == ClientFieldType::Blocks) {
+                field.blocks = resolveItems(field.blocks, env, report);
+            } else if (field.type == ClientFieldType::ListItems) {
+                for (ListItem& listItem : field.listItems) {
+                    resolveStructBinds(
+                        listItem.binds,
+                        env,
+                        report,
+                        [&listItem](const std::string_view attr, const ExprValue& value) {
+                            return applyListItemAttr(listItem, attr, value);
+                        }
+                    );
+                    listItem.custom = resolveItems(listItem.custom, env, report);
+                }
+            }
         }
     }
     return out;
 }
 
-std::vector<Item> resolveItems(
-    const std::vector<Item>& items,
-    const BindEnv&           env,
-    ResolveReport*           report
+std::vector<ItemPtr> resolveItems(
+    const std::vector<ItemPtr>& items,
+    const BindEnv&              env,
+    ResolveReport*              report
 ) {
-    std::vector<Item> out;
+    std::vector<ItemPtr> out;
     out.reserve(items.size());
-    for (const auto& item : items) {
-        out.push_back(resolveItem(item, env, report));
+    for (const ItemPtr& item : items) {
+        out.push_back(resolveItem(*item, env, report));
     }
     return out;
 }
 
 Document resolveDocument(const Document& doc, const BindEnv& env, ResolveReport* report) {
-    Document out = doc;
+    Document out;
+    out.title    = doc.title;
+    out.subtitle = doc.subtitle;
     out.blocks   = resolveItems(doc.blocks, env, report);
     // 绑定已经求值完，广播表对使用方没有意义了（与旧版清空 vars 同一约定）
-    out.broadcasts.clear();
     return out;
 }
 
@@ -588,9 +542,9 @@ class TopicWalker {
 public:
     TopicWalker(const BroadcastTable& table, BindTopics& out) : table_(table), out_(out) {}
 
-    void walk(const std::vector<Item>& items) {
-        for (const Item& item : items) {
-            walkItem(item);
+    void walk(const std::vector<ItemPtr>& items) {
+        for (const ItemPtr& item : items) {
+            walkItem(*item);
         }
     }
 
@@ -636,39 +590,69 @@ private:
         }
     }
 
+    void walkMenu(const std::vector<MenuItem>* menuItems) {
+        if (menuItems == nullptr) {
+            return;
+        }
+        for (const MenuItem& menuItem : *menuItems) {
+            walkBinds(menuItem.binds);
+        }
+    }
+
+    void walkListItem(const ListItem& listItem) {
+        walkBinds(listItem.binds);
+        walk(listItem.custom);
+    }
+
     void walkItem(const Item& item) {
         walkBinds(item.binds);
-        for (const ListItem& listItem : item.items) {
-            walkBinds(listItem.binds);
-            walk(listItem.custom);
-        }
-        for (const MenuItem& menuItem : item.menu) {
-            walkBinds(menuItem.binds);
-        }
-        for (const MenuItem& menuItem : item.itemMenu) {
-            walkBinds(menuItem.binds);
-        }
-        for (const TableColumn& column : item.columns) {
-            walkBinds(column.binds);
-        }
-        for (const auto& row : item.rows) {
-            for (const TableCell& cell : row) {
-                walkBinds(cell.binds);
+        if (const std::vector<ListItem>* listItems = itemListItems(item)) {
+            for (const ListItem& listItem : *listItems) {
+                walkListItem(listItem);
             }
         }
-        for (const KeyValuePair& pair : item.pairs) {
-            walkBinds(pair.binds);
+        walkMenu(itemMenu(item));
+        walkMenu(itemItemMenu(item));
+        if (const std::vector<TableColumn>* columns = itemColumns(item)) {
+            for (const TableColumn& column : *columns) {
+                walkBinds(column.binds);
+            }
         }
-        walkNodes(item.nodes);
+        if (const std::vector<std::vector<TableCell>>* rows = itemRows(item)) {
+            for (const auto& row : *rows) {
+                for (const TableCell& cell : row) {
+                    walkBinds(cell.binds);
+                }
+            }
+        }
+        if (const std::vector<KeyValuePair>* pairs = itemPairs(item)) {
+            for (const KeyValuePair& pair : *pairs) {
+                walkBinds(pair.binds);
+            }
+        }
+        if (const std::vector<TreeNode>* nodes = itemNodes(item)) {
+            walkNodes(*nodes);
+        }
         walk(item.children);
-        walk(item.headerBlocks);
-        walk(item.footerBlocks);
-        walk(item.toolbar);
-        walk(item.slotFallback);
-        for (const auto& [key, field] : item.client) {
-            (void)key;
-            if (field.type == ClientFieldType::Blocks) {
-                walk(field.blocks);
+        const auto walkBlocks = [&](const std::vector<ItemPtr>* blocks) {
+            if (blocks != nullptr) {
+                walk(*blocks);
+            }
+        };
+        walkBlocks(itemHeader(item));
+        walkBlocks(itemFooter(item));
+        walkBlocks(itemToolbar(item));
+        walkBlocks(itemSlotFallback(item));
+        if (const std::map<std::string, ClientField, std::less<>>* fields = itemClientFields(item)) {
+            for (const auto& [key, field] : *fields) {
+                (void)key;
+                if (field.type == ClientFieldType::Blocks) {
+                    walk(field.blocks);
+                } else if (field.type == ClientFieldType::ListItems) {
+                    for (const ListItem& listItem : field.listItems) {
+                        walkListItem(listItem);
+                    }
+                }
             }
         }
     }
@@ -725,7 +709,7 @@ BindTopics collectBindTopics(const Document& doc, const BroadcastTable& inherite
     return out;
 }
 
-BindTopics collectBindTopics(const std::vector<Item>& blocks, const BroadcastTable& broadcasts) {
+BindTopics collectBindTopics(const std::vector<ItemPtr>& blocks, const BroadcastTable& broadcasts) {
     const BroadcastTable table = mergeBroadcasts({}, broadcasts);
     BindTopics           out;
     TopicWalker          walker(table, out);

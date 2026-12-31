@@ -1,6 +1,7 @@
 // kit 模板展开（与 Dart/JS 两份绑定语义一致）
 #include "pluginxx/ui/kit_runtime.h"
 
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/parse.h"
 
 #include <cstddef>
@@ -232,11 +233,12 @@ Json expandKitTemplate(const Json& templateNode, const Json& values, const Capab
     return expandNode(templateNode, values, env);
 }
 
-Item expandKit(const std::string_view name, const Json& params, const Capabilities* env,
+ItemPtr expandKit(const std::string_view name, const Json& params, const Capabilities* env,
                const KitTemplateLookup lookup) {
     const Json result = expandKitJson(name, params, env, lookup);
     if (!result.is_object()) {
-        return {};
+        // 认不出的组件：返回一个空名字的未识别块（与旧版默认构造的空项一致）
+        return std::make_unique<UnknownItem>();
     }
     return parseBlock(result);
 }

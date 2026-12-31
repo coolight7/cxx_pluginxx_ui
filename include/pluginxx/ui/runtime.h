@@ -45,9 +45,10 @@ namespace ui {
 /// 只影响取舍规则：`replace` / `selectable` / `pageBackground` 同一时刻只用一份，
 /// `nestable` 决定能不能被 `UISlot` 嵌进界面。
 struct SlotInfo {
-    std::string kind   = "insert"; ///< insert / replace / selectable / pageBackground / page / overlay / item
-    bool        nestable = false;  ///< 能不能嵌在别的界面里
-    bool        single   = false;  ///< 同一时刻是不是只画一份
+    std::string kind
+        = "insert"; ///< insert / replace / selectable / pageBackground / page / overlay / item
+    bool nestable = false; ///< 能不能嵌在别的界面里
+    bool single   = false; ///< 同一时刻是不是只画一份
 };
 
 /// 一条内容的注册（插件声明的那一半）
@@ -76,7 +77,7 @@ struct ContentRegistration {
     /// 值变了只通知挂载点重画，不请求插件重新生成。
     std::vector<std::string> watched;
 
-    int          order         = 0; ///< 排序权重（小者靠前）
+    int order = 0; ///< 排序权重（小者靠前）
     /// 插件要求的最短刷新间隔（0 = 不按时间节流）
     ///
     /// 同一内容两次请求的开始时刻至少间隔这么久；间隔未到时只记最新一份待发，
@@ -119,21 +120,21 @@ struct ContentEntry {
 
 /// 一次内容请求
 struct ContentRequest {
-    std::string      slot;
-    std::string      itemId;
-    std::string      plugin;
-    std::string      id;
+    std::string       slot;
+    std::string       itemId;
+    std::string       plugin;
+    std::string       id;
     utilxx_base::Json context = utilxx_base::Json::object(); ///< 输入 id → 当前值
 };
 
 /// 一条变化（主程序把插件框架的事件翻译成这些，交给 [ContentRuntime::applyChange]）
 struct ContentChange {
     enum class Kind : std::uint8_t {
-        Registered = 0,  ///< 插件注册（或重新注册）了一条内容
-        Unregistered,    ///< 插件注销了一条内容
-        Result,          ///< 一次生成的结果（成功或失败）
-        PluginDetached,  ///< 某个插件的内容全部失效
-        AllDetached,     ///< 全部失效
+        Registered = 0, ///< 插件注册（或重新注册）了一条内容
+        Unregistered,   ///< 插件注销了一条内容
+        Result,         ///< 一次生成的结果（成功或失败）
+        PluginDetached, ///< 某个插件的内容全部失效
+        AllDetached,    ///< 全部失效
     };
 
     Kind kind = Kind::Result;
@@ -144,21 +145,21 @@ struct ContentChange {
     std::string itemId; ///< `Unregistered` / `Result`
     std::string plugin; ///< `PluginDetached`
 
-    std::uint64_t     rev = 0;                  ///< `Result`
-    utilxx_base::Json json;                     ///< `Result`（`null` = 没有内容）
-    utilxx_base::Json data;                     ///< `Result`
-    std::string       error;                    ///< `Result`（非空 = 失败）
+    std::uint64_t     rev = 0; ///< `Result`
+    utilxx_base::Json json;    ///< `Result`（`null` = 没有内容）
+    utilxx_base::Json data;    ///< `Result`
+    std::string       error;   ///< `Result`（非空 = 失败）
 
     static ContentChange registered(ContentRegistration registration);
 
     static ContentChange unregistered(std::string slot, std::string itemId);
 
     static ContentChange result(
-        std::string              slot,
-        std::string              itemId,
-        std::uint64_t            rev,
-        utilxx_base::Json        json,
-        utilxx_base::Json        data = utilxx_base::Json()
+        std::string       slot,
+        std::string       itemId,
+        std::uint64_t     rev,
+        utilxx_base::Json json,
+        utilxx_base::Json data = utilxx_base::Json()
     );
 
     static ContentChange failure(std::string slot, std::string itemId, std::string error);
@@ -178,10 +179,8 @@ public:
     virtual ~ContentVariableReader() = default;
 
     /// 取一个 id 的当前值；取不到返回空（请求的 `context` 里这个键为 `null`）
-    virtual std::optional<utilxx_base::Json> read(
-        std::string_view id,
-        const UiScope*   scope
-    ) const = 0;
+    virtual std::optional<utilxx_base::Json> read(std::string_view id, const UiScope* scope) const
+        = 0;
 
     /// 订阅一个 id 的变化（值变化后由主程序调 [ContentRuntime::notifyVariableChanged]）
     virtual void watch(std::string_view id) = 0;
@@ -215,9 +214,9 @@ public:
     /// - `scope`：这份界面的作用域（可空）
     /// - `missing`：取不到值的 id（追加进去即可）
     virtual std::optional<Document> render(
-        const utilxx_base::Json& json,
-        const utilxx_base::Json& values,
-        const UiScope*           scope,
+        const utilxx_base::Json&  json,
+        const utilxx_base::Json&  values,
+        const UiScope*            scope,
         std::vector<std::string>* missing
     ) = 0;
 };
@@ -305,14 +304,16 @@ public:
     };
 
     explicit ContentRuntime(Options options);
+
     /// 默认选项构造。
     /// 不写成 `Options options = {}` 默认实参：GCC 16 在类内求值嵌套结构体 Options
     /// 的默认成员初始化器会报 "required before the end of its enclosing class"。
-    ContentRuntime() : ContentRuntime(Options{}) {}
+    ContentRuntime() :
+        ContentRuntime(Options{}) {}
 
     ~ContentRuntime();
 
-    ContentRuntime(const ContentRuntime&) = delete;
+    ContentRuntime(const ContentRuntime&)            = delete;
     ContentRuntime& operator=(const ContentRuntime&) = delete;
 
     /// 设置取值与订阅（也可以在 `Options::variables` 里给）
@@ -324,10 +325,7 @@ public:
     // ---------- 查询 ----------
 
     /// 某条内容的注册（`itemId` 必须是全名）
-    const ContentRegistration* registrationOf(
-        std::string_view slot,
-        std::string_view itemId
-    ) const;
+    const ContentRegistration* registrationOf(std::string_view slot, std::string_view itemId) const;
 
     /// 一个位置上的全部注册（按 `order` 与注册顺序排好）
     ///
@@ -394,11 +392,7 @@ public:
     /// 改完通知这个位置重画（下次渲染按新值重算），生成要读作用域值（`scope:*`）的内容
     /// 按需再请求一次（只请这个句柄 `ids` 里的内容；输入值没变就不会重复请求）。
     /// 两段都没变时什么都不做，返回 true。
-    bool updateScope(
-        Handle                   handle,
-        const utilxx_base::Json& args,
-        const utilxx_base::Json& values
-    );
+    bool updateScope(Handle handle, const utilxx_base::Json& args, const utilxx_base::Json& values);
 
     // ---------- 值变化 ----------
 
@@ -412,9 +406,9 @@ public:
     ///
     /// 仍受注册的 `minIntervalMs` 限制：间隔未到时只记待发，等 [pump] 或下一次请求。
     void requestUpdate(
-        std::string_view              slot,
+        std::string_view                slot,
         const std::vector<std::string>& ids    = {},
-        std::string_view              plugin = {}
+        std::string_view                plugin = {}
     );
 
     /// 更新一条内容由主程序显式声明的“只重画”订阅 id（不触发重新生成）
@@ -462,11 +456,8 @@ public:
     /// 同 [render(entry, handle)]，但作用域由主程序给（客户端的 `scope:<客户端>.*`）；
     /// `scope` 可空（不读作用域）；`scopeKey` 是记忆化的作用域键（0 = 共用一份，
     /// 主程序自带完整作用域的场合用）。
-    std::shared_ptr<const Document> render(
-        const ContentEntry& entry,
-        const UiScope*      scope,
-        Handle              scopeKey = 0
-    );
+    std::shared_ptr<const Document>
+        render(const ContentEntry& entry, const UiScope* scope, Handle scopeKey = 0);
 
     /// 这条内容当前这套输入值（排障用）
     utilxx_base::Json valuesOf(const ContentEntry& entry, Handle scope);

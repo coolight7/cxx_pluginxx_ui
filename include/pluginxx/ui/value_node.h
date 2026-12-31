@@ -93,7 +93,7 @@ struct ValueEvalContext {
 /// 节点数目上限（单个值位置）
 inline constexpr int kMaxNodes = 32;
 
-/// 嵌套层数上限（也是局部通道互相引用的深度上限）
+/// 嵌套层数上限（也是作用域里的名字互相引用的深度上限）
 inline constexpr int kMaxDepth = 8;
 
 /// 一个每帧值：解析一次，之后每帧求值

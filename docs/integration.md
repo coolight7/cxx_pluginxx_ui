@@ -53,6 +53,10 @@ for (final ItemData block in renderable.blocks) {
 }
 ```
 
+模型字段都是 `final`（构造时赋值）：解析、适配返回的对象可以直接共享，宿主不要再改它们的字段。
+需要调整某个块（例如宿主往块里塞自己的子块）用 `copyWith(...)` 换一份新对象，没传的字段沿用原值；
+`clone()` 与 `copyWith()` 等价（`ClientItem` 例外：`clone()` 会连专属字段表一起复制一份）。
+
 ### 1.3 JS
 
 把 `js/pluginxx_ui_kit.js`（或客户端扩展 kit）**随插件目录分发**，让插件清单按顺序加载它：
@@ -139,12 +143,12 @@ for (const auto& w : report.warnings) { log(w); }
 
 ### 2.3.1 解析前先把值位置换成当前值
 
-插件给的是 JSON 描述，`{"var": …}` / 字符串插值 / `$bind` 要客户端在解析前换一次
-（写法与语法见 `docs/ui-schema.md` 的“值位置”与“属性表达式”）：
+插件给的是 JSON 描述，`{"var": …}` / 字符串插值 / 异步计算表达式 `$bind` 要客户端在解析前换一次
+（写法与语法见 `docs/ui-schema.md` 的“值位置”与“异步计算表达式”）：
 
 | 步骤 | C++ | Dart |
 |---|---|---|
-| 1. `$bind` 求值（属性表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
+| 1. `$bind` 求值（异步计算表达式） | 解析时记进 `AttrBind`，`resolveItem` 按 `BindEnv` 求值 | `applyBinds(raw, values, broadcasts: …)`：纯 JSON 变换 |
 | 2. `{"var": …}` 与 `{id}` 插值 | `applyValues(raw, context, table, report)` | `bindVariables(raw, values)` |
 | 两步合起来 | `applyValues` / `applyDocumentValues(raw, context, table, report)` | `applyValues` / `applyDocumentValues(raw, values, broadcasts: …)` |
 | 3. 解析 | `parseDocument` | `parseDocument` |
@@ -434,12 +438,18 @@ auto renderable = pluginxx::ui::adaptDocument(doc, myCaps(), &adaptReport);
 #include <pluginxx/ui/kit.h>      // 基础 kit（生成的组件组合）
 
 using namespace pluginxx::ui;
-std::vector<Item> items;
+std::vector<ItemPtr> items;
 items.push_back(build::title("系统"));
 items.push_back(kit::progressRow({{"label", "CPU"}, {"value", 42}, {"total", 100}}, env));
 items.push_back(build::button("刷新", Action::dispatch("refresh")));
 ```
 
+- 模型按 kind 拆成子类：公共字段在 `Item`（`item.h`），每个 kind 自己的字段在它的子类里
+  （`gen/model.g.h`，成员名 = JSON 字段名）；`build::` 与 kit 都返回 `ItemPtr`
+  （`std::unique_ptr<Item>`），`Document::blocks` 与列表项的 `custom` 是 `std::vector<ItemPtr>`。
+  子类用 `as<TextItem>(item)` 取（免费函数，不靠 RTTI）；按名字读写字段用生成的字段表
+  （`fieldText` / `fieldString` / `fieldBool` …）。
+- `Item` 不再是值类型：不能建 `std::vector<Item>`，也不要把子类对象拷贝进基类（会丢掉 kind 自己的字段）。
 - 构建器（`pluginxx::ui::build`）：`title` / `text` / `button` / `card` / `row` / `column` / `kv` /
   `progress` / `table` / `tree` / `control` …（见 `docs/kit.md` 与头文件）；
 - 客户端扩展 kit：`<client>::ui::kit`（命名空间由客户端自己定），提供本客户端常用组合与更贴合的默认留白；扩展 kit 是**自包含**的

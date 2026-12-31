@@ -1,6 +1,7 @@
 // 内容运行时：注册、激活、订阅计数、串行请求、版本、记忆化与嵌套检查
 #include "pluginxx/ui/runtime.h"
 
+#include "pluginxx/ui/gen/model.g.h"
 #include "test_framework.h"
 
 #include <utilxx_base/json.h>
@@ -636,7 +637,7 @@ PLUGINXX_UI_TEST(默认管线按文档广播表求值) {
     PLUGINXX_UI_CHECK(doc != nullptr, "应能渲染成文档");
     PLUGINXX_UI_CHECK_EQ(doc->blocks.size(), size_t{1}, "文档应有一个块");
     PLUGINXX_UI_CHECK_EQ(
-        doc->blocks[0].text.fallback,
+        pluginxx::ui::fieldText(*doc->blocks[0], "text")->fallback,
         std::string{"dark"},
         "短名按文档的 broadcasts 表换成广播 id 再取值"
     );
@@ -648,7 +649,7 @@ PLUGINXX_UI_TEST(默认管线按文档广播表求值) {
     const auto updated = f.runtime.render(entry, handle);
     PLUGINXX_UI_CHECK(updated != doc, "值变了应得到新的文档对象");
     PLUGINXX_UI_CHECK_EQ(
-        updated->blocks[0].text.fallback,
+        pluginxx::ui::fieldText(*updated->blocks[0], "text")->fallback,
         std::string{"light"},
         "新文档读到新值"
     );

@@ -119,7 +119,7 @@ void main() {
         values: <String, Object?>{'demo.song.name': '夜曲'},
       );
       expect(doc, isNotNull);
-      expect(doc!.blocks.single.text.fallback, '夜曲');
+      expect((doc!.blocks.single as TextItem).text.fallback, '夜曲');
     });
 
     test('空块树没有解析告警', () {

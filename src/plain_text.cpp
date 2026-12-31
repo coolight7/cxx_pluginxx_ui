@@ -6,6 +6,7 @@
 
 #include "pluginxx/ui/client.h"
 #include "pluginxx/ui/display_width.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/parse.h"
 
 #include <algorithm>
@@ -201,13 +202,13 @@ std::string alignTo(const std::string& text, const int targetWidth, const std::s
 bool itemText(const Item& item, const Ctx& ctx, std::string& out);
 
 /// 子块文本（`separator` 为空表示逐行拼接）
-std::string childrenText(const std::vector<Item>& children, const Ctx& ctx,
+std::string childrenText(const std::vector<ItemPtr>& children, const Ctx& ctx,
                          const char* separator = nullptr) {
     std::string out;
     bool        first = true;
-    for (const Item& child : children) {
+    for (const ItemPtr& child : children) {
         std::string text;
-        if (!itemText(child, ctx, text)) {
+        if (!itemText(*child, ctx, text)) {
             continue;
         }
         if (separator == nullptr) {
@@ -243,8 +244,8 @@ std::string listItemLine(const ListItem& listItem, const Ctx& ctx) {
 }
 
 /// 控件当前值的文本形态
-std::string controlValueText(const Item& item, const Ctx& ctx) {
-    const std::string raw = item.valueJson;
+std::string controlValueText(const ControlItem& item, const Ctx& ctx) {
+    const std::string& raw = item.value;
     if (item.control == "checkbox" || item.control == "switch") {
         return raw == "true" ? "true" : "false";
     }
@@ -266,7 +267,7 @@ std::string controlValueText(const Item& item, const Ctx& ctx) {
 }
 
 /// 客户端专属块 → 文本：按定义里的配方取，库不认字段含义
-bool clientBlockText(const Item& item, const ClientBlockMeta& meta, const Ctx& ctx,
+bool clientBlockText(const ClientItem& item, const ClientBlockMeta& meta, const Ctx& ctx,
                      std::string& out) {
     switch (meta.plainText) {
         case ClientPlainTextKind::None:
@@ -318,39 +319,45 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
     };
 
     // 客户端专属块：按定义里的纯文本配方取（库不认字段含义）
-    if (const ClientBlockMeta* meta = clientDefinition().metaOf(item.kind); meta != nullptr) {
-        return clientBlockText(item, *meta, ctx, out);
+    if (const auto* clientItem = as<ClientItem>(item)) {
+        if (const ClientBlockMeta* meta = clientDefinition().metaOf(clientItem->kindText);
+            meta != nullptr) {
+            return clientBlockText(*clientItem, *meta, ctx, out);
+        }
     }
 
-    if (item.kind == "ListViewBase" || item.kind == "ListView") {
-        if (item.items.empty()) {
-            out = text(item.emptyText);
+    if (item.kind == BlockKind::ListViewBase || item.kind == BlockKind::ListView) {
+        const std::vector<ListItem>* listItems = itemListItems(item);
+        if (listItems == nullptr || listItems->empty()) {
+            const TextValue* emptyText = fieldText(item, "emptyText");
+            out = emptyText != nullptr ? text(*emptyText) : std::string();
             return !out.empty();
         }
         out.clear();
-        for (std::size_t i = 0; i < item.items.size(); ++i) {
+        for (std::size_t i = 0; i < listItems->size(); ++i) {
             if (i > 0) {
                 out.push_back('\n');
             }
-            out.append(listItemLine(item.items[i], ctx));
+            out.append(listItemLine((*listItems)[i], ctx));
         }
         return true;
     }
-    if (item.kind == "UISlot") {
+    if (const auto* slot = as<UISlotItem>(item)) {
         // 纯文本降级：看不到别的插槽里的内容，只能画 fallback（没写就不占位）
-        if (item.slotFallback.empty()) {
+        if (slot->slotFallback.empty()) {
             return false;
         }
-        return itemText(item.slotFallback.front(), ctx, out);
+        return itemText(*slot->slotFallback.front(), ctx, out);
     }
-    if (item.kind == "Text") {
-        const std::string value = text(item.text);
+    if (const auto* textItem = as<TextItem>(item)) {
+        const std::string value = text(textItem->text);
         if (value.empty()) {
             return false;
         }
         std::vector<std::string> lines = wrapLines(value, ctx.width);
-        if (item.maxLines > 0 && lines.size() > static_cast<std::size_t>(item.maxLines)) {
-            lines.resize(static_cast<std::size_t>(item.maxLines));
+        if (textItem->maxLines > 0 &&
+            lines.size() > static_cast<std::size_t>(textItem->maxLines)) {
+            lines.resize(static_cast<std::size_t>(textItem->maxLines));
         }
         std::string joined;
         for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -362,91 +369,92 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = joined;
         return true;
     }
-    if (item.kind == "Divider") {
+    if (item.kind == BlockKind::Divider) {
         out = repeat('-', ctx.width > 0 ? ctx.width : kFallbackDividerWidth);
         return true;
     }
-    if (item.kind == "Gap") {
+    if (item.kind == BlockKind::Gap) {
         out.clear();
         return true;
     }
-    if (item.kind == "Button") {
+    if (const auto* button = as<ButtonItem>(item)) {
         // 没写 label 的纯图标按钮：纯文本里用 glyph 兜底
-        const std::string label = text(item.label);
-        const std::string value = !label.empty() ? label : item.glyph;
+        const std::string label = text(button->label);
+        const std::string value = !label.empty() ? label : button->glyph;
         if (value.empty()) {
             return false;
         }
         out = "[" + value + "]";
         return true;
     }
-    if (item.kind == "Block") {
-        std::string head = text(item.title);
-        const std::string body = childrenText(item.children, ctx);
+    if (const auto* block = as<BlockItem>(item)) {
+        const std::string head = text(block->title);
+        const std::string body = childrenText(block->children, ctx);
         if (head.empty() && body.empty()) {
             return false;
         }
         out = head.empty() ? body : (body.empty() ? head : head + "\n" + indentLines(body, "  "));
         return true;
     }
-    if (item.kind == "Row") {
+    if (item.kind == BlockKind::Row) {
         out = childrenText(item.children, ctx, " | ");
         return !out.empty();
     }
-    if (item.kind == "Column" || item.kind == "SizedBox" || item.kind == "Align" ||
-        item.kind == "Expanded") {
+    if (item.kind == BlockKind::Column || item.kind == BlockKind::SizedBox ||
+        item.kind == BlockKind::Align || item.kind == BlockKind::Expanded) {
         out = childrenText(item.children, ctx);
         return !out.empty();
     }
-    if (item.kind == "GestureDetector" || item.kind == "GestureListener" ||
-        item.kind == "MouseRegion") {
+    if (item.kind == BlockKind::GestureDetector || item.kind == BlockKind::GestureListener ||
+        item.kind == BlockKind::MouseRegion) {
         // 手势 / 指针 / 鼠标容器：纯文本里没有交互，只看子块
         out = childrenText(item.children, ctx);
         return !out.empty();
     }
-    if (item.kind == "Padding") {
+    if (const auto* pad = as<PaddingItem>(item)) {
         // 留白按左留白折算成缩进列数（u → 列，取整）: 折行宽度扣掉缩进, 每行加前导空格。
         // 这样"缩进"这种只有渲染器才有的概念在文本降级里也有对应形态, 而不是被丢掉;
         // 其余三边的留白在行式文本里没有意义, 忽略。
         const double cell = ctx.cellWidth > 0.0 ? ctx.cellWidth : gen::kDefaultCellWidth;
-        const double left = item.hasPadding ? item.padding.left : 0.0;
+        const double left = pad->hasPadding ? pad->padding.left : 0.0;
         const int    indent =
             (cell > 0.0 && left > 0.0) ? static_cast<int>(std::lround(left / cell)) : 0;
         Ctx inner   = ctx;
         inner.width = ctx.availableWidth(indent);
-        out         = childrenText(item.children, inner);
+        out         = childrenText(pad->children, inner);
         if (indent > 0 && !out.empty()) {
-            const std::string pad = repeat(' ', indent);
-            out                   = indentLines(out, pad.c_str());
+            const std::string space = repeat(' ', indent);
+            out                     = indentLines(out, space.c_str());
         }
         return !out.empty();
     }
-    if (item.kind == "Spacer") {
+    if (item.kind == BlockKind::Spacer) {
         return false;
     }
-    if (item.kind == "Collapse") {
-        const std::string head = std::string(item.expanded ? "[-] " : "[+] ") + text(item.title);
-        if (!item.expanded) {
+    if (const auto* collapse = as<CollapseItem>(item)) {
+        const std::string head =
+            std::string(collapse->expanded ? "[-] " : "[+] ") + text(collapse->title);
+        if (!collapse->expanded) {
             out = head;
             return true;
         }
-        const std::string body = childrenText(item.children, ctx);
+        const std::string body = childrenText(collapse->children, ctx);
         out = body.empty() ? head : head + "\n" + indentLines(body, "  ");
         return true;
     }
-    if (item.kind == "ThemeScope") {
-        // 纯样式容器：纯文本只看子块（样式在文本里没有对应形态）
+    if (item.kind == BlockKind::ThemeScope || item.kind == BlockKind::ValueScope) {
+        // 纯样式 / 值作用域容器：纯文本只看子块（样式与名字在文本里没有对应形态）
         out = childrenText(item.children, ctx);
         return !out.empty();
     }
-    if (item.kind == "KV") {
+    if (const auto* kv = as<KVItem>(item)) {
         int keyWidth = 0;
-        for (const KeyValuePair& pair : item.pairs) {
+        for (const KeyValuePair& pair : kv->pairs) {
             keyWidth = std::max(keyWidth, displayWidth(text(pair.key)));
         }
         std::string body;
         bool        first = true;
-        for (const KeyValuePair& pair : item.pairs) {
+        for (const KeyValuePair& pair : kv->pairs) {
             const std::string key   = text(pair.key);
             const std::string value = text(pair.value);
             if (key.empty() && value.empty()) {
@@ -456,16 +464,16 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
                 body.push_back('\n');
             }
             body.append(padEnd(key, keyWidth));
-            body.append(item.sep);
+            body.append(kv->sep);
             body.append(value);
             first = false;
         }
         out = body;
         return !body.empty();
     }
-    if (item.kind == "Table") {
-        std::size_t columns = item.columns.size();
-        for (const std::vector<TableCell>& row : item.rows) {
+    if (const auto* table = as<TableItem>(item)) {
+        std::size_t columns = table->columns.size();
+        for (const std::vector<TableCell>& row : table->rows) {
             columns = std::max(columns, row.size());
         }
         if (columns == 0) {
@@ -473,13 +481,13 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         }
         std::vector<std::string> headers(columns);
         std::vector<std::string> aligns(columns, "start");
-        for (std::size_t c = 0; c < item.columns.size(); ++c) {
-            headers[c] = text(item.columns[c].title);
-            aligns[c]  = item.columns[c].align;
+        for (std::size_t c = 0; c < table->columns.size(); ++c) {
+            headers[c] = text(table->columns[c].title);
+            aligns[c]  = table->columns[c].align;
         }
         std::vector<std::vector<std::string>> cells;
-        cells.reserve(item.rows.size());
-        for (const std::vector<TableCell>& row : item.rows) {
+        cells.reserve(table->rows.size());
+        for (const std::vector<TableCell>& row : table->rows) {
             std::vector<std::string> line(columns);
             for (std::size_t c = 0; c < row.size(); ++c) {
                 line[c] = text(row[c].text);
@@ -503,7 +511,7 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         total += static_cast<int>(columns - 1) * 2;
 
         std::string body;
-        if (item.header) {
+        if (table->header) {
             for (std::size_t c = 0; c < columns; ++c) {
                 if (c > 0) {
                     body.append("  ");
@@ -527,18 +535,18 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = body;
         return !out.empty();
     }
-    if (item.kind == "Tree") {
+    if (const auto* tree = as<TreeItem>(item)) {
         std::string body;
         // 递归画树：连接线用 ASCII（`|- ` / "`- "），没有连接线时缩进两格
         const std::function<void(const std::vector<TreeNode>&, const std::string&, bool)> walk =
             [&](const std::vector<TreeNode>& nodes, const std::string& prefix, const bool root) {
                 for (std::size_t i = 0; i < nodes.size(); ++i) {
-                    const TreeNode& node   = nodes[i];
-                    const bool      last   = i + 1 == nodes.size();
+                    const TreeNode& node = nodes[i];
+                    const bool      last = i + 1 == nodes.size();
                     if (!body.empty()) {
                         body.push_back('\n');
                     }
-                    if (item.connector) {
+                    if (tree->connector) {
                         body.append(prefix);
                         body.append(last ? "`- " : "|- ");
                     } else {
@@ -547,43 +555,43 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
                     body.append(text(node.label));
                     if (!node.children.empty()) {
                         std::string childPrefix = prefix;
-                        if (item.connector) {
+                        if (tree->connector) {
                             childPrefix.append(last ? "   " : "|  ");
                         }
                         walk(node.children, childPrefix, false);
                     }
                 }
             };
-        walk(item.nodes, "", true);
+        walk(tree->nodes, "", true);
         out = body;
         return !out.empty();
     }
-    if (item.kind == "Progress") {
-        const double total = item.total > 0.0 ? item.total : 100.0;
+    if (const auto* progress = as<ProgressItem>(item)) {
+        const double total = progress->total > 0.0 ? progress->total : 100.0;
         int          filled =
-            static_cast<int>(std::round(kProgressBarCells * item.value / total + 0.0));
+            static_cast<int>(std::round(kProgressBarCells * progress->value / total + 0.0));
         filled = std::min(std::max(filled, 0), kProgressBarCells);
         std::string bar = "[" + repeat('#', filled) + repeat('-', kProgressBarCells - filled) + "]";
-        const std::string label = text(item.label);
-        if (item.showValue) {
+        const std::string label = text(progress->label);
+        if (progress->showValue) {
             bar.append(" ");
-            bar.append(detail::formatNumber(item.value));
-            bar.append(item.unit);
+            bar.append(detail::formatNumber(progress->value));
+            bar.append(progress->unit);
         }
         out = label.empty() ? bar : label + ": " + bar;
         return true;
     }
-    if (item.kind == "Badge") {
-        const std::string value = text(item.text);
+    if (const auto* badge = as<BadgeItem>(item)) {
+        const std::string value = text(badge->text);
         if (value.empty()) {
             return false;
         }
         out = "[" + value + "]";
         return true;
     }
-    if (item.kind == "Control") {
-        const std::string label = text(item.label);
-        const std::string value = controlValueText(item, ctx);
+    if (const auto* control = as<ControlItem>(item)) {
+        const std::string label = text(control->label);
+        const std::string value = controlValueText(*control, ctx);
         if (label.empty()) {
             out = value;
             return !out.empty();
@@ -591,74 +599,74 @@ bool itemText(const Item& item, const Ctx& ctx, std::string& out) {
         out = label + ": " + value;
         return true;
     }
-    if (item.kind == "Markdown") {
-        if (item.markdown.empty()) {
+    if (const auto* markdown = as<MarkdownItem>(item)) {
+        if (markdown->text.empty()) {
             return false;
         }
-        out = linesOf(item.markdown, ctx);
+        out = linesOf(markdown->text, ctx);
         return true;
     }
-    if (item.kind == "Icon") {
-        const std::string value = !item.glyph.empty() ? item.glyph
-                                : !item.icon.empty()  ? item.icon
-                                : text(item.alt);
+    if (const auto* icon = as<IconItem>(item)) {
+        const std::string value = !icon->glyph.empty() ? icon->glyph
+                                : !icon->name.empty()  ? icon->name
+                                : text(icon->alt);
         if (value.empty()) {
             return false;
         }
         out = value;
         return true;
     }
-    if (item.kind == "Stack") {
+    if (item.kind == BlockKind::Stack) {
         for (auto it = item.children.rbegin(); it != item.children.rend(); ++it) {
-            if (itemText(*it, ctx, out)) {
+            if (itemText(**it, ctx, out)) {
                 return true;
             }
         }
         return false;
     }
-    if (item.kind == "Image") {
-        const std::string alt = text(item.alt);
+    if (const auto* image = as<ImageItem>(item)) {
+        const std::string alt = text(image->alt);
         if (alt.empty()) {
             return false;
         }
         out = alt;
         return true;
     }
-    if (item.kind == "Sparkline") {
-        if (item.data.empty()) {
+    if (const auto* sparkline = as<SparklineItem>(item)) {
+        if (sparkline->data.empty()) {
             return false;
         }
         static const char* kBlocks[] = {"\u2581", "\u2582", "\u2583", "\u2584",
                                         "\u2585", "\u2586", "\u2587", "\u2588"};
         static const char* kBars[]   = {"\u258F", "\u258E", "\u258D", "\u258C",
                                         "\u258B", "\u258A", "\u2589", "\u2588"};
-        double minValue = item.data.front();
-        double maxValue = item.data.front();
-        if (item.hasMin) {
-            minValue = item.minValue;
+        double minValue = sparkline->data.front();
+        double maxValue = sparkline->data.front();
+        if (sparkline->hasMin) {
+            minValue = sparkline->min;
         } else {
-            for (const double v : item.data) {
+            for (const double v : sparkline->data) {
                 minValue = std::min(minValue, v);
             }
         }
-        if (item.hasMax) {
-            maxValue = item.maxValue;
+        if (sparkline->hasMax) {
+            maxValue = sparkline->max;
         } else {
-            for (const double v : item.data) {
+            for (const double v : sparkline->data) {
                 maxValue = std::max(maxValue, v);
             }
         }
         const double span = maxValue > minValue ? maxValue - minValue : 1.0;
         std::string  art;
-        for (const double v : item.data) {
+        for (const double v : sparkline->data) {
             const double ratio = (v - minValue) / span;
             int          level = static_cast<int>(ratio * 7.0 + 0.5);
             level              = std::min(std::max(level, 0), 7);
-            art.append(item.glyphStyle == "bar" ? kBars[level] : kBlocks[level]);
+            art.append(sparkline->glyphStyle == "bar" ? kBars[level] : kBlocks[level]);
         }
-        if (item.showLast) {
+        if (sparkline->showLast) {
             art.append(" ");
-            art.append(detail::formatNumber(item.data.back()));
+            art.append(detail::formatNumber(sparkline->data.back()));
         }
         out = art;
         return true;
@@ -697,15 +705,15 @@ std::string plainTextItem(const Item& item, const int width, const TextLookup& l
     return out;
 }
 
-std::string plainText(const std::vector<Item>& items, const int width, const TextLookup& lookup) {
+std::string plainText(const std::vector<ItemPtr>& items, const int width, const TextLookup& lookup) {
     Ctx ctx;
     ctx.width  = width;
     ctx.lookup = lookup ? &lookup : nullptr;
     std::string out;
     bool        first = true;
-    for (const Item& item : items) {
+    for (const ItemPtr& item : items) {
         std::string text;
-        if (!itemText(item, ctx, text)) {
+        if (!itemText(*item, ctx, text)) {
             continue;
         }
         if (!first) {
@@ -739,9 +747,9 @@ std::string plainTextDocument(const Document& doc, const int width, const TextLo
     if (!subtitle.empty()) {
         append(subtitle);
     }
-    for (const Item& item : doc.blocks) {
+    for (const ItemPtr& item : doc.blocks) {
         std::string text;
-        if (!itemText(item, ctx, text)) {
+        if (!itemText(*item, ctx, text)) {
             continue;
         }
         // 注意：空文本也要占一行（Gap 就是"一个空行"），不能按 empty 跳过

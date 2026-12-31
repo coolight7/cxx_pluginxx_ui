@@ -588,7 +588,7 @@ Value ValueProgram::eval(const Json& node, const std::string& path,
         const std::string scope = std::string(textOf(node, "scope"));
         const bool        convert = hasChild(node, "convert") && node["convert"].is_boolean() &&
                              node["convert"].get<bool>();
-        // 局部通道（`scope: local`）还没有实现：只有全局来源
+        // 值作用域（`scope: local`）还没有实现：只有全局来源
         if (scope != "local" && ctx.sources != nullptr) {
             if (const auto value = ctx.sources->resolveValue(name, convert)) {
                 return *value;

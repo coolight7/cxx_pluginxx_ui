@@ -1,6 +1,8 @@
 /// 每帧值运行时的实现：节点缓存、时间推进、写回字段
 #include "pluginxx/ui/frame_runtime.h"
 
+#include "pluginxx/ui/gen/model.g.h"
+
 #include <utilxx_base/json.h>
 
 #include <utility>
@@ -38,11 +40,15 @@ SizeValue sizeOf(const Value& value) {
 /// 这里不认识的属性直接忽略，渲染层本来也不用。
 void writeAttr(Item& item, const std::string_view attr, const Value& value) {
     if (attr == "text") {
-        item.text = TextValue::of(value.asText());
+        if (TextValue* text = fieldText(item, "text")) {
+            *text = TextValue::of(value.asText());
+        }
         return;
     }
     if (attr == "color") {
-        item.color = value.asText();
+        if (std::string* color = fieldString(item, "color")) {
+            *color = value.asText();
+        }
         return;
     }
     if (attr == "visible") {
@@ -50,45 +56,59 @@ void writeAttr(Item& item, const std::string_view attr, const Value& value) {
         return;
     }
     if (attr == "value") {
-        item.value = value.numberValue();
+        if (double* number = fieldFloat(item, "value")) {
+            *number = value.numberValue();
+        }
         return;
     }
     if (attr == "opacity") {
-        item.opacity = value.numberValue();
+        if (double* number = fieldFloat(item, "opacity")) {
+            *number = value.numberValue();
+        }
         return;
     }
     if (attr == "blur") {
-        item.blur = value.numberValue();
+        if (double* number = fieldFloat(item, "blur")) {
+            *number = value.numberValue();
+        }
         return;
     }
-    if (attr == "width") {
-        item.width = sizeOf(value);
-        return;
-    }
-    if (attr == "height") {
-        item.height = sizeOf(value);
-        return;
-    }
-    if (attr == "size") {
-        item.size = sizeOf(value);
+    if (attr == "width" || attr == "height" || attr == "size") {
+        if (SizeValue* size = fieldSize(item, attr)) {
+            *size = sizeOf(value);
+        }
         return;
     }
     if (attr == "gap") {
-        item.gap    = sizeOf(value);
-        item.hasGap = true;
+        if (SizeValue* gap = fieldSize(item, "gap")) {
+            *gap = sizeOf(value);
+        }
+        if (item.kind == BlockKind::Row) {
+            as<RowItem>(item)->hasGap = true;
+        } else if (item.kind == BlockKind::Column) {
+            as<ColumnItem>(item)->hasGap = true;
+        }
     }
 }
 
 /// 收集一棵块树里的全部块（含子块、列表头尾、工具条、列表项的自定义内容）
-void collectItems(std::vector<Item>& items, std::vector<Item*>& out) {
-    for (Item& item : items) {
-        out.push_back(&item);
-        collectItems(item.children, out);
-        collectItems(item.headerBlocks, out);
-        collectItems(item.footerBlocks, out);
-        collectItems(item.toolbar, out);
-        for (auto& listItem : item.items) {
-            collectItems(listItem.custom, out);
+void collectItems(std::vector<ItemPtr>& items, std::vector<Item*>& out) {
+    for (const ItemPtr& item : items) {
+        out.push_back(item.get());
+        collectItems(item->children, out);
+        if (std::vector<ItemPtr>* header = itemHeader(*item)) {
+            collectItems(*header, out);
+        }
+        if (std::vector<ItemPtr>* footer = itemFooter(*item)) {
+            collectItems(*footer, out);
+        }
+        if (std::vector<ItemPtr>* toolbar = itemToolbar(*item)) {
+            collectItems(*toolbar, out);
+        }
+        if (std::vector<ListItem>* listItems = itemListItems(*item)) {
+            for (ListItem& listItem : *listItems) {
+                collectItems(listItem.custom, out);
+            }
         }
     }
 }
@@ -151,7 +171,7 @@ void FrameValueRuntime::prune(const std::int64_t nowMs) {
     }
 }
 
-bool FrameValueRuntime::applyFrame(std::vector<Item>& items, const std::int64_t nowMs) {
+bool FrameValueRuntime::applyFrame(std::vector<ItemPtr>& items, const std::int64_t nowMs) {
     std::vector<Item*> blocks;
     collectItems(items, blocks);
     bool animated = false;
@@ -167,7 +187,9 @@ bool FrameValueRuntime::applyFrame(std::vector<Item>& items, const std::int64_t 
                 // 节点无效: 文本位置清成空串，其它位置保持字段原值。不清掉原文的话
                 // `TextValue::rawJson` 会把节点原文当文本画出来（见 entryOf 里的提示）
                 if (node.attr == "text") {
-                    item->text = TextValue{};
+                    if (TextValue* text = fieldText(*item, "text")) {
+                        *text = TextValue{};
+                    }
                 }
                 continue;
             }

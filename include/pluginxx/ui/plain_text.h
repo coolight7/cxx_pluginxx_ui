@@ -50,9 +50,9 @@ using TextLookup = std::function<std::string(std::string_view)>;
 /// - `width` > 0 时按显示列宽折行（<= 0 不折行）
 /// - `lookup` 用来解析 TextValue 的 `key`（为空时用 `fallback`，再取不到用 key 原文）
 PLUGINXX_UI_API std::string plainText(
-    const std::vector<Item>& items,
-    int                      width  = 0,
-    const TextLookup&        lookup = {}
+    const std::vector<ItemPtr>& items,
+    int                         width  = 0,
+    const TextLookup&           lookup = {}
 );
 
 /// 单个组件 → 纯文本（多行时带换行）

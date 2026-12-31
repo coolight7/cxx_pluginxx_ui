@@ -51,7 +51,7 @@ void main() {
   tearDown(clearClientDefinition);
 
   test('解析：字段按表进通用容器，类型对得上', () {
-    final ItemData item = parseBlock(<String, Object?>{
+    final ClientItem item = parseBlock(<String, Object?>{
       'kind': 'demo.Panel',
       'title': '面板',
       'wide': true,
@@ -64,7 +64,7 @@ void main() {
       'items': <Object?>[
         <String, Object?>{'id': 'a', 'title': '第一项'},
       ],
-    });
+    }) as ClientItem;
     expect(item.known, isTrue);
     expect(item.kind, 'demo.Panel');
     expect(item.clientText('title').fallback, '面板');
@@ -72,7 +72,7 @@ void main() {
     // 追加的枚举取值也算合法取值
     expect(item.clientString('color'), 'role');
     expect(item.clientEdges('padding')?.left, 8);
-    expect(item.clientBlocks('body').single.text.fallback, '内容');
+    expect((item.clientBlocks('body').single as TextItem).text.fallback, '内容');
     expect(item.clientListItems('items').single.title.fallback, '第一项');
   });
 
@@ -95,19 +95,19 @@ void main() {
   });
 
   test('适配：能力段支持时保留，容器里的子块照样递归降级', () {
-    final ItemData item = parseBlock(<String, Object?>{
+    final ClientItem item = parseBlock(<String, Object?>{
       'kind': 'demo.Panel',
       'body': <Object?>[
         // Sparkline 不在能力段里 → 按规则降成文本
         <String, Object?>{'kind': 'Sparkline', 'data': <num>[1, 2, 3]},
       ],
-    });
+    }) as ClientItem;
     final List<ItemData> adapted = adaptBlocks(
       <ItemData>[item],
       PluginCapabilities(blocks: <String>['Text', 'demo.Panel']),
     );
     expect(adapted.single.kind, 'demo.Panel');
-    expect(adapted.single.clientBlocks('body').single.kind, 'Text');
+    expect((adapted.single as ClientItem).clientBlocks('body').single.kind, 'Text');
   });
 
   test('适配：不支持时按定义里的规则降级，flattenFrom 指定展开哪个字段', () {
@@ -125,7 +125,7 @@ void main() {
       PluginCapabilities(blocks: <String>['Text']),
     );
     expect(adapted.single.kind, 'Text');
-    expect(adapted.single.text.fallback, '横屏');
+    expect((adapted.single as TextItem).text.fallback, '横屏');
   });
 
   test('外来块：别的客户端的块整块忽略，不走 fallback', () {
@@ -159,7 +159,7 @@ void main() {
       <ItemData>[item],
       PluginCapabilities(blocks: <String>['Text']),
     );
-    expect(adapted.single.text.fallback, '新版本才有的块');
+    expect((adapted.single as TextItem).text.fallback, '新版本才有的块');
   });
 
   test('纯文本：按定义里的配方取（blocks 配方读指定字段）', () {
@@ -175,13 +175,22 @@ void main() {
 
   test('追加的语义色：基础组件的 color 字段也认', () {
     // 基础表里没有 role，它来自 demo 定义里的追加取值
-    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '角色色', 'color': 'role'}).color,
+    expect(
+        (parseBlock(<String, Object?>{'kind': 'Text', 'text': '角色色', 'color': 'role'})
+                as TextItem)
+            .color,
         'role');
     // 写法大小写按定义里的归一
-    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '大写', 'color': 'ROLE'}).color,
+    expect(
+        (parseBlock(<String, Object?>{'kind': 'Text', 'text': '大写', 'color': 'ROLE'})
+                as TextItem)
+            .color,
         'role');
     // 没追加的取值还是退回默认（Text 的默认色是 normal）
-    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': '未知', 'color': 'nope'}).color,
+    expect(
+        (parseBlock(<String, Object?>{'kind': 'Text', 'text': '未知', 'color': 'nope'})
+                as TextItem)
+            .color,
         'normal');
   });
 

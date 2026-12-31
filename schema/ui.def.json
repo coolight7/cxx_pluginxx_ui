@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "uiApiVersion": 6,
+  "uiApiVersion": 7,
   "defaults": {
     "gap": 12,
     "cell": {
@@ -173,6 +173,7 @@
     "Collapse": "flatten",
     "Spinner": "skip",
     "ThemeScope": "flatten",
+    "ValueScope": "flatten",
     "GestureDetector": "flatten",
     "GestureListener": "flatten",
     "MouseRegion": "flatten",
@@ -666,6 +667,44 @@
         "child": {
           "kind": "Text",
           "text": "带样式的子块"
+        }
+      }
+    },
+    {
+      "kind": "ValueScope",
+      "level": "optional",
+      "doc": "值作用域：在子树里声明一组具名值。块 id 是可写值的保存键（有可写条目时必填，由客户端保留）；values 每项 { id, value, final? }：id 是作用域里的名字，value 是字面量或同步计算表达式，final 缺省 false 是可写值（第一次出现时用 value 当初值，之后由客户端的写入动作修改），final 为 true 是只读值（用当前上下文求值，不能写、不存状态）。子树里的同步计算表达式用 source 读这些名字。客户端不实现时展开 child",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "values",
+          "type": "json"
+        },
+        {
+          "name": "child",
+          "type": "item"
+        }
+      ],
+      "sample": {
+        "kind": "ValueScope",
+        "id": "panel",
+        "values": [
+          {
+            "id": "count",
+            "value": 0
+          },
+          {
+            "id": "title",
+            "value": "值作用域",
+            "final": true
+          }
+        ],
+        "child": {
+          "kind": "Text",
+          "text": "值作用域"
         }
       }
     },

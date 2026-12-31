@@ -45,7 +45,7 @@ public:
     ///
     /// - `nowMs`：单调递增的毫秒数（客户端自己的时钟）；
     /// - 返回是否至少有一个每帧节点被求值（调用方据此决定要不要继续按帧重画）。
-    bool applyFrame(std::vector<Item>& items, std::int64_t nowMs);
+    bool applyFrame(std::vector<ItemPtr>& items, std::int64_t nowMs);
 
     /// 丢掉全部缓存（退出或需要让全部动画从头开始时调用）
     void reset();

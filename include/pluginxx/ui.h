@@ -4,6 +4,7 @@
 ///
 /// 一次包含全部公开头文件：
 /// - `item.h`         规范模型（组件项、尺寸、文本、动作）
+/// - `gen/model.g.h`  按 kind 拆分的组件子类与字段访问器
 /// - `capabilities.h` 客户端能力与上限
 /// - `parse.h`        JSON → 模型（校验 + 上限 + 提示）
 /// - `adapt.h`        模型 + 能力 → 客户端可渲染的模型（降级规则）
@@ -20,6 +21,7 @@
 #include "pluginxx/ui/gen/adapt_rules.g.h"
 #include "pluginxx/ui/gen/blocks.g.h"
 #include "pluginxx/ui/gen/kit.g.h"
+#include "pluginxx/ui/gen/model.g.h"
 #include "pluginxx/ui/item.h"
 #include "pluginxx/ui/kit_runtime.h"
 #include "pluginxx/ui/lint.h"

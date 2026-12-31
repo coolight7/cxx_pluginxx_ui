@@ -30,14 +30,14 @@ struct AdaptReport {
 };
 
 /// 适配一组块（展开型降级可能让一个块变成多个）
-PLUGINXX_UI_API std::vector<Item> adaptBlocks(
-    const std::vector<Item>& items,
-    const Capabilities&      caps,
-    AdaptReport*             report = nullptr
+PLUGINXX_UI_API std::vector<ItemPtr> adaptBlocks(
+    const std::vector<ItemPtr>& items,
+    const Capabilities&         caps,
+    AdaptReport*                report = nullptr
 );
 
 /// 适配单个块（返回 0..N 个块：flatten 规则会展开子节点，skip 规则返回空）
-PLUGINXX_UI_API std::vector<Item> adaptItem(
+PLUGINXX_UI_API std::vector<ItemPtr> adaptItem(
     const Item&         item,
     const Capabilities& caps,
     AdaptReport*        report = nullptr

@@ -1,9 +1,9 @@
-# 值表达式（每帧求值的值）
+# 同步计算表达式（值表达式，渲染时求值的值）
 
-> 与 `docs/ui-schema.md` 的「值位置」一节配合看：值位置接受字面量、变量绑定、字符串插值，
-> 以及**本文件描述的值表达式**（带 `kind` 的对象）。
+> 与 `docs/ui-schema.md` 的「值位置」一节配合看：值位置接受字面量、变量绑定、字符串插值、
+> 异步计算表达式（`{"$bind": …}`），以及**本文件描述的同步计算表达式**（值表达式：带 `kind` 的对象，`{"kind": …}`）。
 
-值表达式适合"每帧都可能变"的值：进度条跟着播放位置走、按钮随音量为 0/1、着色器参数跟着频谱。
+同步计算表达式适合"每帧可能变"或需要实时反映渲染期状态的值：进度条跟着播放位置走、按钮随音量为 0/1、着色器参数跟着频谱。
 它只负责**算出一个值**，不关心消费者是着色器参数、块尺寸还是文本。
 
 用法（Dart）：
@@ -51,18 +51,18 @@ class UiValueCtx {
   final bool spectrumAvailable; // 频谱数据是否可用
   final bool coverAvailable;    // 当前有没有封面
   final UiValueSourceResolver sources; // 具名来源的解析（客户端实现）
-  final UiValueScope? scope;            // 局部通道链（AnimatedBuilder.values）
+  final UiValueScope? scope;            // 值作用域链（`AnimatedBuilder.values` 通道、`ValueScope` 声明的名字）
 }
 ```
 
 客户端每帧构造一次；**不在逐帧区域里的值**用 `timeSec = dtSec = 0` 求值一次即可
 （只有跟状态走的取值会生效）。
 
-## 局部通道
+## 值作用域与通道
 
-客户端可以给绑定环境加一层“局部通道”：某个容器块在自己的子树上定义若干名字，子树里的 `source`
-先在这些名字里找（内层覆盖外层），找不到才去问客户端。容器块本身由客户端定义，下面用
-`<client>.AnimatedBuilder` 举例：
+客户端可以给绑定环境加一层值作用域（`UiValueScope`）：某个容器块在自己的子树上定义若干名字，子树里的 `source`
+先在这些名字里找（内层覆盖外层），找不到才去问客户端。容器块由客户端定义（`AnimatedBuilder` 的每帧通道与
+`ValueScope` 声明的值都是这种）；下面用 `<client>.AnimatedBuilder` 举例：
 
 ```jsonc
 {
@@ -75,7 +75,7 @@ class UiValueCtx {
 }
 ```
 
-`source` 的 `scope` 可以显式指定 `local`（只看局部通道）/ `auto`（默认：局部 → 变量 → 派生来源）。
+`source` 的 `scope` 可以显式指定 `local`（只看作用域里的名字）/ `auto`（默认：作用域 → 变量 → 派生来源）。
 
 ## 尺寸位置
 

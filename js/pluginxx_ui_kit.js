@@ -10,7 +10,7 @@
   var kit = ui.kit || (ui.kit = {});
   // 版本常量：由生成器从同一份定义写入（kit 定义 + ui.def.json）
   kit.kitVersion = 3;
-  kit.apiVersion = 6;
+  kit.apiVersion = 7;
   kit.defaultGap = 12;
   kit.cell = { width: 8, height: 20 };
 

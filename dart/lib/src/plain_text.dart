@@ -114,7 +114,7 @@ List<String> wrapLines(String text, int width) {
 String _linesOf(String text, _Ctx ctx) => wrapLines(text, ctx.width).join('\n');
 
 /// `Padding` 的左留白折算成缩进列数（u → 列，四舍五入；与 C++ 侧规则一致）
-int _indentColumns(ItemData item, _Ctx ctx) {
+int _indentColumns(PaddingItem item, _Ctx ctx) {
   final double cell = ctx.cellWidth > 0 ? ctx.cellWidth : kDefaultCellWidth;
   final double left = item.hasPadding ? item.padding.left : 0;
   if (cell <= 0 || left <= 0) {
@@ -156,34 +156,36 @@ String? _itemText(ItemData item, _Ctx ctx) {
   String text(TextValue value) => ctx.text(value);
 
   // 客户端专属块：按定义里的纯文本配方取（库不认字段含义）
-  final ClientBlockMeta? clientMeta = installedClientDefinition?.metaOf(item.kind);
-  if (null != clientMeta) {
-    return _clientBlockText(item, clientMeta, ctx);
+  if (item is ClientItem) {
+    final ClientBlockMeta? clientMeta = installedClientDefinition?.metaOf(item.kind);
+    if (null != clientMeta) {
+      return _clientBlockText(item, clientMeta, ctx);
+    }
   }
 
-  switch (item.kind) {
-    case 'Text':
-      final String value = text(item.text);
+  switch (item) {
+    case TextItem t:
+      final String value = text(t.text);
       if (value.isEmpty) {
         return null;
       }
       List<String> lines = wrapLines(value, ctx.width);
-      if (item.maxLines > 0 && lines.length > item.maxLines) {
-        lines = lines.sublist(0, item.maxLines);
+      if (t.maxLines > 0 && lines.length > t.maxLines) {
+        lines = lines.sublist(0, t.maxLines);
       }
       return lines.join('\n');
-    case 'Divider':
+    case DividerItem _:
       return _repeat('-', ctx.width > 0 ? ctx.width : _fallbackDividerWidth);
-    case 'Gap':
+    case GapItem _:
       return '';
-    case 'Button':
+    case ButtonItem b:
       // 没写 label 的纯图标按钮：纯文本里用 glyph 兜底
-      final String label = text(item.label);
-      final String value = label.isNotEmpty ? label : item.glyph;
+      final String label = text(b.label);
+      final String value = label.isNotEmpty ? label : b.glyph;
       return value.isEmpty ? null : '[$value]';
-    case 'Block':
-      final String head = text(item.title);
-      final String body = _childrenText(item.children, ctx);
+    case BlockItem b:
+      final String head = text(b.title);
+      final String body = _childrenText(b.children, ctx);
       if (head.isEmpty && body.isEmpty) {
         return null;
       }
@@ -191,115 +193,133 @@ String? _itemText(ItemData item, _Ctx ctx) {
         return body;
       }
       return body.isEmpty ? head : '$head\n${_indentLines(body, '  ')}';
-    case 'Row':
-      final String row = _childrenText(item.children, ctx, separator: ' | ');
+    case RowItem r:
+      final String row = _childrenText(r.children, ctx, separator: ' | ');
       return row.isEmpty ? null : row;
-    case 'Column':
-    case 'SizedBox':
-    case 'Align':
-    case 'Expanded':
-      final String column = _childrenText(item.children, ctx);
+    case ColumnItem c:
+      final String column = _childrenText(c.children, ctx);
       return column.isEmpty ? null : column;
-    case 'Padding':
+    case SizedBoxItem s:
+      final String body = _childrenText(s.children, ctx);
+      return body.isEmpty ? null : body;
+    case AlignItem a:
+      final String body = _childrenText(a.children, ctx);
+      return body.isEmpty ? null : body;
+    case ExpandedItem e:
+      final String body = _childrenText(e.children, ctx);
+      return body.isEmpty ? null : body;
+    case PaddingItem p:
       // 留白按左留白折算成缩进列数（u → 列，四舍五入）：折行宽度扣掉缩进，每行加前导空格。
       // 与 C++ 侧规则一致（见 src/plain_text.cpp 的 Padding 分支）。
-      final int indent = _indentColumns(item, ctx);
+      final int indent = _indentColumns(p, ctx);
       final String body =
-          _childrenText(item.children, ctx.withWidth(ctx.availableWidth(indent)));
+          _childrenText(p.children, ctx.withWidth(ctx.availableWidth(indent)));
       if (body.isEmpty) {
         return null;
       }
       return indent > 0 ? _indentLines(body, _repeat(' ', indent)) : body;
-    case 'Spacer':
+    case SpacerItem _:
       return null;
-    case 'Collapse':
-      final String head = '${item.expanded ? '[-] ' : '[+] '}${text(item.title)}';
-      if (!item.expanded) {
+    case CollapseItem c:
+      final String head = '${c.expanded ? '[-] ' : '[+] '}${text(c.title)}';
+      if (!c.expanded) {
         return head;
       }
-      final String body = _childrenText(item.children, ctx);
+      final String body = _childrenText(c.children, ctx);
       return body.isEmpty ? head : '$head\n${_indentLines(body, '  ')}';
-    case 'ThemeScope':
+    case ThemeScopeItem t:
       // 纯样式容器：纯文本只看子块（样式在文本里没有对应形态）
-      final String body = _childrenText(item.children, ctx);
+      final String body = _childrenText(t.children, ctx);
       return body.isEmpty ? null : body;
-    case 'GestureDetector':
-    case 'GestureListener':
-    case 'MouseRegion':
-      // 手势 / 指针 / 鼠标容器：纯文本里没有交互，只看子块
-      final String body = _childrenText(item.children, ctx);
+    case ValueScopeItem v:
+      // 值作用域：纯文本只看子块（名字与值在文本里没有对应形态）
+      final String body = _childrenText(v.children, ctx);
       return body.isEmpty ? null : body;
-    case 'KV':
+    case GestureDetectorItem g:
+      final String body = _childrenText(g.children, ctx);
+      return body.isEmpty ? null : body;
+    case GestureListenerItem g:
+      final String body = _childrenText(g.children, ctx);
+      return body.isEmpty ? null : body;
+    case MouseRegionItem m:
+      final String body = _childrenText(m.children, ctx);
+      return body.isEmpty ? null : body;
+    case KVItem k:
       int keyWidth = 0;
-      for (final KeyValuePair pair in item.pairs) {
+      for (final KeyValuePair pair in k.pairs) {
         final int width = displayWidth(text(pair.key));
         if (width > keyWidth) {
           keyWidth = width;
         }
       }
       final List<String> lines = <String>[];
-      for (final KeyValuePair pair in item.pairs) {
+      for (final KeyValuePair pair in k.pairs) {
         final String key = text(pair.key);
         final String value = text(pair.value);
         if (key.isEmpty && value.isEmpty) {
           continue;
         }
-        lines.add('${_padEnd(key, keyWidth)}${item.sep}$value');
+        lines.add('${_padEnd(key, keyWidth)}${k.sep}$value');
       }
       return lines.isEmpty ? null : lines.join('\n');
-    case 'Table':
-      return _tableText(item, ctx);
-    case 'Tree':
-      return _treeText(item, ctx);
-    case 'Progress':
-      final double total = item.total > 0 ? item.total : 100;
-      int filled = (_progressBarCells * item.value.number / total + 0.5).floor();
+    case TableItem t:
+      return _tableText(t, ctx);
+    case TreeItem t:
+      return _treeText(t, ctx);
+    case ProgressItem p:
+      final double total = p.total > 0 ? p.total : 100;
+      int filled = (_progressBarCells * p.value.number / total + 0.5).floor();
       filled = filled < 0 ? 0 : (filled > _progressBarCells ? _progressBarCells : filled);
       String bar =
           '[${_repeat('#', filled)}${_repeat('-', _progressBarCells - filled)}]';
-      final String label = text(item.label);
-      if (item.showValue) {
-        bar = '$bar ${formatNumber(item.value.number)}${item.unit}';
+      final String label = text(p.label);
+      if (p.showValue) {
+        bar = '$bar ${formatNumber(p.value.number)}${p.unit}';
       }
       return label.isEmpty ? bar : '$label: $bar';
-    case 'Badge':
-      final String value = text(item.text);
+    case BadgeItem b:
+      final String value = text(b.text);
       return value.isEmpty ? null : '[$value]';
-    case 'Control':
-      final String label = text(item.label);
-      final String value = _controlValueText(item, ctx);
+    case ControlItem c:
+      final String label = text(c.label);
+      final String value = _controlValueText(c, ctx);
       if (label.isEmpty) {
         return value.isEmpty ? null : value;
       }
       return '$label: $value';
-    case 'Markdown':
-      return item.markdown.isEmpty ? null : _linesOf(item.markdown, ctx);
-    case 'Icon':
-      final String value = item.glyph.isNotEmpty
-          ? item.glyph
-          : (item.icon.isNotEmpty ? item.icon : text(item.alt));
+    case MarkdownItem m:
+      return m.text.isEmpty ? null : _linesOf(m.text, ctx);
+    case IconItem i:
+      final String value = i.glyph.isNotEmpty
+          ? i.glyph
+          : (i.name.isNotEmpty ? i.name : text(i.alt));
       return value.isEmpty ? null : value;
-    case 'Stack':
-      for (int i = item.children.length - 1; i >= 0; i--) {
-        final String? rendered = _itemText(item.children[i], ctx);
+    case StackItem s:
+      for (int index = s.children.length - 1; index >= 0; index--) {
+        final String? rendered = _itemText(s.children[index], ctx);
         if (null != rendered) {
           return rendered;
         }
       }
       return null;
-    case 'Image':
-      final String alt = text(item.alt);
+    case ImageItem i:
+      final String alt = text(i.alt);
       return alt.isEmpty ? null : alt;
-    case 'Sparkline':
-      return _sparklineText(item);
-    case 'ListViewBase':
-    case 'ListView':
-      return _listText(item, ctx);
-    case 'UISlot':
+    case SparklineItem s:
+      return _sparklineText(s);
+    case ListViewBaseItem l:
+      return _listText(l.items, l.emptyText, ctx);
+    case ListViewItem l:
+      return _listText(l.items, l.emptyText, ctx);
+    case UISlotItem s:
       // 纯文本降级：看不到别的槽位里的内容，只能画 fallback（没写就不占位）
-      final ItemData? slotFallback = item.slotFallback;
+      final ItemData? slotFallback = s.slotFallback;
       return null == slotFallback ? null : _itemText(slotFallback, ctx);
-    default:
+    case SpinnerItem _:
+      // 加载动画在文本里没有形态：只用 fallback
+      return item.fallback.isEmpty ? null : item.fallback;
+    case ClientItem _:
+    case UnknownItem _:
       return item.fallback.isEmpty ? null : item.fallback;
   }
 }
@@ -315,8 +335,8 @@ String _childrenText(List<ItemData> children, _Ctx ctx, {String? separator}) {
   return parts.join(separator ?? '\n');
 }
 
-String _controlValueText(ItemData item, _Ctx ctx) {
-  final Object? raw = item.controlValue;
+String _controlValueText(ControlItem item, _Ctx ctx) {
+  final Object? raw = item.value;
   if (item.control == 'checkbox' || item.control == 'switch') {
     return raw == true ? 'true' : 'false';
   }
@@ -354,11 +374,8 @@ String _listItemLine(ListItem listItem, _Ctx ctx) {
   return line;
 }
 
-/// 列表块 → 纯文本：每项一行（[listItemLine]）
-///
-/// 空列表输出 `emptyText`（没给就没有内容）；与 C++ 侧逐字节一致。
 /// 客户端专属块 → 文本：按定义里的配方取，库不认字段含义
-String? _clientBlockText(ItemData item, ClientBlockMeta meta, _Ctx ctx) {
+String? _clientBlockText(ClientItem item, ClientBlockMeta meta, _Ctx ctx) {
   switch (meta.plainText) {
     case ClientPlainTextKind.none:
       return null;
@@ -380,19 +397,22 @@ String? _clientBlockText(ItemData item, ClientBlockMeta meta, _Ctx ctx) {
   }
 }
 
-String? _listText(ItemData item, _Ctx ctx) {
-  if (item.items.isEmpty) {
-    final String empty = ctx.text(item.emptyText);
+/// 列表块 → 纯文本：每项一行（[listItemLine]）
+///
+/// 空列表输出 `emptyText`（没给就没有内容）；与 C++ 侧逐字节一致。
+String? _listText(List<ListItem> items, TextValue emptyText, _Ctx ctx) {
+  if (items.isEmpty) {
+    final String empty = ctx.text(emptyText);
     return empty.isEmpty ? null : empty;
   }
   final List<String> lines = <String>[];
-  for (final ListItem listItem in item.items) {
+  for (final ListItem listItem in items) {
     lines.add(_listItemLine(listItem, ctx));
   }
   return lines.join('\n');
 }
 
-String? _tableText(ItemData item, _Ctx ctx) {
+String? _tableText(TableItem item, _Ctx ctx) {
   int columns = item.columns.length;
   for (final List<TableCell> row in item.rows) {
     if (row.length > columns) {
@@ -458,7 +478,7 @@ String? _tableText(ItemData item, _Ctx ctx) {
   return lines.join('\n');
 }
 
-String? _treeText(ItemData item, _Ctx ctx) {
+String? _treeText(TreeItem item, _Ctx ctx) {
   final List<String> lines = <String>[];
   void walk(List<TreeNode> nodes, String prefix, bool root) {
     for (int i = 0; i < nodes.length; i++) {
@@ -479,7 +499,7 @@ String? _treeText(ItemData item, _Ctx ctx) {
   return lines.isEmpty ? null : lines.join('\n');
 }
 
-String? _sparklineText(ItemData item) {
+String? _sparklineText(SparklineItem item) {
   if (item.data.isEmpty) {
     return null;
   }
@@ -492,7 +512,7 @@ String? _sparklineText(ItemData item) {
   double minValue = item.data.first;
   double maxValue = item.data.first;
   if (item.hasMin) {
-    minValue = item.minValue;
+    minValue = item.min;
   } else {
     for (final double v in item.data) {
       if (v < minValue) {
@@ -501,7 +521,7 @@ String? _sparklineText(ItemData item) {
     }
   }
   if (item.hasMax) {
-    maxValue = item.maxValue;
+    maxValue = item.max;
   } else {
     for (final double v in item.data) {
       if (v > maxValue) {

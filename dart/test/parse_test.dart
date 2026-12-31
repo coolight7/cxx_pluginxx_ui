@@ -33,48 +33,66 @@ void main() {
   });
 
   test('组件名忽略大小写', () {
-    final ItemData item = parseBlock(<String, Object?>{'kind': 'TEXT', 'text': '大小写'});
+    final TextItem item = parseBlock(<String, Object?>{'kind': 'TEXT', 'text': '大小写'}) as TextItem;
     expect(item.kind, 'Text');
     expect(item.text.fallback, '大小写');
   });
 
+  test('按 kind 拆分的模型：每个块建自己的子类', () {
+    expect(parseBlock(<String, Object?>{'kind': 'Text', 'text': 'x'}), isA<TextItem>());
+    final ListViewItem list = parseBlock(<String, Object?>{'kind': 'ListView'}) as ListViewItem;
+    expect(list.isListKind, isTrue);
+    expect(list.kind, 'ListView');
+    expect(parseBlock(<String, Object?>{'kind': 'Row'}).kind, 'Row');
+    // 未识别与客户端块各有自己的子类，kind 跟着名字走
+    final UnknownItem unknown = parseBlock(<String, Object?>{'kind': 'Whatever'}) as UnknownItem;
+    expect(unknown.kind, 'Whatever');
+    expect(unknown.known, isFalse);
+    final ItemData notMap = parseBlock('not-a-map');
+    expect(notMap, isA<UnknownItem>());
+    expect(notMap.kind, 'Text');
+    final ClientItem client = parseBlock(<String, Object?>{'kind': 'demo.Shader'}) as ClientItem;
+    expect(client.kind, 'demo.Shader');
+    expect(client.known, isTrue);
+  });
+
   test('未知组件保留兜底文本', () {
-    final ItemData item =
-        parseBlock(<String, Object?>{'kind': 'Whatever', 'fallback': '兜底'});
+    final UnknownItem item = parseBlock(<String, Object?>{'kind': 'Whatever', 'fallback': '兜底'}) as UnknownItem;
     expect(item.known, isFalse);
     expect(item.fallback, '兜底');
   });
 
   test('负尺寸按 0 处理并记提示', () {
     final ParseReport report = ParseReport();
-    final ItemData item = parseBlock(
+    final SizedBoxItem item = parseBlock(
       <String, Object?>{'kind': 'SizedBox', 'width': -10},
       report: report,
-    );
+    ) as SizedBoxItem;
     expect(item.width.isValue, isTrue);
     expect(item.width.value, 0);
     expect(report.warnings, isNotEmpty);
   });
 
   test('尺寸的三种形态', () {
-    expect(parseBlock(<String, Object?>{'kind': 'Gap', 'size': 12}).size.value, 12);
-    expect(parseBlock(<String, Object?>{'kind': 'Gap', 'size': 'auto'}).size.isAuto, isTrue);
-    final ItemData percent =
-        parseBlock(<String, Object?>{'kind': 'Gap', 'size': <String, Object?>{'percent': 40}});
+    final GapItem sized = parseBlock(<String, Object?>{'kind': 'Gap', 'size': 12}) as GapItem;
+    expect(sized.size.value, 12);
+    final GapItem auto = parseBlock(<String, Object?>{'kind': 'Gap', 'size': 'auto'}) as GapItem;
+    expect(auto.size.isAuto, isTrue);
+    final GapItem percent = parseBlock(<String, Object?>{'kind': 'Gap', 'size': <String, Object?>{'percent': 40}}) as GapItem;
     expect(percent.size.isPercent, isTrue);
     expect(percent.size.value, 40);
-    expect(parseBlock(<String, Object?>{'kind': 'Gap'}).size.isAuto, isTrue);
+    expect((parseBlock(<String, Object?>{'kind': 'Gap'}) as GapItem).size.isAuto, isTrue);
   });
 
   test('文本取值支持键与命名占位', () {
-    final ItemData item = parseBlock(<String, Object?>{
+    final TextItem item = parseBlock(<String, Object?>{
       'kind': 'Text',
       'text': <String, Object?>{
         'key': 'demo.total',
         'fallback': '共 {n} 项',
         'args': <String, Object?>{'n': 3},
       },
-    });
+    }) as TextItem;
     expect(item.text.key, 'demo.total');
     expect(item.text.resolve(), '共 3 项');
     expect(item.text.resolve(lookup: (String key) => 'total {n}'), 'total 3');
@@ -188,15 +206,15 @@ void main() {
 
   test('尺寸字段接受值表达式（带 kind 的对象原样保留）', () {
     // 字面量：数值 / auto / percent 都不变
-    expect(parseBlock(<String, Object?>{'kind': 'Gap', 'size': 12}).size.isValue, isTrue);
+    expect((parseBlock(<String, Object?>{'kind': 'Gap', 'size': 12}) as GapItem).size.isValue, isTrue);
     expect(
-      parseBlock(<String, Object?>{'kind': 'Gap', 'size': 'auto'}).size.isAuto,
+      (parseBlock(<String, Object?>{'kind': 'Gap', 'size': 'auto'}) as GapItem).size.isAuto,
       isTrue,
     );
-    final ItemData percent = parseBlock(<String, Object?>{
+    final SizedBoxItem percent = parseBlock(<String, Object?>{
       'kind': 'SizedBox',
       'height': <String, Object?>{'percent': 40},
-    });
+    }) as SizedBoxItem;
     expect(percent.height.isPercent, isTrue);
     expect(percent.height.value, 40);
 
@@ -207,11 +225,11 @@ void main() {
       'from': 40,
       'to': 72,
     };
-    final ItemData item = parseBlock(<String, Object?>{
+    final SizedBoxItem item = parseBlock(<String, Object?>{
       'kind': 'SizedBox',
       'width': <String, Object?>{'kind': 'const', 'value': 120},
       'height': node,
-    });
+    }) as SizedBoxItem;
     expect(item.width.isExpr, isTrue);
     expect((item.width.expr! as Map)['kind'], 'const');
     expect(item.height.isExpr, isTrue);
@@ -221,38 +239,38 @@ void main() {
 
   test('文本字段写值表达式 + 公共字段 visible / action', () {
     // 文本字段：值表达式原样保留，求值交给客户端
-    final ItemData text = parseBlock(<String, Object?>{
+    final TextItem text = parseBlock(<String, Object?>{
       'kind': 'Text',
       'text': <String, Object?>{
         'kind': 'format',
         'value': <String, Object?>{'kind': 'const', 'value': 42},
         'text': '进度 {0}%',
       },
-    });
+    }) as TextItem;
     expect(text.text.isExpr, isTrue);
     expect(dumpItem(text)['text'], text.text.expr);
 
     // 公共字段：每个块都能写 visible（字面量或值表达式）；action 也收进公共字段
-    final ItemData visible = parseBlock(<String, Object?>{
+    final GapItem visible = parseBlock(<String, Object?>{
       'kind': 'Gap',
       'size': 12,
       'visible': false,
       'action': 'openSettings',
-    });
+    }) as GapItem;
     expect(visible.visible.flag, isFalse);
     expect(visible.action?.isNotEmpty, isTrue);
     expect(dumpItem(visible)['visible'], false, reason: 'visible 往返不丢');
     expect(dumpItem(visible)['action'], 'openSettings', reason: 'action 是公共字段（块里不再逐个声明）');
 
-    final ItemData dynamicVisible = parseBlock(<String, Object?>{
+    final TextItem dynamicVisible = parseBlock(<String, Object?>{
       'kind': 'Text',
       'text': '条件块',
       'visible': <String, Object?>{'kind': 'const', 'value': 1},
-    });
+    }) as TextItem;
     expect(dynamicVisible.visible.isExpr, isTrue);
   });
   test('列表块（ListViewBase / ListView）解析与往返', () {
-    final ItemData base = parseBlock(<String, Object?>{
+    final ListViewBaseItem base = parseBlock(<String, Object?>{
       'kind': 'ListViewBase',
       'id': 'subs',
       'layout': 'grid',
@@ -270,7 +288,7 @@ void main() {
         },
         <String, Object?>{'title': '我的收藏', 'color': 'hint'},
       ],
-    });
+    }) as ListViewBaseItem;
     expect(base.kind, 'ListViewBase');
     expect(base.layout, 'grid');
     expect(base.variant, 'plain');
@@ -285,10 +303,10 @@ void main() {
     expect(base.items.first.action?.name, 'openPlaylist');
     expect(base.items[1].color, 'hint');
     // 默认值：没写 layout / variant / 工具条字段
-    final ItemData plain = parseBlock(<String, Object?>{
+    final ListViewItem plain = parseBlock(<String, Object?>{
       'kind': 'ListView',
       'items': <Object?>[],
-    });
+    }) as ListViewItem;
     expect(plain.layout, 'auto');
     expect(plain.variant, 'card');
     expect(plain.enableCheck, isTrue);
@@ -296,7 +314,7 @@ void main() {
     expect(plain.showCount, isFalse);
     expect(plain.editAction, isNull);
 
-    final ItemData full = parseBlock(<String, Object?>{
+    final ListViewItem full = parseBlock(<String, Object?>{
       'kind': 'ListView',
       'items': <Object?>[],
       'toolbar': <Object?>[
@@ -312,7 +330,7 @@ void main() {
       'saveAction': 'saveOrder',
       'removeTipTitle': '确认删除',
       'showCount': true,
-    });
+    }) as ListViewItem;
     expect(full.toolbar.length, 1);
     expect(full.menu.first.title.fallback, '全部刷新');
     expect(full.menu.first.icon, 'resource/svg/refresh.svg');
@@ -328,16 +346,16 @@ void main() {
     expect(jsonEncode(secondDump), jsonEncode(dumped));
     // 列表项的非对象元素只记提示，不使整份描述失效
     final ParseReport report = ParseReport();
-    final ItemData mixed = parseBlock(<String, Object?>{
+    final ListViewBaseItem mixed = parseBlock(<String, Object?>{
       'kind': 'ListViewBase',
       'items': <Object?>['乱写的', 3],
-    }, report: report);
+    }, report: report) as ListViewBaseItem;
     expect(mixed.items, isEmpty);
     expect(report.warnings, isNotEmpty);
   });
 
   test('列表项的 data：附加数据原样携带（库不解释内容），往返稳定', () {
-    final ItemData view = parseBlock(<String, Object?>{
+    final ListViewBaseItem view = parseBlock(<String, Object?>{
       'kind': 'ListViewBase',
       'items': <Object?>[
         <String, Object?>{
@@ -354,7 +372,7 @@ void main() {
         // 没有 data 的条目：附加数据是 null，按普通项处理
         <String, Object?>{'title': '说明.txt', 'path': '/Music/说明.txt'},
       ],
-    });
+    }) as ListViewBaseItem;
     // 库不解析里面的键，客户端自己取（比如按 `data.song` 画歌曲行）
     final Map<String, Object?> data =
         view.items.first.data! as Map<String, Object?>;
@@ -367,39 +385,39 @@ void main() {
 
   test('按钮的样式类型与选中态是两个字段', () {
     // 不写 variant 就是 normal，highlight 默认否
-    final ItemData plain = parseBlock(<String, Object?>{
+    final ButtonItem plain = parseBlock(<String, Object?>{
       'kind': 'Button',
       'label': '保存',
-    });
+    }) as ButtonItem;
     expect(plain.variant, 'normal');
     expect(plain.highlight, isFalse);
 
-    final ItemData simple = parseBlock(<String, Object?>{
+    final ButtonItem simple = parseBlock(<String, Object?>{
       'kind': 'Button',
       'label': '收藏',
       'variant': 'simple',
       'highlight': true,
-    });
+    }) as ButtonItem;
     expect(simple.variant, 'simple');
     expect(simple.highlight, isTrue);
 
     // 旧配色名不再认识，回落默认样式（不做兼容、不留别名）
     expect(
-      parseBlock(<String, Object?>{
+      (parseBlock(<String, Object?>{
         'kind': 'Button',
         'label': '旧写法',
         'variant': 'ghost',
-      }).variant,
+      }) as ButtonItem).variant,
       'normal',
     );
   });
 
   test('按钮的高度 size：数值 / 比例都认，缺省是 auto', () {
     // 不写 size = auto（客户端用默认按钮大小）
-    final ItemData plain = parseBlock(<String, Object?>{
+    final ButtonItem plain = parseBlock(<String, Object?>{
       'kind': 'Button',
       'label': '默认',
-    });
+    }) as ButtonItem;
     expect(plain.size.isAuto, isTrue);
     expect(
       dumpItem(plain).containsKey('size'),
@@ -407,20 +425,20 @@ void main() {
       reason: 'auto 不写回 JSON',
     );
 
-    final ItemData sized = parseBlock(<String, Object?>{
+    final ButtonItem sized = parseBlock(<String, Object?>{
       'kind': 'Button',
       'label': '播放暂停',
       'size': 256,
-    });
+    }) as ButtonItem;
     expect(sized.size.isValue, isTrue);
     expect(sized.size.value, 256);
     expect(dumpItem(sized)['size'], 256, reason: '数值往返保持原样');
 
-    final ItemData percent = parseBlock(<String, Object?>{
+    final ButtonItem percent = parseBlock(<String, Object?>{
       'kind': 'Button',
       'label': '一半',
       'size': <String, Object?>{'percent': 50},
-    });
+    }) as ButtonItem;
     expect(percent.size.isPercent, isTrue);
     expect(percent.size.value, 50);
     expect(dumpItem(percent)['size'], <String, Object?>{'percent': 50});
@@ -428,47 +446,47 @@ void main() {
 
   test('控件形态包含 password', () {
     expect(kControlKinds.contains('password'), isTrue);
-    final ItemData item = parseBlock(<String, Object?>{
+    final ControlItem item = parseBlock(<String, Object?>{
       'kind': 'Control',
       'control': 'PASSWORD',
       'id': 'token',
       'value': 'abc',
-    });
+    }) as ControlItem;
     expect(item.control, 'password');
-    expect(item.controlValue, 'abc');
+    expect(item.value, 'abc');
   });
 
   test('Progress.value 接受值表达式', () {    final Map<String, Object?> node = <String, Object?>{
       'kind': 'source',
       'name': 'plugin.demo.progress',
     };
-    final ItemData item = parseBlock(<String, Object?>{
+    final ProgressItem item = parseBlock(<String, Object?>{
       'kind': 'Progress',
       'value': node,
       'total': 100,
-    });
+    }) as ProgressItem;
     expect(item.value.isExpr, isTrue, reason: '值表达式原样保留');
     expect(item.value.raw, node);
     expect(item.value.number, 0, reason: '表达式没有字面量数值，客户端求值后才有效');
     expect(dumpItem(item)['value'], node);
 
     // 数字写法不受影响
-    final ItemData plain = parseBlock(<String, Object?>{
+    final ProgressItem plain = parseBlock(<String, Object?>{
       'kind': 'Progress',
       'value': 72,
-    });
+    }) as ProgressItem;
     expect(plain.value.isExpr, isFalse);
     expect(plain.value.number, 72);
   });
 
   test('Spinner 与 Collapse.loading 解析与往返', () {
     // Spinner：在不在转、转速、颜色
-    final ItemData spinner = parseBlock(<String, Object?>{
+    final SpinnerItem spinner = parseBlock(<String, Object?>{
       'kind': 'Spinner',
       'active': false,
       'intervalMs': 120,
       'color': 'hint',
-    });
+    }) as SpinnerItem;
     expect(spinner.active, isFalse);
     expect(spinner.intervalMs, 120);
     expect(spinner.color, 'hint');
@@ -477,19 +495,20 @@ void main() {
     expect(dumped['intervalMs'], 120);
     expect(dumped['color'], 'hint');
 
-    // 缺省：在转、用客户端默认帧间隔
-    final ItemData plain = parseBlock(<String, Object?>{'kind': 'Spinner'});
+    // 缺省：在转、用客户端默认帧间隔、颜色取 schema 默认的 hint
+    final SpinnerItem plain = parseBlock(<String, Object?>{'kind': 'Spinner'}) as SpinnerItem;
     expect(plain.active, isTrue);
     expect(plain.intervalMs, 0);
+    expect(plain.color, 'hint');
 
     // Collapse.loading：真才回写
-    final ItemData collapse = parseBlock(<String, Object?>{
+    final CollapseItem collapse = parseBlock(<String, Object?>{
       'kind': 'Collapse',
       'id': 'detail',
       'title': '详细信息',
       'loading': true,
       'child': <String, Object?>{'kind': 'Text', 'text': '内容'},
-    });
+    }) as CollapseItem;
     expect(collapse.loading, isTrue);
     expect(dumpItem(collapse)['loading'], isTrue);
     expect(
@@ -500,7 +519,7 @@ void main() {
   });
 
   test('手势与鼠标块：回调动作解析与往返', () {
-    final ItemData detector = parseBlock(<String, Object?>{
+    final GestureDetectorItem detector = parseBlock(<String, Object?>{
       'kind': 'GestureDetector',
       'behavior': 'translucent',
       'onTap': 'open',
@@ -514,7 +533,7 @@ void main() {
         'route': 'ext://demo/detail',
       },
       'child': <String, Object?>{'kind': 'Text', 'text': '点我'},
-    });
+    }) as GestureDetectorItem;
     expect(detector.kind, 'GestureDetector');
     expect(detector.behavior, 'translucent');
     expect(detector.onTap?.name, 'open', reason: '字符串短写等于 call');
@@ -531,46 +550,48 @@ void main() {
     final Map<String, Object?> dumped = dumpItem(detector);
     expect(dumped['behavior'], 'translucent');
     expect(dumped.containsKey('onTapDown'), isFalse, reason: '空动作不写');
-    final ItemData again = parseBlock(dumped);
+    final GestureDetectorItem again = parseBlock(dumped) as GestureDetectorItem;
     expect(again.behavior, detector.behavior);
     expect(again.onTap?.name, detector.onTap?.name);
     expect(again.onLongPress?.args, detector.onLongPress?.args);
     expect(again.onSecondaryTap?.route, detector.onSecondaryTap?.route);
     expect(again.children.length, 1);
 
-    final ItemData listener = parseBlock(<String, Object?>{
+    final GestureListenerItem listener = parseBlock(<String, Object?>{
       'kind': 'GestureListener',
       'onPointerDown': 'down',
       'onPointerSignal': 'wheel',
       'child': <String, Object?>{'kind': 'Text', 'text': '拖'},
-    });
+    }) as GestureListenerItem;
     expect(listener.behavior, 'opaque', reason: '命中行为缺省 opaque');
     expect(listener.onPointerDown?.name, 'down');
     expect(listener.onPointerSignal?.name, 'wheel');
     expect(listener.onPointerMove, isNull);
     expect(dumpItem(parseBlock(dumpItem(listener))), dumpItem(listener));
 
-    final ItemData region = parseBlock(<String, Object?>{
+    final MouseRegionItem region = parseBlock(<String, Object?>{
       'kind': 'MouseRegion',
       'cursor': 'CLICK',
       'opaque': false,
       'onHover': 'hover',
       'child': <String, Object?>{'kind': 'Text', 'text': '悬停'},
-    });
+    }) as MouseRegionItem;
     expect(region.cursor, 'click', reason: '枚举取值归一化（忽略大小写）');
     expect(region.opaque, isFalse);
     expect(region.onHover?.name, 'hover');
     expect(dumpItem(region)['cursor'], 'click');
     expect(dumpItem(region)['opaque'], isFalse);
     expect(
-      parseBlock(<String, Object?>{'kind': 'MouseRegion', 'cursor': 'no-such-cursor'}).cursor,
+      (parseBlock(<String, Object?>{'kind': 'MouseRegion', 'cursor': 'no-such-cursor'})
+              as MouseRegionItem)
+          .cursor,
       'defer',
       reason: '未知光标取 defer',
     );
   });
 
   test('手势块：拖动、缩放、中键与压感解析与往返', () {
-    final ItemData detector = parseBlock(<String, Object?>{
+    final GestureDetectorItem detector = parseBlock(<String, Object?>{
       'kind': 'GestureDetector',
       'onTapMove': 'move',
       'onTertiaryTapUp': 'middle',
@@ -586,7 +607,7 @@ void main() {
       'onScaleUpdate': 'zoom',
       'onForcePressPeak': 'peak',
       'child': <String, Object?>{'kind': 'Text', 'text': '拖我'},
-    });
+    }) as GestureDetectorItem;
     expect(detector.onTapMove?.name, 'move');
     expect(detector.onTertiaryTapUp?.name, 'middle');
     expect(detector.onSecondaryLongPress?.name, 'rightMenu');
@@ -606,7 +627,7 @@ void main() {
 
     final Map<String, Object?> dumped = dumpItem(detector);
     expect(dumped.containsKey('onScaleStart'), isFalse, reason: '空动作不写');
-    final ItemData again = parseBlock(dumped);
+    final GestureDetectorItem again = parseBlock(dumped) as GestureDetectorItem;
     expect(again.onTertiaryTapUp?.name, detector.onTertiaryTapUp?.name);
     expect(again.onSecondaryLongPress?.name, detector.onSecondaryLongPress?.name);
     expect(again.onPanUpdate?.name, detector.onPanUpdate?.name);
@@ -619,13 +640,13 @@ void main() {
     final Map<String, Object?> data = <String, Object?>{
       'text': <String, Object?>{'main': '#ff202124'},
     };
-    final ItemData item = parseBlock(<String, Object?>{
+    final ThemeScopeItem item = parseBlock(<String, Object?>{
       'kind': 'ThemeScope',
       'data': data,
       'child': <String, Object?>{'kind': 'Text', 'text': '带样式的子块'},
-    });
+    }) as ThemeScopeItem;
     expect(item.kind, 'ThemeScope');
-    expect(item.themeData, data, reason: '库不解释 data，原样携带');
+    expect(item.data, data, reason: '库不解释 data，原样携带');
     expect(item.children.length, 1);
     expect(item.children.first.kind, 'Text');
     final Map<String, Object?> dumped = dumpItem(item);
@@ -634,22 +655,50 @@ void main() {
     expect(dumped.containsKey('children'), isFalse, reason: '单块容器写 child');
   });
 
+  test('ValueScope：values 原样往返，child 只有一块', () {
+    final List<Object?> values = <Object?>[
+      <String, Object?>{'id': 'count', 'value': 0},
+      <String, Object?>{'id': 'title', 'value': '值作用域', 'final': true},
+    ];
+    final ValueScopeItem item = parseBlock(<String, Object?>{
+      'kind': 'ValueScope',
+      'id': 'panel',
+      'values': values,
+      'child': <String, Object?>{'kind': 'Text', 'text': '值作用域'},
+    }) as ValueScopeItem;
+    expect(item.kind, 'ValueScope');
+    expect(item.id, 'panel');
+    expect(item.values, values, reason: '库不解释 values，原样携带');
+    expect(item.children.length, 1);
+    expect(item.children.first.kind, 'Text');
+    final Map<String, Object?> dumped = dumpItem(item);
+    expect(dumped['id'], 'panel');
+    expect(dumped['values'], values);
+    expect((dumped['child']! as Map)['kind'], 'Text');
+    expect(dumped.containsKey('children'), isFalse, reason: '单块容器写 child');
+    expect(
+      dumpItem(parseBlock(dumped)),
+      dumped,
+      reason: '往返稳定',
+    );
+  });
+
   test('Button：label 可选，glyph 与 color 都能往返', () {
     // 纯图标按钮：不写 label
-    final ItemData icon = parseBlock(<String, Object?>{
+    final ButtonItem icon = parseBlock(<String, Object?>{
       'kind': 'Button',
       'variant': 'simple',
       'icon': 'play',
       'size': 128,
-    });
+    }) as ButtonItem;
     expect(icon.label.isEmpty, isTrue);
     expect(icon.color, isEmpty, reason: '不写 color 就是不指定，按主题取色');
 
-    final ItemData glyph = parseBlock(<String, Object?>{
+    final ButtonItem glyph = parseBlock(<String, Object?>{
       'kind': 'Button',
       'glyph': '▶',
       'color': 'accent',
-    });
+    }) as ButtonItem;
     expect(glyph.glyph, '▶');
     expect(glyph.color, 'accent');
     final Map<String, Object?> dumped = dumpItem(glyph);
@@ -658,11 +707,11 @@ void main() {
 
     // 语义色忽略大小写；未知取值退回“不指定”
     expect(
-      parseBlock(<String, Object?>{'kind': 'Button', 'color': 'ACCENT'}).color,
+      (parseBlock(<String, Object?>{'kind': 'Button', 'color': 'ACCENT'}) as ButtonItem).color,
       'accent',
     );
     expect(
-      parseBlock(<String, Object?>{'kind': 'Button', 'color': '#ff0000'}).color,
+      (parseBlock(<String, Object?>{'kind': 'Button', 'color': '#ff0000'}) as ButtonItem).color,
       isEmpty,
       reason: 'color 只接受语义名，不是色值',
     );

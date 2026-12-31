@@ -328,7 +328,7 @@ class UiDef {
   static String commonFieldNote(String name) {
     switch (name) {
       case 'visible':
-        return '是否渲染（字面量布尔或值表达式；求值为假时不画这一块）';
+        return '是否渲染（字面量布尔或同步计算表达式；求值为假时不画这一块）';
       case 'action':
         return '整块可点（写法见「动作」一节）';
       default:
@@ -913,6 +913,9 @@ class Generator {
       files['docs/ui-schema.md'] = _schemaDoc();
       files['docs/kit.md'] = _kitDoc(baseKit, baseKit.components, '基础 kit');
       files['fixtures/schema_samples.json'] = _samplesFixture();
+      files['include/pluginxx/ui/gen/kinds.g.h'] = _kindsH();
+      files['include/pluginxx/ui/gen/model.g.h'] = _modelH();
+      files['dart/lib/src/gen/model.g.dart'] = _modelDart();
     }
 
     if (check) {
@@ -1562,7 +1565,7 @@ class Generator {
         ..writeln('/// 参数：${_paramDoc(c)}')
         ..writeln(asObject
             ? 'inline utilxx_base::Json $cname('
-            : 'inline pluginxx::ui::Item $cname(')
+            : 'inline pluginxx::ui::ItemPtr $cname(')
         ..writeln('    const pluginxx::ui::Json& params = pluginxx::ui::Json::object(),')
         ..writeln('    const pluginxx::ui::Capabilities* env = nullptr')
         ..writeln(') {')
@@ -1690,6 +1693,1208 @@ class Generator {
 
   // ---------- 文档与 fixture ----------
 
+  // ---------- 按 kind 拆分的模型（C++ / Dart） ----------
+
+  /// 字段的「有没有给」标记（对应旧扁平模型的 hasGap / hasPadding / …）
+  static const Map<String, String> _hasFlagFields = <String, String>{
+    'Row.gap': 'hasGap',
+    'Column.gap': 'hasGap',
+    'Block.padding': 'hasPadding',
+    'Block.margin': 'hasMargin',
+    'Padding.padding': 'hasPadding',
+    'ListViewBase.padding': 'hasPadding',
+    'ListView.padding': 'hasPadding',
+    'Control.min': 'hasMin',
+    'Control.max': 'hasMax',
+    'Control.step': 'hasStep',
+    'Sparkline.min': 'hasMin',
+    'Sparkline.max': 'hasMax',
+  };
+
+  /// 一个块的字段声明（不含公共字段 visible / action）
+  List<Map<String, Object?>> _blockFields(String kind) =>
+      _list(ui.blockByName[kind]!['fields'] ?? <Object?>[], '$kind.fields')
+          .map((Object? v) => _map(v, '$kind.field'))
+          .toList();
+
+  /// 字段是不是基类成员（基类已有 id / children，子类与字段表都不再重复）
+  bool _isBaseField(String name) => name == 'id' || name == 'child' || name == 'children';
+
+  /// 成员名：与 JSON 字段名一致；只有 UISlot 的回退块（字段名 fallback）改名，
+  /// 避开基类那段 fallback 文本（Item::fallback / ItemData.fallback）
+  String _modelMemberOf(String kind, String name) =>
+      (kind == 'UISlot' && name == 'fallback') ? 'slotFallback' : name;
+
+  /// C++ 字段存储类型
+  String _cppStorageOf(String kind, String name, String type) {
+    // 这两个字段按 kind 取不同形态：Progress.value 存数字（节点原文进 valueNodes），
+    // Control.value 存原始 JSON 文本（初始值原样回写）
+    if (kind == 'Progress' && name == 'value') {
+      return 'double';
+    }
+    if (kind == 'Control' && name == 'value') {
+      return 'std::string';
+    }
+    if (type == 'value') {
+      return 'double';
+    }
+    if (type.startsWith('enum:')) {
+      return 'std::string';
+    }
+    switch (type) {
+      case 'text':
+        return 'TextValue';
+      case 'string':
+      case 'color':
+      case 'json':
+        return 'std::string';
+      case 'bool':
+        return 'bool';
+      case 'int':
+        return 'int';
+      case 'float':
+        return 'double';
+      case 'size':
+        return 'SizeValue';
+      case 'edges':
+        return 'Edges';
+      case 'action':
+        return 'Action';
+      case 'items':
+      case 'item':
+        return 'std::vector<ItemPtr>';
+      case 'pairs':
+        return 'std::vector<KeyValuePair>';
+      case 'columns':
+        return 'std::vector<TableColumn>';
+      case 'rows':
+        return 'std::vector<std::vector<TableCell>>';
+      case 'nodes':
+        return 'std::vector<TreeNode>';
+      case 'options':
+        return 'std::vector<ControlOption>';
+      case 'thresholds':
+        return 'std::vector<Threshold>';
+      case 'numbers':
+        return 'std::vector<double>';
+      case 'colors':
+        return 'std::vector<std::string>';
+      case 'listItems':
+        return 'std::vector<ListItem>';
+      case 'menuItems':
+        return 'std::vector<MenuItem>';
+    }
+    _fail('$kind.$name 的字段类型 $type 没有对应的 C++ 存储类型');
+  }
+
+  /// 字段表里的类型标签
+  String _fieldTypeOf(String kind, String name, String type) {
+    if (kind == 'Progress' && name == 'value') {
+      return 'Float';
+    }
+    if (kind == 'Control' && name == 'value') {
+      return 'ValueJson';
+    }
+    if (type == 'value') {
+      return 'Float';
+    }
+    if (type.startsWith('enum:')) {
+      return 'String';
+    }
+    switch (type) {
+      case 'text':
+        return 'Text';
+      case 'string':
+      case 'color':
+        return 'String';
+      case 'bool':
+        return 'Bool';
+      case 'int':
+        return 'Int';
+      case 'float':
+        return 'Float';
+      case 'size':
+        return 'Size';
+      case 'edges':
+        return 'Edges';
+      case 'action':
+        return 'Action';
+      case 'items':
+      case 'item':
+        return 'Blocks';
+      case 'pairs':
+        return 'Pairs';
+      case 'columns':
+        return 'Columns';
+      case 'rows':
+        return 'Rows';
+      case 'nodes':
+        return 'Nodes';
+      case 'options':
+        return 'Options';
+      case 'thresholds':
+        return 'Thresholds';
+      case 'numbers':
+        return 'Numbers';
+      case 'colors':
+        return 'Colors';
+      case 'json':
+        return 'ValueJson';
+      case 'listItems':
+        return 'ListItems';
+      case 'menuItems':
+        return 'MenuItems';
+    }
+    _fail('$kind.$name 的字段类型 $type 没有对应的字段表标签');
+  }
+
+  /// C++ 成员默认值（按定义文件的 default；没有就交给 C++ 默认构造）
+  String _cppFieldInit(String type, Object? def) {
+    if (def == null) {
+      return '';
+    }
+    if (type.startsWith('enum:')) {
+      return ' = "${_escapeCpp(def as String)}"';
+    }
+    switch (type) {
+      case 'bool':
+        return def == true ? ' = true' : ' = false';
+      case 'int':
+        return ' = ${(def as num).toInt()}';
+      case 'float':
+        return ' = ${_num(def as num)}';
+      case 'string':
+      case 'color':
+      case 'json':
+        return ' = "${_escapeCpp(def as String)}"';
+    }
+    return ''; // size / edges / action / 列表：默认构造就是对的
+  }
+
+  /// Dart 字段存储类型
+  String _dartStorageOf(String kind, String name, String type) {
+    if (kind == 'Progress' && name == 'value') {
+      return 'ValueField';
+    }
+    if (kind == 'Control' && name == 'value') {
+      return 'Object?';
+    }
+    if (kind == 'UISlot' && name == 'fallback') {
+      return 'ItemData?';
+    }
+    if (type == 'value') {
+      return 'ValueField';
+    }
+    if (type.startsWith('enum:')) {
+      return 'String';
+    }
+    switch (type) {
+      case 'text':
+        return 'TextValue';
+      case 'string':
+      case 'color':
+        return 'String';
+      case 'bool':
+        return 'bool';
+      case 'int':
+        return 'int';
+      case 'float':
+        return 'double';
+      case 'size':
+        return 'SizeValue';
+      case 'edges':
+        return 'Edges';
+      case 'action':
+        return 'UiAction?';
+      case 'items':
+      case 'item':
+        return 'List<ItemData>';
+      case 'pairs':
+        return 'List<KeyValuePair>';
+      case 'columns':
+        return 'List<TableColumn>';
+      case 'rows':
+        return 'List<List<TableCell>>';
+      case 'nodes':
+        return 'List<TreeNode>';
+      case 'options':
+        return 'List<ControlOption>';
+      case 'thresholds':
+        return 'List<Threshold>';
+      case 'numbers':
+        return 'List<double>';
+      case 'colors':
+        return 'List<String>';
+      case 'json':
+        return 'Object?';
+      case 'listItems':
+        return 'List<ListItem>';
+      case 'menuItems':
+        return 'List<MenuItem>';
+    }
+    _fail('$kind.$name 的字段类型 $type 没有对应的 Dart 存储类型');
+  }
+
+  /// Dart 成员默认值（空表一律 const，避免每个对象各建一张可增长空表）
+  String _dartFieldInit(String kind, String name, String type, Object? def) {
+    if (kind == 'Control' && name == 'value') {
+      return ''; // 原始 JSON：没写就是 null
+    }
+    if (kind == 'Progress' && name == 'value') {
+      return ' = ValueField.none';
+    }
+    if (kind == 'UISlot' && name == 'fallback') {
+      return '';
+    }
+    if (type == 'value') {
+      return ' = ValueField.none';
+    }
+    if (type.startsWith('enum:')) {
+      return def == null ? " = ''" : " = '${_escapeDollar(def as String)}'";
+    }
+    switch (type) {
+      case 'text':
+        return ' = TextValue.empty';
+      case 'string':
+      case 'color':
+        return def == null ? " = ''" : " = '${_escapeDollar(def as String)}'";
+      case 'bool':
+        return def == true ? ' = true' : ' = false';
+      case 'int':
+        return ' = ${(def as num?)?.toInt() ?? 0}';
+      case 'float':
+        return ' = ${def == null ? '0' : _num(def as num)}';
+      case 'size':
+        return ' = SizeValue.autoValue';
+      case 'edges':
+        return ' = Edges.zero';
+      case 'items':
+      case 'item':
+        return ' = const <ItemData>[]';
+      case 'pairs':
+        return ' = const <KeyValuePair>[]';
+      case 'columns':
+        return ' = const <TableColumn>[]';
+      case 'rows':
+        return ' = const <List<TableCell>>[]';
+      case 'nodes':
+        return ' = const <TreeNode>[]';
+      case 'options':
+        return ' = const <ControlOption>[]';
+      case 'thresholds':
+        return ' = const <Threshold>[]';
+      case 'numbers':
+        return ' = const <double>[]';
+      case 'colors':
+        return ' = const <String>[]';
+      case 'listItems':
+        return ' = const <ListItem>[]';
+      case 'menuItems':
+        return ' = const <MenuItem>[]';
+    }
+    return ''; // action / json：可空，默认 null
+  }
+
+  /// 组件类型枚举（C++）：BlockKind + 名字表
+  String _kindsH() {
+    final StringBuffer out = StringBuffer()
+      ..writeln(_genHeader)
+      ..writeln('#pragma once')
+      ..writeln()
+      ..writeln('// 组件类型枚举（按 kind 拆分的模型用它的数值区分类型；顺序与 gen::kBlockTable 一致）。')
+      ..writeln()
+      ..writeln('#include <cstddef>')
+      ..writeln('#include <cstdint>')
+      ..writeln('#include <string_view>')
+      ..writeln()
+      ..writeln('namespace pluginxx {')
+      ..writeln('namespace ui {')
+      ..writeln()
+      ..writeln('/// 组件类型（内置块按定义文件顺序；另外两个是客户端定义块与未识别块）')
+      ..writeln('enum class BlockKind : std::uint8_t {');
+    int index = 0;
+    for (final Map<String, Object?> block in ui.blocks) {
+      out.writeln('    ${block['kind']} = $index,');
+      index++;
+    }
+    out
+      ..writeln('    Client = $index, ///< 客户端定义里的块（`musicxx.*` 等）')
+      ..writeln('    Unknown = ${index + 1}, ///< 认不出的 kind（走 fallback）')
+      ..writeln('};')
+      ..writeln()
+      ..writeln('/// 内置块的数量（不含 Client / Unknown）')
+      ..writeln('inline constexpr std::size_t kBuiltinBlockKindCount = $index;')
+      ..writeln()
+      ..writeln('/// 内置块的规范名（下标与 BlockKind 数值一致）')
+      ..writeln('inline constexpr std::string_view kBlockKindNames[kBuiltinBlockKindCount] = {');
+    for (final Map<String, Object?> block in ui.blocks) {
+      out.writeln('    "${block['kind']}",');
+    }
+    out
+      ..writeln('};')
+      ..writeln()
+      ..writeln('} // namespace ui')
+      ..writeln('} // namespace pluginxx');
+    return out.toString();
+  }
+
+  /// 按 kind 拆分的 C++ 模型：33 个 final 子类 + ClientItem + UnknownItem + 字段表 + 通用访问器
+  String _modelH() {
+    final StringBuffer out = StringBuffer()
+      ..writeln(_genHeader)
+      ..writeln('#pragma once')
+      ..writeln()
+      ..writeln('// 按 kind 拆分的界面模型（C++ 绑定）：一个 kind 一个子类 + 字段表 + 通用访问器。')
+      ..writeln('//')
+      ..writeln('// 每个块只带自己 kind 的字段（成员名 = JSON 字段名）；公共字段在 Item（item.h）。')
+      ..writeln('// 字段表给绑定写回、每帧值与跨 kind 的通用逻辑按名字读写字段用。')
+      ..writeln()
+      ..writeln('#include "pluginxx/ui/item.h"')
+      ..writeln()
+      ..writeln('#include <cstddef>')
+      ..writeln('#include <map>')
+      ..writeln('#include <memory>')
+      ..writeln('#include <string>')
+      ..writeln('#include <string_view>')
+      ..writeln('#include <vector>')
+      ..writeln()
+      ..writeln('namespace pluginxx {')
+      ..writeln('namespace ui {')
+      ..writeln();
+
+    for (final Map<String, Object?> block in ui.blocks) {
+      final String kind = block['kind']! as String;
+      final String doc = _escapeCpp((block['doc'] as String?) ?? '');
+      final List<Map<String, Object?>> fields = _blockFields(kind);
+      final List<String> members = <String>[];
+      final List<String> blockMembers = <String>[];
+      out
+        ..writeln('/// $kind：$doc')
+        ..writeln('struct ${kind}Item final : Item {')
+        ..writeln('    static constexpr BlockKind kKind = BlockKind::$kind;')
+        ..writeln();
+      for (final Map<String, Object?> f in fields) {
+        final String name = f['name']! as String;
+        if (_isBaseField(name)) {
+          continue;
+        }
+        final String type = f['type']! as String;
+        final String member = _modelMemberOf(kind, name);
+        final String storage = _cppStorageOf(kind, name, type);
+        members.add(member);
+        if (storage == 'std::vector<ItemPtr>') {
+          blockMembers.add(member);
+        }
+        out.writeln('    $storage $member'
+            '${_cppFieldInit(type, f['default'])};');
+        final String? flag = _hasFlagFields['$kind.$name'];
+        if (null != flag) {
+          out.writeln('    bool $flag = false; ///< $name 有没有给');
+        }
+      }
+      out
+        ..writeln()
+        ..writeln('    ${kind}Item() { kind = BlockKind::$kind; }');
+      if (blockMembers.isNotEmpty) {
+        // 带子块数组的 kind：拷贝与赋值逐块克隆（unique_ptr 不能直接拷贝），
+        // 默认的拷贝与移动会被删除，这里显式补上
+        final String inits = members.map((String m) {
+          return blockMembers.contains(m)
+              ? '$m(cloneItems(other.$m))'
+              : '$m(other.$m)';
+        }).join(', ');
+        out
+          ..writeln('    ${kind}Item(const ${kind}Item& other) : Item(other), $inits {}')
+          ..writeln('    ${kind}Item& operator=(const ${kind}Item& other) {')
+          ..writeln('        if (this != &other) {')
+          ..writeln('            Item::operator=(other);');
+        for (final String m in members) {
+          out.writeln(blockMembers.contains(m)
+              ? '            $m = cloneItems(other.$m);'
+              : '            $m = other.$m;');
+        }
+        out
+          ..writeln('        }')
+          ..writeln('        return *this;')
+          ..writeln('    }')
+          ..writeln('    ${kind}Item(${kind}Item&&) = default;')
+          ..writeln('    ${kind}Item& operator=(${kind}Item&&) = default;');
+      }
+      out
+        ..writeln('    ItemPtr clone() const override {')
+        ..writeln('        return std::make_unique<${kind}Item>(*this);')
+        ..writeln('    }')
+        ..writeln('    std::string_view kindName() const override { return "$kind"; }')
+        ..writeln('};')
+        ..writeln();
+    }
+
+    out
+      ..writeln('/// 客户端定义里的块（`musicxx.*` 等）：字段按客户端定义的字段表放进通用容器')
+      ..writeln('struct ClientItem final : Item {')
+      ..writeln('    static constexpr BlockKind kKind = BlockKind::Client;')
+      ..writeln()
+      ..writeln('    /// 规范名（`musicxx.Xxx` 这种全名）')
+      ..writeln('    std::string kindText;')
+      ..writeln()
+      ..writeln('    /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定（见 item.h 的 ClientField）')
+      ..writeln('    std::map<std::string, ClientField, std::less<>> fields;')
+      ..writeln()
+      ..writeln('    ClientItem() { kind = BlockKind::Client; }')
+      ..writeln('    ItemPtr clone() const override {')
+      ..writeln('        return std::make_unique<ClientItem>(*this);')
+      ..writeln('    }')
+      ..writeln('    std::string_view kindName() const override { return kindText; }')
+      ..writeln()
+      ..writeln('    /// 一组子块（`items` / `item` 类型）')
+      ..writeln('    const std::vector<ItemPtr>& clientBlocks(std::string_view key) const {')
+      ..writeln('        static const std::vector<ItemPtr> empty;')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Blocks) {')
+      ..writeln('            return empty;')
+      ..writeln('        }')
+      ..writeln('        return it->second.blocks;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 文本')
+      ..writeln('    const TextValue& clientText(std::string_view key) const {')
+      ..writeln('        static const TextValue empty;')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Text) {')
+      ..writeln('            return empty;')
+      ..writeln('        }')
+      ..writeln('        return it->second.text;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 动作（没给返回 nullptr）')
+      ..writeln('    const Action* clientAction(std::string_view key) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Action) {')
+      ..writeln('            return nullptr;')
+      ..writeln('        }')
+      ..writeln('        return &it->second.action;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 尺寸（没给返回 nullptr）')
+      ..writeln('    const SizeValue* clientSize(std::string_view key) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Size) {')
+      ..writeln('            return nullptr;')
+      ..writeln('        }')
+      ..writeln('        return &it->second.size;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 四边数值（没给返回 nullptr）')
+      ..writeln('    const Edges* clientEdges(std::string_view key) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Edges) {')
+      ..writeln('            return nullptr;')
+      ..writeln('        }')
+      ..writeln('        return &it->second.edges;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 列表项')
+      ..writeln('    const std::vector<ListItem>& clientListItems(std::string_view key) const {')
+      ..writeln('        static const std::vector<ListItem> empty;')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::ListItems) {')
+      ..writeln('            return empty;')
+      ..writeln('        }')
+      ..writeln('        return it->second.listItems;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 菜单项')
+      ..writeln('    const std::vector<MenuItem>& clientMenuItems(std::string_view key) const {')
+      ..writeln('        static const std::vector<MenuItem> empty;')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::MenuItems) {')
+      ..writeln('            return empty;')
+      ..writeln('        }')
+      ..writeln('        return it->second.menuItems;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 字符串')
+      ..writeln('    std::string_view clientString(std::string_view key) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::String) {')
+      ..writeln('            return {};')
+      ..writeln('        }')
+      ..writeln('        return it->second.str;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 布尔')
+      ..writeln('    bool clientBool(std::string_view key, const bool fallback = false) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Bool) {')
+      ..writeln('            return fallback;')
+      ..writeln('        }')
+      ..writeln('        return it->second.flag;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 数值')
+      ..writeln('    double clientNumber(std::string_view key, const double fallback = 0.0) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() || it->second.type != ClientFieldType::Number) {')
+      ..writeln('            return fallback;')
+      ..writeln('        }')
+      ..writeln('        return it->second.number;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 原始 JSON（`json` / `value` 类型；紧凑 JSON 文本，没给返回空串）')
+      ..writeln('    std::string_view clientJson(std::string_view key) const {')
+      ..writeln('        const auto it = fields.find(key);')
+      ..writeln('        if (it == fields.end() ||')
+      ..writeln('            (it->second.type != ClientFieldType::Json &&')
+      ..writeln('             it->second.type != ClientFieldType::Value)) {')
+      ..writeln('            return {};')
+      ..writeln('        }')
+      ..writeln('        return it->second.str;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 字符串字段（拼内容时用）')
+      ..writeln('    void setClientString(std::string_view key, std::string text) {')
+      ..writeln('        ClientField& field = fields[std::string(key)];')
+      ..writeln('        field.type         = ClientFieldType::String;')
+      ..writeln('        field.str          = std::move(text);')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 布尔字段')
+      ..writeln('    void setClientBool(std::string_view key, const bool flag) {')
+      ..writeln('        ClientField& field = fields[std::string(key)];')
+      ..writeln('        field.type         = ClientFieldType::Bool;')
+      ..writeln('        field.flag         = flag;')
+      ..writeln('    }')
+      ..writeln()
+      ..writeln('    /// 数值字段')
+      ..writeln('    void setClientNumber(std::string_view key, const double number) {')
+      ..writeln('        ClientField& field = fields[std::string(key)];')
+      ..writeln('        field.type         = ClientFieldType::Number;')
+      ..writeln('        field.number       = number;')
+      ..writeln('    }')
+      ..writeln('};')
+      ..writeln()
+      ..writeln('/// 认不出的 kind（走 fallback）')
+      ..writeln('struct UnknownItem final : Item {')
+      ..writeln('    static constexpr BlockKind kKind = BlockKind::Unknown;')
+      ..writeln()
+      ..writeln('    /// 记下来的 kind 原文（`raw` 为空时是 `Text`）')
+      ..writeln('    std::string kindText;')
+      ..writeln()
+      ..writeln('    UnknownItem() { kind = BlockKind::Unknown; }')
+      ..writeln('    ItemPtr clone() const override {')
+      ..writeln('        return std::make_unique<UnknownItem>(*this);')
+      ..writeln('    }')
+      ..writeln('    std::string_view kindName() const override { return kindText; }')
+      ..writeln('};')
+      ..writeln()
+      ..writeln('/// 按 kind 建一个该 kind 的空块（Client 给 ClientItem，认不出的 kind 给 UnknownItem）')
+      ..writeln('inline ItemPtr makeItem(const BlockKind kind) {')
+      ..writeln('    switch (kind) {');
+    for (final Map<String, Object?> block in ui.blocks) {
+      final String kind = block['kind']! as String;
+      out
+        ..writeln('        case BlockKind::$kind:')
+        ..writeln('            return std::make_unique<${kind}Item>();');
+    }
+    out
+      ..writeln('        case BlockKind::Client:')
+      ..writeln('            return std::make_unique<ClientItem>();')
+      ..writeln('        case BlockKind::Unknown:')
+      ..writeln('        default:')
+      ..writeln('            return std::make_unique<UnknownItem>();')
+      ..writeln('    }')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('namespace detail {')
+      ..writeln()
+      ..writeln('/// 字段表的类型标签（按存储类型区分；绑定写回与按名读字段靠它）')
+      ..writeln('enum class FieldType : std::uint8_t {')
+      ..writeln('    Text,       ///< TextValue')
+      ..writeln('    String,     ///< std::string（枚举 / 颜色也是它）')
+      ..writeln('    Bool,       ///< bool')
+      ..writeln('    Int,        ///< int')
+      ..writeln('    Float,      ///< double')
+      ..writeln('    Size,       ///< SizeValue')
+      ..writeln('    Edges,      ///< Edges')
+      ..writeln('    Action,     ///< Action')
+      ..writeln('    Blocks,     ///< std::vector<ItemPtr>')
+      ..writeln('    ListItems,  ///< std::vector<ListItem>')
+      ..writeln('    MenuItems,  ///< std::vector<MenuItem>')
+      ..writeln('    Pairs,      ///< std::vector<KeyValuePair>')
+      ..writeln('    Columns,    ///< std::vector<TableColumn>')
+      ..writeln('    Rows,       ///< std::vector<std::vector<TableCell>>')
+      ..writeln('    Nodes,      ///< std::vector<TreeNode>')
+      ..writeln('    Thresholds, ///< std::vector<Threshold>')
+      ..writeln('    Options,    ///< std::vector<ControlOption>')
+      ..writeln('    Numbers,    ///< std::vector<double>')
+      ..writeln('    Colors,     ///< std::vector<std::string>')
+      ..writeln('    ValueJson,  ///< std::string（原始 JSON 文本）')
+      ..writeln('};')
+      ..writeln()
+      ..writeln('struct FieldDef {')
+      ..writeln('    std::string_view name;')
+      ..writeln('    FieldType        type;')
+      ..writeln('    void*      (*ptr)(Item&);')
+      ..writeln('    const void* (*cptr)(const Item&);')
+      ..writeln('};')
+      ..writeln()
+      ..writeln('struct KindFields {')
+      ..writeln('    const FieldDef* fields = nullptr;')
+      ..writeln('    std::size_t     count  = 0;')
+      ..writeln('};')
+      ..writeln();
+
+    int kindIndex = 0;
+    for (final Map<String, Object?> block in ui.blocks) {
+      final String kind = block['kind']! as String;
+      final String table = 'kFields$kind';
+      final List<String> rows = <String>[];
+      for (final Map<String, Object?> f in _blockFields(kind)) {
+        final String name = f['name']! as String;
+        if (_isBaseField(name)) {
+          continue;
+        }
+        final String type = f['type']! as String;
+        final String member = _modelMemberOf(kind, name);
+        rows.add('    {"$name", FieldType::${_fieldTypeOf(kind, name, type)},\n'
+            '     [](Item& i) -> void* { return &static_cast<${kind}Item&>(i).$member; },\n'
+            '     [](const Item& i) -> const void* {\n'
+            '         return &static_cast<const ${kind}Item&>(i).$member;\n'
+            '     }},\n');
+      }
+      if (rows.isEmpty) {
+        out.writeln('inline constexpr FieldDef $table[1] = {{}}; // $kind 没有自己的字段');
+      } else {
+        out
+          ..writeln('inline constexpr FieldDef $table[] = {')
+          ..write(rows.join())
+          ..writeln('};');
+      }
+      kindIndex++;
+    }
+    out.writeln();
+    out.writeln('} // namespace detail');
+    out.writeln();
+    out.writeln('/// 一个按名字查到的字段');
+    out.writeln('struct FieldRef {');
+    out.writeln('    detail::FieldType type = detail::FieldType::Text;');
+    out.writeln('    void*             ptr  = nullptr; ///< 非 const 访问（const 查询时为空）');
+    out.writeln('    const void*       cptr = nullptr; ///< const 访问');
+    out.writeln('    bool found() const { return cptr != nullptr; }');
+    out.writeln('};');
+    out.writeln();
+    out.writeln('namespace detail {');
+    out.writeln();
+    out.writeln('/// 内置块的字段表（下标 = BlockKind 数值；Client / Unknown 没有表）');
+    out.writeln('inline constexpr KindFields kKindFields[kBuiltinBlockKindCount] = {');
+    int i2 = 0;
+    for (final Map<String, Object?> block in ui.blocks) {
+      final String kind = block['kind']! as String;
+      final int count = _blockFields(kind).where((Map<String, Object?> f) =>
+          !_isBaseField(f['name']! as String)).length;
+      out.writeln('    {kFields$kind, $count}, // $kind');
+      i2++;
+    }
+    out.writeln('};');
+    out.writeln();
+    out.writeln('} // namespace detail');
+    out.writeln();
+    out.writeln('/// 按名字找字段（这个 kind 没有这个字段时 `found()` 为假）');
+    out.writeln('inline FieldRef fieldOf(Item& item, const std::string_view name) {');
+    out.writeln('    const std::size_t kindIndex = static_cast<std::size_t>(item.kind);');
+    out.writeln('    if (kindIndex >= kBuiltinBlockKindCount) {');
+    out.writeln('        return {};');
+    out.writeln('    }');
+    out.writeln('    const detail::KindFields& table = detail::kKindFields[kindIndex];');
+    out.writeln('    for (std::size_t i = 0; i < table.count; ++i) {');
+    out.writeln('        const detail::FieldDef& def = table.fields[i];');
+    out.writeln('        if (def.name == name) {');
+    out.writeln('            return FieldRef{def.type, def.ptr(item), def.cptr(item)};');
+    out.writeln('        }');
+    out.writeln('    }');
+    out.writeln('    return {};');
+    out.writeln('}');
+    out.writeln();
+    out.writeln('/// 同上（只读）');
+    out.writeln('inline FieldRef fieldOf(const Item& item, const std::string_view name) {');
+    out.writeln('    const std::size_t kindIndex = static_cast<std::size_t>(item.kind);');
+    out.writeln('    if (kindIndex >= kBuiltinBlockKindCount) {');
+    out.writeln('        return {};');
+    out.writeln('    }');
+    out.writeln('    const detail::KindFields& table = detail::kKindFields[kindIndex];');
+    out.writeln('    for (std::size_t i = 0; i < table.count; ++i) {');
+    out.writeln('        if (table.fields[i].name == name) {');
+    out.writeln('            return FieldRef{table.fields[i].type, nullptr, table.fields[i].cptr(item)};');
+    out.writeln('        }');
+    out.writeln('    }');
+    out.writeln('    return {};');
+    out.writeln('}');
+    out.writeln();
+
+    // 按类型取字段指针（类型不符或没有这个字段 → nullptr）
+    // 每项：[类型标签, 可写指针类型, 只读指针类型, 函数后缀, 字段类说明]
+    const List<List<String>> getters = <List<String>>[
+      <String>['Text', 'TextValue*', 'const TextValue*', 'text', '文本'],
+      <String>['String', 'std::string*', 'const std::string*', 'string', '字符串'],
+      <String>['Bool', 'bool*', 'const bool*', 'bool', '布尔'],
+      <String>['Int', 'int*', 'const int*', 'int', '整数'],
+      <String>['Float', 'double*', 'const double*', 'float', '数值'],
+      <String>['Size', 'SizeValue*', 'const SizeValue*', 'size', '尺寸'],
+      <String>['Edges', 'Edges*', 'const Edges*', 'edges', '四边数值'],
+      <String>['Action', 'Action*', 'const Action*', 'action', '动作'],
+      <String>['Blocks', 'std::vector<ItemPtr>*', 'const std::vector<ItemPtr>*', 'blocks', '子块'],
+      <String>['ListItems', 'std::vector<ListItem>*', 'const std::vector<ListItem>*', 'listItems', '列表项'],
+      <String>['MenuItems', 'std::vector<MenuItem>*', 'const std::vector<MenuItem>*', 'menuItems', '菜单项'],
+      <String>['Pairs', 'std::vector<KeyValuePair>*', 'const std::vector<KeyValuePair>*', 'pairs', '键值对'],
+      <String>['Columns', 'std::vector<TableColumn>*', 'const std::vector<TableColumn>*', 'columns', '表格列'],
+      <String>['Rows', 'std::vector<std::vector<TableCell>>*', 'const std::vector<std::vector<TableCell>>*', 'rows', '表格行'],
+      <String>['Nodes', 'std::vector<TreeNode>*', 'const std::vector<TreeNode>*', 'nodes', '树节点'],
+      <String>['Thresholds', 'std::vector<Threshold>*', 'const std::vector<Threshold>*', 'thresholds', '阈值'],
+      <String>['Options', 'std::vector<ControlOption>*', 'const std::vector<ControlOption>*', 'options', '候选项'],
+      <String>['Numbers', 'std::vector<double>*', 'const std::vector<double>*', 'numbers', '数值数组'],
+      <String>['Colors', 'std::vector<std::string>*', 'const std::vector<std::string>*', 'colors', '颜色数组'],
+      <String>['ValueJson', 'std::string*', 'const std::string*', 'valueJson', '原始 JSON 文本'],
+    ];
+    for (final List<String> g in getters) {
+      final String tag = g[0];
+      final String mutableType = g[1];
+      final String constType = g[2];
+      final String fn = 'field${_pascal(g[3])}';
+      out
+        ..writeln('/// 按名字取${g[4]}字段（类型不符或这个 kind 没有该字段 → nullptr）')
+        ..writeln('inline $mutableType $fn(Item& item, const std::string_view name) {')
+        ..writeln('    const FieldRef ref = fieldOf(item, name);')
+        ..writeln('    return ref.type == detail::FieldType::$tag && ref.ptr != nullptr')
+        ..writeln('               ? static_cast<$mutableType>(ref.ptr)')
+        ..writeln('               : nullptr;')
+        ..writeln('}')
+        ..writeln('inline $constType $fn(const Item& item, const std::string_view name) {')
+        ..writeln('    const FieldRef ref = fieldOf(item, name);')
+        ..writeln('    return ref.type == detail::FieldType::$tag && ref.cptr != nullptr')
+        ..writeln('               ? static_cast<$constType>(ref.cptr)')
+        ..writeln('               : nullptr;')
+        ..writeln('}');
+    }
+
+    // 容器字段访问器：返回 nullptr 表示这个 kind 没有该字段
+    const List<List<String>> containers = <List<String>>[
+      <String>['itemHeader', 'header', 'std::vector<ItemPtr>'],
+      <String>['itemFooter', 'footer', 'std::vector<ItemPtr>'],
+      <String>['itemToolbar', 'toolbar', 'std::vector<ItemPtr>'],
+      <String>['itemSlotFallback', 'slotFallback', 'std::vector<ItemPtr>'],
+      <String>['itemListItems', 'items', 'std::vector<ListItem>'],
+      <String>['itemMenu', 'menu', 'std::vector<MenuItem>'],
+      <String>['itemItemMenu', 'itemMenu', 'std::vector<MenuItem>'],
+      <String>['itemPairs', 'pairs', 'std::vector<KeyValuePair>'],
+      <String>['itemColumns', 'columns', 'std::vector<TableColumn>'],
+      <String>['itemRows', 'rows', 'std::vector<std::vector<TableCell>>'],
+      <String>['itemNodes', 'nodes', 'std::vector<TreeNode>'],
+    ];
+    for (final List<String> c in containers) {
+      final String fn = c[0];
+      final String member = c[1];
+      final String cppType = c[2];
+      // 哪些 kind 有这个字段（按 schema 字段名找成员名对得上的块）
+      final List<String> kinds = <String>[];
+      for (final Map<String, Object?> block in ui.blocks) {
+        final String kind = block['kind']! as String;
+        for (final Map<String, Object?> f in _blockFields(kind)) {
+          final String name = f['name']! as String;
+          if (_isBaseField(name)) {
+            continue;
+          }
+          if (_modelMemberOf(kind, name) == member && _cppStorageOf(kind, name, f['type']! as String) == cppType) {
+            kinds.add(kind);
+          }
+        }
+      }
+      out
+        ..writeln('/// $member 字段（没有该字段的 kind 返回 nullptr）')
+        ..writeln('inline $cppType* $fn(Item& item) {')
+        ..writeln('    switch (item.kind) {');
+      for (final String kind in kinds) {
+        out.writeln('        case BlockKind::$kind:');
+        out.writeln('            return &static_cast<${kind}Item&>(item).$member;');
+      }
+      out
+        ..writeln('        default:')
+        ..writeln('            return nullptr;')
+        ..writeln('    }')
+        ..writeln('}')
+        ..writeln('inline const $cppType* $fn(const Item& item) {')
+        ..writeln('    switch (item.kind) {');
+      for (final String kind in kinds) {
+        out.writeln('        case BlockKind::$kind:');
+        out.writeln('            return &static_cast<const ${kind}Item&>(item).$member;');
+      }
+      out
+        ..writeln('        default:')
+        ..writeln('            return nullptr;')
+        ..writeln('    }')
+        ..writeln('}');
+    }
+    out
+      ..writeln('/// 客户端块的字段容器（不是客户端块返回 nullptr）')
+      ..writeln('inline std::map<std::string, ClientField, std::less<>>* itemClientFields(Item& item) {')
+      ..writeln('    return item.kind == BlockKind::Client')
+      ..writeln('               ? &static_cast<ClientItem&>(item).fields')
+      ..writeln('               : nullptr;')
+      ..writeln('}')
+      ..writeln('inline const std::map<std::string, ClientField, std::less<>>* itemClientFields(')
+      ..writeln('    const Item& item) {')
+      ..writeln('    return item.kind == BlockKind::Client')
+      ..writeln('               ? &static_cast<const ClientItem&>(item).fields')
+      ..writeln('               : nullptr;')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('/// 遍历一个块直接持有的全部子块数组（children / 列表头尾 / 工具条 / 插槽回退块 /')
+      ..writeln('/// 客户端块的块字段与列表项），回调签名 fn(std::vector<ItemPtr>&)')
+      ..writeln('template <typename Fn>')
+      ..writeln('void forEachChildBlocks(Item& item, Fn&& fn) {')
+      ..writeln('    fn(item.children);')
+      ..writeln('    if (auto* v = itemHeader(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (auto* v = itemFooter(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (auto* v = itemToolbar(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (auto* v = itemSlotFallback(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (auto* listItems = itemListItems(item)) {')
+      ..writeln('        for (ListItem& listItem : *listItems) {')
+      ..writeln('            fn(listItem.custom);')
+      ..writeln('        }')
+      ..writeln('    }')
+      ..writeln('    if (auto* fields = itemClientFields(item)) {')
+      ..writeln('        for (auto& entry : *fields) {')
+      ..writeln('            if (entry.second.type == ClientFieldType::Blocks) {')
+      ..writeln('                fn(entry.second.blocks);')
+      ..writeln('            } else if (entry.second.type == ClientFieldType::ListItems) {')
+      ..writeln('                for (ListItem& listItem : entry.second.listItems) {')
+      ..writeln('                    fn(listItem.custom);')
+      ..writeln('                }')
+      ..writeln('            }')
+      ..writeln('        }')
+      ..writeln('    }')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('/// 同上（只读）')
+      ..writeln('template <typename Fn>')
+      ..writeln('void forEachChildBlocks(const Item& item, Fn&& fn) {')
+      ..writeln('    fn(item.children);')
+      ..writeln('    if (const auto* v = itemHeader(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (const auto* v = itemFooter(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (const auto* v = itemToolbar(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (const auto* v = itemSlotFallback(item)) {')
+      ..writeln('        fn(*v);')
+      ..writeln('    }')
+      ..writeln('    if (const auto* listItems = itemListItems(item)) {')
+      ..writeln('        for (const ListItem& listItem : *listItems) {')
+      ..writeln('            fn(listItem.custom);')
+      ..writeln('        }')
+      ..writeln('    }')
+      ..writeln('    if (const auto* fields = itemClientFields(item)) {')
+      ..writeln('        for (const auto& entry : *fields) {')
+      ..writeln('            if (entry.second.type == ClientFieldType::Blocks) {')
+      ..writeln('                fn(entry.second.blocks);')
+      ..writeln('            } else if (entry.second.type == ClientFieldType::ListItems) {')
+      ..writeln('                for (const ListItem& listItem : entry.second.listItems) {')
+      ..writeln('                    fn(listItem.custom);')
+      ..writeln('                }')
+      ..writeln('            }')
+      ..writeln('        }')
+      ..writeln('    }')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('} // namespace ui')
+      ..writeln('} // namespace pluginxx');
+    return out.toString();
+  }
+
+  /// 手势 / 指针 / 鼠标块：它们的 Action 字段都是回调（模型上的 `gestureActions` 按这张表列）
+  static const Set<String> _gestureKinds = <String>{
+    'GestureDetector',
+    'GestureListener',
+    'MouseRegion',
+  };
+
+  /// 按 kind 拆分的 Dart 模型：sealed 基类在 model.dart，子类在这里
+  ///
+  /// 字段全部 `final`：构造时一次赋值（默认值都是 const 对象），要改字段用生成的 `copyWith`。
+  String _modelDart() {
+    final StringBuffer out = StringBuffer()
+      ..writeln('// 本文件由 tools/gen_ui.dart 生成，请勿手工修改。')
+      ..writeln('// 定义来源：schema/ui.def.json / schema/kit.def.json')
+      ..writeln()
+      ..writeln("part of '../model.dart';")
+      ..writeln();
+
+    // 基类（ItemData）的公开字段：子类构造函数用 super.x 接，copyWith 的签名也要带
+    const List<String> baseNames = <String>[
+      'id',
+      'known',
+      'foreign',
+      'children',
+      'visible',
+      'action',
+      'fallback',
+    ];
+    const List<String> baseParams = <String>[
+      'String? id',
+      'bool? known',
+      'bool? foreign',
+      'List<ItemData>? children',
+      'ValueField? visible',
+      'UiAction? action',
+      'String? fallback',
+    ];
+
+    /// 生成 copyWith 的参数表（基类字段写在前面）
+    void writeCopyWith(List<String> names, List<String> types) {
+      for (final String p in baseParams) {
+        out.writeln('    $p,');
+      }
+      for (int i = 0; i < names.length; i++) {
+        final String t = types[i];
+        out.writeln('    ${t.endsWith('?') ? t : '$t?'} ${names[i]},');
+      }
+    }
+
+    void writeCopyWithArgs(List<String> names) {
+      for (final String b in baseNames) {
+        out.writeln('    $b: $b ?? this.$b,');
+      }
+      for (final String n in names) {
+        out.writeln('    $n: $n ?? this.$n,');
+      }
+    }
+
+    for (final Map<String, Object?> block in ui.blocks) {
+      final String kind = block['kind']! as String;
+      final String doc = _escapeDollar((block['doc'] as String?) ?? '');
+      final List<Map<String, Object?>> fields = _blockFields(kind);
+      // 本 kind 自己的字段（基类字段不重复），顺序与定义文件一致；`hasXxx` 标记紧跟在它那个字段后面
+      final List<String> names = <String>[];
+      final List<String> types = <String>[];
+      final List<String> inits = <String>[];
+      for (final Map<String, Object?> f in fields) {
+        final String name = f['name']! as String;
+        if (_isBaseField(name)) {
+          continue;
+        }
+        final String type = f['type']! as String;
+        final String member = _modelMemberOf(kind, name);
+        names.add(member);
+        types.add(_dartStorageOf(kind, name, type));
+        inits.add(_dartFieldInit(kind, name, type, f['default']));
+        final String? flag = _hasFlagFields['$kind.$name'];
+        if (null != flag) {
+          names.add(flag);
+          types.add('bool');
+          inits.add(' = false');
+        }
+      }
+
+      out
+        ..writeln()
+        ..writeln('/// $kind：$doc')
+        ..writeln('final class ${kind}Item extends ItemData {')
+        ..writeln('  const ${kind}Item({');
+      for (final String b in baseNames) {
+        out.writeln('    super.$b,');
+      }
+      for (int i = 0; i < names.length; i++) {
+        out.writeln('    this.${names[i]}${inits[i]},');
+      }
+      out.writeln('  });');
+      if (names.isNotEmpty) {
+        out.writeln();
+        for (int i = 0; i < names.length; i++) {
+          out.writeln('  final ${types[i]} ${names[i]};');
+        }
+      }
+      out
+        ..writeln()
+        ..writeln('  @override')
+        ..writeln("  String get kind => '$kind';");
+      if (_gestureKinds.contains(kind)) {
+        // 回调动作表：键与 JSON 字段名一致（解析、回写与 `interactive` 都按它）
+        out
+          ..writeln()
+          ..writeln('  @override')
+          ..writeln('  Map<String, UiAction?> get gestureActions => <String, UiAction?>{');
+        for (final Map<String, Object?> f in fields) {
+          if (f['type'] != 'action' || _isBaseField(f['name']! as String)) {
+            continue;
+          }
+          final String name = f['name']! as String;
+          out.writeln("    '$name': $name,");
+        }
+        out.writeln('  };');
+      }
+      out
+        ..writeln()
+        ..writeln('  @override')
+        ..writeln('  ${kind}Item copyWith({');
+      writeCopyWith(names, types);
+      out
+        ..writeln('  }) => ${kind}Item(');
+      writeCopyWithArgs(names);
+      out
+        ..writeln('  );')
+        ..writeln()
+        ..writeln('  @override')
+        ..writeln('  ${kind}Item clone() => copyWith();')
+        ..writeln('}');
+    }
+
+    out
+      ..writeln()
+      ..writeln('/// 客户端定义里的块（`musicxx.*` 等）：字段按客户端定义的字段表放进通用容器')
+      ..writeln('final class ClientItem extends ItemData {')
+      ..writeln('  /// [client] 不给时新建一张空表（解析要往里写字段）')
+      ..writeln('  ClientItem({');
+    for (final String b in baseNames) {
+      out.writeln('    super.$b,');
+    }
+    out
+      ..writeln("    this.kindText = '',")
+      ..writeln('    Map<String, Object?>? client,')
+      ..writeln('  }) : client = client ?? <String, Object?>{};')
+      ..writeln()
+      ..writeln('  /// 规范名（`musicxx.Xxx` 这种全名）')
+      ..writeln('  final String kindText;')
+      ..writeln()
+      ..writeln('  /// 键 = JSON 字段名；值类型由客户端定义里该字段的 `type` 决定')
+      ..writeln('  final Map<String, Object?> client;')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  String get kind => kindText;')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  ClientItem copyWith({');
+    writeCopyWith(<String>['kindText', 'client'], <String>['String', 'Map<String, Object?>']);
+    out
+      ..writeln('  }) => ClientItem(');
+    writeCopyWithArgs(<String>['kindText', 'client']);
+    out
+      ..writeln('  );')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  ClientItem clone() =>')
+      ..writeln('      copyWith(client: Map<String, Object?>.of(client));')
+      ..writeln()
+      ..writeln('  /// 一组子块（`items` / `item` 类型）')
+      ..writeln('  List<ItemData> clientBlocks(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is List<ItemData> ? value : const <ItemData>[];')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 文本')
+      ..writeln('  TextValue clientText(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is TextValue ? value : TextValue.empty;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 动作')
+      ..writeln('  UiAction? clientAction(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is UiAction ? value : null;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 尺寸（没写或类型不符时为 null）')
+      ..writeln('  SizeValue? clientSize(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is SizeValue ? value : null;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 四边数值（没写或类型不符时为 null）')
+      ..writeln('  Edges? clientEdges(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is Edges ? value : null;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 值字段')
+      ..writeln('  ValueField clientValue(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is ValueField ? value : ValueField.none;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 列表项')
+      ..writeln('  List<ListItem> clientListItems(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is List<ListItem> ? value : const <ListItem>[];')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 菜单项')
+      ..writeln('  List<MenuItem> clientMenuItems(String key) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is List<MenuItem> ? value : const <MenuItem>[];')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 字符串')
+      ..writeln("  String clientString(String key, [String fallback = '']) {")
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is String ? value : fallback;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 布尔')
+      ..writeln('  bool clientBool(String key, [bool fallback = false]) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is bool ? value : fallback;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 数值')
+      ..writeln('  double clientNumber(String key, [double fallback = 0]) {')
+      ..writeln('    final Object? value = client[key];')
+      ..writeln('    return value is num ? value.toDouble() : fallback;')
+      ..writeln('  }')
+      ..writeln()
+      ..writeln('  /// 原始 JSON（`json` 类型的字段）')
+      ..writeln('  Object? clientJson(String key) => client[key];')
+      ..writeln('}')
+      ..writeln()
+      ..writeln('/// 认不出的 kind（走 fallback）')
+      ..writeln('final class UnknownItem extends ItemData {')
+      ..writeln('  const UnknownItem({');
+    for (final String b in baseNames) {
+      out.writeln('    super.$b,');
+    }
+    out
+      ..writeln("    this.kindText = '',")
+      ..writeln('  });')
+      ..writeln()
+      ..writeln('  /// 记下来的 kind 原文')
+      ..writeln('  final String kindText;')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  String get kind => kindText;')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  UnknownItem copyWith({');
+    writeCopyWith(<String>['kindText'], <String>['String']);
+    out
+      ..writeln('  }) => UnknownItem(');
+    writeCopyWithArgs(<String>['kindText']);
+    out
+      ..writeln('  );')
+      ..writeln()
+      ..writeln('  @override')
+      ..writeln('  UnknownItem clone() => copyWith();')
+      ..writeln('}');
+    return out.toString();
+  }
+
   String _schemaDoc() {
     final StringBuffer out = StringBuffer()
       ..writeln('# 组件描述 schema v${ui.uiApiVersion}')
@@ -1715,13 +2920,13 @@ class Generator {
       ..writeln('| 数值（u） | `12`、`8.5` | 逻辑长度：GUI 1u = 1 逻辑像素；终端按 `caps.cell` 换算成列/行 |')
       ..writeln('| percent | `{ "percent": 50 }` | 占**直接父容器**可分配空间的比例 |')
       ..writeln('| auto | `"auto"` 或省略 | 由内容决定 |')
-      ..writeln('| 值表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧每帧求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |')
+      ..writeln('| 同步计算表达式 | `{ "kind": "lfo", "periodMs": 1600, "from": 40, "to": 72 }` | GUI 侧在构建 / 每帧同步求值（节点表见 `plugin-shader-bundle.md` §7）；终端侧按 auto 忽略 |')
       ..writeln()
       ..writeln('相对关系用节点表达：`Expanded{flex}` / `Spacer{flex}` / `Row.main` / `Align`。')
       ..writeln('数值不允许为负（解析时负数按 0 处理并记一条日志）。')
       ..writeln()
-      ..writeln('尺寸字段（以及 `Progress.value`）除了字面量还能写**值表达式**：'
-          '一个带 `kind` 的对象，GUI 用与着色器参数同一套引擎求值'
+      ..writeln('尺寸字段（以及 `Progress.value`）除了字面量还能写**同步计算表达式**（值表达式：'
+          '一个带 `kind` 的对象）：GUI 用与着色器参数同一套引擎在构建或每一帧同步求值'
           '（来源、过渡、动画、组合都在一份声明里，见 `plugin-shader-bundle.md` §7）。'
           '求值结果按 u 解释；写 `unit: "percent"` 就是"父容器比例"。')
       ..writeln()
@@ -1735,16 +2940,16 @@ class Generator {
       ..writeln('字符串，或 `{ "key": "i18n.key", "fallback": "缺键时的文本", "args": { "n": 3 } }`。')
       ..writeln('客户端优先按 `key` 取自己的语言表，取不到用 `fallback`；`args` 用于 `{n}` 这类命名占位替换。')
       ..writeln()
-      ..writeln('## 值位置：字面量 / 变量 / 插值 / 表达式')
+      ..writeln('## 值位置：字面量 / 变量 / 插值 / 计算表达式')
       ..writeln()
       ..writeln('尺寸、`visible`、`Progress.value`、文本、过渡块的 `value`、`AnimatedBuilder` 的通道、'
-          '着色器参数这类"值位置"接受**四种写法**：')
+          '着色器参数这类"值位置"接受**四种写法**；属性上还可以写 `{"\$bind": …}`（异步计算表达式）：')
       ..writeln()
       ..writeln('```jsonc')
       ..writeln('12                                       // 1. 字面量')
       ..writeln('{ "var": "demo.song.name" }            // 2. 变量绑定（渲染前算一次）')
       ..writeln('"当前歌曲 {demo.song.name}"             // 3. 字符串插值（渲染前算一次）')
-      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 值表达式（可能每帧算）')
+      ..writeln('{ "kind": "smooth", "of": { "kind": "source", "name": "demo.spectrum.level" } }  // 4. 同步计算表达式（构建 / 每帧求值）')
       ..writeln('```')
       ..writeln()
       ..writeln('| 写法 | 什么时候算 | 说明 |')
@@ -1752,7 +2957,12 @@ class Generator {
       ..writeln('| 字面量 | —— | 原值 |')
       ..writeln('| `{"var": id, "default"?, "unit"?}` | 每次构建前 | 取不到值时用 `default`，没有 `default` 就按"这个键没写"处理；`unit: "percent"` 把数字变成 `{"percent": n}` |')
       ..writeln('| 字符串里的 `{变量 id}` | 每次构建前 | 转义：`\\{` → 字面量 `{`，`\\\\` → 字面量 `\\`；不是变量 id 时按 `TextValue.args` 的同名参数替换（`{n}` 继续可用），都没有就换空串并记一条 `missing` |')
-      ..writeln('| `{"kind": …}` | 每帧 / 每次构建 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
+      ..writeln('| `{"kind": …}`（同步计算表达式） | 构建 / 每帧 | 与着色器参数同一套引擎（节点表见 `docs/value-runtime.md`）；`source` 先按变量表解析，再回落到客户端提供的派生来源 |')
+      ..writeln('| `{"\$bind": …}`（异步计算表达式） | 内容刷新时（解析前） | 结果写回属性，随新内容异步推到界面；见 `docs/ui-schema.md` 的「异步计算表达式」 |')
+      ..writeln()
+      ..writeln('**"异步 / 同步"说的是界面拿到结果的时机，不是表达式能做异步操作**：两种都是纯计算，'
+          '没有 Promise 或 `await`；同步计算表达式由客户端渲染层在本次构建或每一帧当场求值，'
+          '异步计算表达式由插件框架在内容生成 / 刷新时算好、随新内容推到界面。')
       ..writeln()
       ..writeln('变量 id 三种前缀：`<客户端>.*`（客户端状态）、`scope:<客户端>.*`（当前插槽作用域）、'
           '`plugin.<插件 id>.*`（插件广播频道，可跨插件）。声明用到的变量（内容的 `deps`）才会被订阅，'
@@ -1793,7 +3003,7 @@ class Generator {
       )
       ..writeln()
       ..writeln('`value` 类型 = 字面量（数字 / 布尔 / 字符串 / 数组 / 颜色串 / `{"percent":n}`）'
-          '**或值表达式**（`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；')
+          '**或同步计算表达式**（值表达式：`{"kind": …}` 节点，见 `plugin-shader-bundle.md` §7）；')
       ..writeln('`visible` 求值为假时这一块**不渲染**（表达式由客户端现算：客户端按自己的刷新节奏求值，'
           '就能做显隐动画）。')
       ..writeln()

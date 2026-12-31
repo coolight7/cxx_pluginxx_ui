@@ -2,6 +2,11 @@
 
 ## 0.2.0（未发布）
 
+- **新增 `ValueScope` 基础块（`uiApiVersion` 7）**：在子树里声明一组具名值。`values` 是条目数组，每项
+  `{ id, value, final? }`：`id` 是作用域里的名字；`final` 缺省 `false` 是可写值（第一次出现时用 `value`
+  做初值，之后由客户端按块 `id` 保留，客户端的写入动作可以改它）；`final: true` 是只读值（用当前上下文
+  求值，不能写、不存状态）。块字段由库原样往返（`Item.valueScopeValuesJson` / `ItemData.valueScopeValues`），
+  值的含义与状态由客户端解释；不支持它的客户端按 `adapt` 展开 `child`，纯文本只看子块。
 - **kit 展开器**：`$map` 节点可以写 `item` 给当前项换名（缺省用 `item`），嵌套映射因此仍能
   读到外层项，也能直接逐项遍历外层项；`$` 开头但不是合法变量名的文本（如 `$100`）按普通
   文本原样保留；JS 产物模板按组件分行输出，并补上 `kit.expandTemplate`（与 C++

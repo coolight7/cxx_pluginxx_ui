@@ -34,6 +34,9 @@ PluginCapabilities capsWithout(List<String> remove) {
   );
 }
 
+/// 降级成文本的那一块的 fallback 文本（不是 Text 时为空串）
+String textOf(ItemData item) => item is TextItem ? item.text.fallback : '';
+
 void collectKinds(List<ItemData> items, List<String> out) {
   for (final ItemData item in items) {
     out.add(item.kind);
@@ -96,11 +99,14 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, caps);
 
     // 列表项 custom 里的 Sparkline 变成文本（不支持的组件不能在那里静默消失）
-    expect(out.first.items.single.custom.single.kind, 'Text');
-    expect(out.first.items.single.custom.single.text.resolve(), '小图');
+    final ListViewBaseItem list = out.first as ListViewBaseItem;
+    final ItemData custom = list.items.single.custom.single;
+    expect(custom.kind, 'Text');
+    expect((custom as TextItem).text.resolve(), '小图');
 
     // 客户端块容器里的子块同样过适配
-    expect(out.last.clientBlocks('body').single.kind, 'Text');
+    final ClientItem panel = out.last as ClientItem;
+    expect(panel.clientBlocks('body').single.kind, 'Text');
   });
 
   test('最小能力全部收敛到文本', () {
@@ -127,7 +133,7 @@ void main() {
     bool hasAlt = false;
     while (queue.isNotEmpty) {
       final ItemData item = queue.removeLast();
-      if (item.kind == 'Text' && item.text.fallback == '封面') {
+      if (textOf(item) == '封面') {
         hasAlt = true;
       }
       queue.addAll(item.children);
@@ -147,8 +153,8 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, caps);
     expect(out.length, 2);
     expect(out[0].kind, 'Text');
-    expect(out[0].text.fallback, '卡片');
-    expect(out[1].text.fallback, '内容');
+    expect(textOf(out[0]), '卡片');
+    expect(textOf(out[1]), '内容');
   });
 
   test('单块容器给两块时只画第一块', () {
@@ -161,7 +167,7 @@ void main() {
       ],
     }, report: report);
     expect(item.children.length, 1);
-    expect(item.children.first.text.fallback, '第一块');
+    expect(textOf(item.children.first), '第一块');
     expect(report.warnings.any((String w) => w.contains('只画第一块')), isTrue);
   });
 
@@ -175,7 +181,7 @@ void main() {
     expect(out.length, 2);
     for (final ItemData item in out) {
       expect(item.kind, 'Text');
-      expect(item.text.fallback, isNotEmpty);
+      expect(textOf(item), isNotEmpty);
     }
   });
 
@@ -186,8 +192,9 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, PluginCapabilities.full());
     expect(out.length, 1);
     expect(out[0].kind, 'Text');
-    expect(out[0].text.fallback, '兜底文本');
-    expect(out[0].color, 'hint');
+    final TextItem text = out[0] as TextItem;
+    expect(text.text.fallback, '兜底文本');
+    expect(text.color, 'hint');
   });
 
   test('控件形态不支持时退成只读文本', () {
@@ -208,7 +215,7 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, caps, report: report);
     expect(out.length, 1);
     expect(out[0].kind, 'Text');
-    expect(out[0].text.fallback, '主题: 深色');
+    expect(textOf(out[0]), '主题: 深色');
     expect(report.notes, isNotEmpty);
   });
 
@@ -226,9 +233,10 @@ void main() {
     ]);
     final List<ItemData> out = adaptBlocks(items, caps);
     expect(out.length, 1);
-    expect(out[0].width.isAuto, isTrue);
-    expect(out[0].height.isValue, isTrue);
-    expect(out[0].aspect, 0);
+    final SizedBoxItem box = out[0] as SizedBoxItem;
+    expect(box.width.isAuto, isTrue);
+    expect(box.height.isValue, isTrue);
+    expect(box.aspect, 0);
   });
 
   test('不支持手势 / 指针 / 鼠标块时只展开内容', () {
@@ -258,16 +266,16 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, caps);
     expect(out.length, 3);
     expect(out.every((ItemData item) => item.kind == 'Text'), isTrue);
-    expect(out[0].text.fallback, '点我');
-    expect(out[1].text.fallback, '拖');
-    expect(out[2].text.fallback, '悬停');
+    expect(textOf(out[0]), '点我');
+    expect(textOf(out[1]), '拖');
+    expect(textOf(out[2]), '悬停');
 
     // 声明支持时原样保留（回调与光标都不丢）
     final List<ItemData> full = adaptBlocks(items, PluginCapabilities.full());
     expect(full.length, 3);
     expect(full[0].kind, 'GestureDetector');
-    expect(full[0].onTap?.name, 'open');
-    expect(full[2].cursor, 'click');
+    expect((full[0] as GestureDetectorItem).onTap?.name, 'open');
+    expect((full[2] as MouseRegionItem).cursor, 'click');
   });
 
   test('适配规则表与定义一致', () {
@@ -275,6 +283,7 @@ void main() {
     expect(adaptRuleOf('Image'), AdaptRule.altText);
     expect(adaptRuleOf('Block'), AdaptRule.flatten);
     expect(adaptRuleOf('ThemeScope'), AdaptRule.flatten);
+    expect(adaptRuleOf('ValueScope'), AdaptRule.flatten);
     expect(adaptRuleOf('Text'), AdaptRule.terminal);
     expect(kAdaptRules.length, kBlockTable.length);
   });
@@ -293,6 +302,24 @@ void main() {
     final List<ItemData> out = adaptBlocks(items, caps);
     expect(out.length, 1);
     expect(out[0].kind, 'Text');
-    expect(out[0].text.fallback, '还在');
+    expect(textOf(out[0]), '还在');
+  });
+
+  test('不支持 ValueScope 时只展开内容（值不生效）', () {
+    final PluginCapabilities caps = capsWithout(<String>['ValueScope']);
+    final List<ItemData> items = parseBlocks(<Object?>[
+      <String, Object?>{
+        'kind': 'ValueScope',
+        'id': 'panel',
+        'values': <Object?>[
+          <String, Object?>{'id': 'count', 'value': 0},
+        ],
+        'child': <String, Object?>{'kind': 'Text', 'text': '值作用域'},
+      },
+    ]);
+    final List<ItemData> out = adaptBlocks(items, caps);
+    expect(out.length, 1);
+    expect(out[0].kind, 'Text');
+    expect(textOf(out[0]), '值作用域');
   });
 }
