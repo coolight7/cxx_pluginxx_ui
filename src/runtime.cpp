@@ -1226,8 +1226,6 @@ struct ContentRuntime::Impl {
     }
 };
 
-ContentRuntime::ContentRuntime() : ContentRuntime(Options{}) {}
-
 ContentRuntime::ContentRuntime(Options options) : impl_(std::make_unique<Impl>()) {
     impl_->options = std::move(options);
 }
